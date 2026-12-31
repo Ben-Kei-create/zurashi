@@ -1,0 +1,119 @@
+import Foundation
+
+let opening = Board()
+assert(opening.items.isEmpty && opening.count(1) == 2 && opening.count(-1) == 2)
+for move in opening.moves(1) {
+    var placed = opening
+    _ = placed.resolve(.land(move), player: 1)
+    assert(placed.items.isEmpty)
+}
+for slide in TurnState().slides(on: opening) {
+    var shifted = opening
+    _ = shifted.resolve(.slide(slide), player: 1)
+    assert(shifted.items.count == 1 && shifted.items[slide.cells[0]] != nil)
+}
+
+var board = Board()
+board.items = [8:.twin,2:.lift,27:.twin,33:.lift]
+var steal = Board()
+steal.items = [8:.steal]
+steal.stones[0] = -1
+steal.stones[1] = -1
+steal.stones[35] = -1
+let effects = steal.resolve(.land(8),player:1)
+assert(effects.flatMap(\.targets).count == 3)
+assert(steal.count(1) == 7 && steal.stones[35] == -1)
+for (item, destination) in [(Item.right,9),(.left,7),(.lift,2),(.down,14)] {
+    var position = Board()
+    position.items = [8:item]
+    let steps = position.resolve(.land(8),player:1)
+    assert(steps.count >= 4 && position.stones[destination] == 1)
+    guard case .flip = steps[1].action, case .slide = steps[3].action else { fatalError() }
+    assert(steps[3].before.stones[14] == 1)
+    var turn = TurnState()
+    _ = turn.finish(.land(8),on:position)
+    assert(turn.player == -1 && turn.streak == 0)
+}
+assert(board.moves(1).sorted() == [8,13,22,27])
+let combo = board.resolve(.land(8),player:1)
+assert(combo.filter{if case .trigger = $0.action {return true};return false}.count == 2)
+assert(board.stones[32] == 1 && board.stones[2] == 1 && board.stones[8] == 1)
+for e in 0..<4 {
+    let s = Slide(edge:e,line:0)
+    var b = Board()
+    b.items = [s.cells[5]:.steal, s.cells[2]:.lift]
+    assert(b.allows(s))
+    _ = b.resolve(.slide(s),player:1)
+    assert(b.items == [s.cells[0]:.steal, s.cells[3]:.lift])
+    b.items = [s.cells[0]:.right]
+    b.stones[s.cells[5]] = 1
+    _ = b.resolve(.slide(s),player:1)
+    assert(b.items == [s.cells[1]:.right])
+    assert(b.stones[s.cells[0]] == 1 && b.items[s.cells[0]] == nil)
+    _ = b.resolve(.slide(s),player:1)
+    assert(b.items[s.cells[0]] != nil)
+}
+
+var game = TurnState()
+var b = Board()
+let first = Action.slide(Slide(edge:0,line:2))
+_ = b.resolve(first,player:game.player)
+_ = game.finish(first,on:b)
+assert(game.player == -1 && game.streak == 1)
+assert(!game.slides(on:b).contains(Slide(edge:1,line:2)))
+assert(b.items[12] != nil && !b.moves(-1).contains(12))
+let before = b.stones
+let rejected = b.resolve(.land(12),player:-1)
+assert(rejected.isEmpty && b.stones == before && b.items[12] != nil)
+let second = Action.slide(Slide(edge:0,line:3))
+_ = b.resolve(second,player:game.player)
+_ = game.finish(second,on:b)
+assert(game.player == 1 && game.slides(on:b).isEmpty)
+let drop = Action.land(b.moves(1)[0])
+_ = b.resolve(drop,player:game.player)
+_ = game.finish(drop,on:b)
+assert(game.streak == 0 && game.last == nil && !game.slides(on:b).isEmpty)
+var comboTurn = TurnState()
+_ = comboTurn.finish(.land(8),on:board)
+assert(comboTurn.player == -1 && comboTurn.streak == 0)
+var full = Board()
+full.stones = (0..<36).map { $0%2 == 0 ? 1 : -1 }
+full.items = [:]
+var finalTurn = TurnState()
+_ = finalTurn.finish(.land(35),on:full)
+assert(finalTurn.finished)
+// The reported 0–10 position still has movable rows and unused items.
+for winner in [-1, 1] {
+    var position = Board()
+    position.stones = Array(repeating: 0, count: 36)
+    for i in [9,13,14,15,19,20,21,25,27,34] { position.stones[i] = winner }
+    position.items = [1:.down,2:.steal,8:.down,26:.right,29:.twin,33:.left]
+    var state = TurnState()
+    assert(position.allows(Slide(edge: 0, line: 2)))
+    let pass = state.finish(.land(34), on: position)
+    assert(pass == nil && state.finished && state.actions(on: position).isEmpty)
+    assert(state.slides(on: position).isEmpty && state.computer(on: position) == nil)
+}
+
+var knockout = Board()
+knockout.items = [8:.steal]
+_ = knockout.resolve(.land(8), player: 1)
+var knockoutTurn = TurnState()
+_ = knockoutTurn.finish(.land(8), on: knockout)
+assert(knockout.count(-1) == 0 && knockoutTurn.finished)
+
+for n in 0..<100 {
+    var state = TurnState(), position = Board(), moves = 0
+    while !state.finished {
+        let action = n < 3 && state.player == -1 ? state.computer(on:position)! : state.actions(on:position).randomElement()!
+        var plain = position
+        plain.items = [:]
+        assert(plain.moves(state.player) == position.moves(state.player))
+        _ = position.resolve(action,player:state.player)
+        _ = state.finish(action,on:position)
+        assert(position.items.keys.allSatisfy{position.stones[$0] == 0})
+        moves += 1
+        assert(state.streak <= 2 && moves <= 180)
+    }
+}
+print("All checks passed")
