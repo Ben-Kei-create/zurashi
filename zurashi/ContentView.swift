@@ -10,8 +10,6 @@ struct ContentView: View {
     @State private var ready = false
     @State private var best = 0
     @State private var note = ""
-    @State private var imported = ""
-    @State private var invalid = false
     @State private var inspecting = false
     @State private var forecast: Moment?
     @State private var pending:Level?
@@ -65,15 +63,7 @@ struct ContentView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
         .foregroundStyle(ivory)
-        .background {
-            ZStack {
-                Color.black
-                ForEach(-5...5,id:\.self) { i in
-                    Rectangle().fill(Color(white:0.045)).frame(width:90,height:2500)
-                        .offset(x:CGFloat(i)*220).rotationEffect(.degrees(35))
-                }
-            }.ignoresSafeArea()
-        }
+        .background { Paper() }
         .preferredColorScheme(.dark)
         .sheet(isPresented:$menu,onDismiss:{
             if let pendingReel { reel = pendingReel; self.pendingReel = nil }
@@ -85,6 +75,7 @@ struct ContentView: View {
         .task {
             guard !ready else {return}
             if let saved = try? JSONDecoder().decode(Archive.self,from:storage) { archive = saved }
+            archive.active.migrate()
             let history = archive.active.timeline()
             best = history.map(\.combo).max() ?? 0
             turns = history.last?.after ?? TurnState()
@@ -97,8 +88,7 @@ struct ContentView: View {
     func game(_ w:CGFloat) -> some View {
         VStack(spacing:0) {
             Spacer(minLength:0)
-            Image("TitleMark").resizable().scaledToFit().frame(width:w*0.67)
-                .contrast(1.4).blendMode(.screen).frame(width:w)
+            Wordmark().frame(width:w*0.57).frame(width:w)
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
                         Image(systemName:"pause.fill").font(.title3).frame(width:44,height:44)
@@ -113,10 +103,10 @@ struct ContentView: View {
                             .foregroundStyle(inspecting ? neon:ivory).frame(width:44,height:44)
                     }.disabled(busy).accessibilityLabel("一手の予告")
                 }
-            HStack(spacing:w*0.045) {
+            HStack(spacing:w*0.036) {
                 score(1,w)
                 VStack(spacing:5) {
-                    Text("SHIFT").font(.system(size:w*0.035,weight:.black)).italic()
+                    Text("SHIFT").tracking(1.3).font(.lubri(w*0.034))
                     HStack(spacing:4) {
                         ForEach(0..<2,id:\.self) { i in
                             Capsule().fill(i < 2-turns.streak ? neon : Color(white:0.25))
@@ -125,7 +115,7 @@ struct ContentView: View {
                     }
                 }.accessibilityElement(children:.ignore).accessibilityLabel("連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
-            }.padding(.vertical,w*0.032)
+            }.padding(.vertical,w*0.042)
             Group {
                 if let end = forecast?.forecast {
                     Arena(board:end,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
@@ -134,34 +124,39 @@ struct ContentView: View {
                 }
             }
                 .frame(width:w,height:w)
-            if let action = forecast?.frames.first?.action {
-                HStack {
-                    Button("戻す"){forecast = nil}.buttonStyle(.bordered)
-                    Button("この手で決定") {
-                        forecast = nil
-                        inspecting = false
-                        play(action)
-                    }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(.black)
-                }.frame(height:w*0.136)
-            } else {
-            HStack(spacing:w*0.035) {
-                Image(systemName:"line.3.horizontal")
-                Text(playback.chain > 0 ? "\(playback.chain) COMBO" : turn == 1 ? "BLACK" : "WHITE")
-                Image(systemName:"line.3.horizontal")
-            }.foregroundStyle(playback.chain > 0 || turn == 1 ? neon : ivory)
-                .font(.system(size:w*0.086,weight:.black,design:.rounded)).italic().padding(.top,w*0.032)
-            }
-            Text(note+hint).font(.system(size:w*0.038,weight:.bold)).lineLimit(1)
-                .minimumScaleFactor(0.7).frame(width:w).padding(.top,6)
+            Group {
+                if let action = forecast?.frames.first?.action {
+                    HStack {
+                        Button("戻す"){forecast = nil}.buttonStyle(.bordered)
+                        Button("この手で決定") {
+                            forecast = nil
+                            inspecting = false
+                            play(action)
+                        }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
+                    }
+                } else if playback.chain > 0 {
+                    Text("\(playback.chain) COMBO")
+                        .font(.lubri(w*0.078)).italic().foregroundStyle(neon)
+                } else {
+                    HStack(spacing:10) {
+                        Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
+                        Text(inspecting ? "一手の予告" : turn == 1 ? "黒の手番" : "白の手番")
+                            .font(.lubri(w*0.035))
+                        Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
+                    }.foregroundStyle(vermilion)
+                }
+            }.frame(height:w*0.115)
+            Text(note+hint).font(.lubri(w*0.041)).lineLimit(1)
+                .minimumScaleFactor(0.7).frame(width:w)
             Button {menu = true} label: {
                 HStack(spacing:w*0.021) {
                     ForEach(Item.allCases,id:\.self) { item in
                         HStack(spacing:3) {
                             item.badge.frame(width:w*0.059,height:w*0.059)
-                            Text(item.rawValue).font(.system(size:w*0.032,weight:.bold))
+                            Text(item.rawValue).font(.lubri(w*0.032))
                         }
                     }
-                }.padding(.vertical,w*0.026)
+                }.padding(.vertical,w*0.034)
             }.disabled(busy)
             Spacer(minLength:0)
             HStack {
@@ -175,19 +170,30 @@ struct ContentView: View {
                     }.accessibilityLabel("直前の一手を再生")
                 }
                 Button("遊び方・戦績"){ menu = true }
-            }.font(.subheadline.bold()).disabled(busy).padding(.horizontal,14).frame(width:w,height:44)
+            }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
+                .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
-        Text("\((forecast?.forecast ?? board).count(p))").font(.system(size:w*0.073,weight:.black)).italic()
-            .foregroundStyle(p==1 ? ivory:.black)
-            .frame(width:w*0.138,height:w*0.138)
-            .background(p==1 ? Color.black:ivory,in:Circle())
-            .overlay(Circle().stroke(ivory,lineWidth:2))
-            .overlay(alignment:.bottom) {
-                Capsule().fill(turn==p ? neon:.clear).frame(height:5).offset(y:5)
+        let active = turn == p
+        let count = (forecast?.forecast ?? board).count(p)
+        return HStack(spacing:w*0.02) {
+            piece(p).resizable().scaledToFit().frame(width:w*0.109)
+            VStack(alignment:.leading,spacing:0) {
+                Text(p == 1 ? "BLACK" : "WHITE").tracking(0.8)
+                    .font(.lubri(w*0.032))
+                Text("\(count)").font(.lubri(w*0.073)).monospacedDigit()
             }
-            .accessibilityLabel("\(p == 1 ? "黒":"白") \(board.count(p))枚")
+        }.foregroundStyle(active ? ink : ivory)
+            .frame(width:w*0.31,height:w*0.145)
+            .background(active ? ivory:cocoa,in:RoundedRectangle(cornerRadius:w*0.046))
+            .overlay(alignment:.bottom) {
+                if active {
+                    TriangleMarker().fill(ivory).frame(width:w*0.047,height:w*0.021).offset(y:w*0.019)
+                }
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
     }
     var options: some View {
         NavigationStack {
@@ -207,7 +213,7 @@ struct ContentView: View {
                             HStack {
                                 Text(l == .local ? "ふたり対戦" : "CPU・\(l.rawValue)")
                                 Spacer()
-                                Text(description(l)).font(.caption).foregroundStyle(.secondary)
+                                Text(description(l)).font(.lubri(14,relativeTo:.caption)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -219,19 +225,13 @@ struct ContentView: View {
                     }
                 }
                 Section("リプレイ・直近10局") {
-                    TextField("再生コードを貼り付け",text:$imported)
-                    Button("コードから再生") {
-                        if let r = Record.parse(imported) {invalid = false; show(r)}
-                        else {invalid = true}
-                    }
-                    if invalid {Text("コードを確認してください").foregroundStyle(.orange)}
+                    if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]
                         HStack {
                             Button("\(i+1)  \(r.level.rawValue)・\(r.moves.count)手"){show(r)}
                             Spacer()
                             Button("見せ場"){show(r,highlight:true)}
-                            ShareLink(item:r.code){Image(systemName:"square.and.arrow.up")}
                         }.buttonStyle(.borderless)
                     }
                 }
@@ -239,7 +239,7 @@ struct ContentView: View {
                     Toggle("効果音",isOn:$sound)
                     Toggle("振動",isOn:$haptic)
                 }
-            }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
+            }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
                 .confirmationDialog("現在の対局を終了しますか？",isPresented:Binding(get:{pending != nil},set:{if !$0 {pending = nil}}),titleVisibility:.visible) {
                     Button("新しい対局を始める",role:.destructive){if let l = pending {reset(l)}}
                 }
@@ -252,7 +252,7 @@ struct ContentView: View {
                         Text("黒が先手。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
                         Text("毎ターン、石を置くか、矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
-                        Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。端が空なら入口にアイテムが出現します。")
+                        Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。矢印を押すと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
                         Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。分身は2/7、上下左右と逆転は各1/7です。")
                         ForEach(Item.allCases,id: \.self) { item in
@@ -260,14 +260,14 @@ struct ContentView: View {
                                 item.badge.frame(width:34,height:34)
                                 VStack(alignment:.leading) {
                                     Text(item.rawValue).bold()
-                                    Text(item.detail).font(.subheadline)
+                                    Text(item.detail).font(.lubri(16,relativeTo:.subheadline))
                                 }
                             }
                         }
                         Text("分身は上下の相手の石も自分の色に変えます。逆転で等距離の石があるときは上の行、次に左の列が優先です。")
                         Text("アイテムの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
                     }
-        }
+        }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
     }
     func description(_ l:Level)->String {
         switch l {

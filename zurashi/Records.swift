@@ -35,13 +35,13 @@ struct ScoreCard: View {
     let level:Level
     var body:some View {
         VStack(spacing:16) {
-            Image("TitleMark").resizable().scaledToFit().frame(width:265)
-            Text("\(board.count(1))  VS  \(board.count(-1))").font(.system(size:44,weight:.black)).italic()
+            Wordmark().frame(width:248)
+            Text("\(board.count(1))  VS  \(board.count(-1))").font(.lubri(44)).italic()
             Arena(board:board,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
                 .frame(width:350,height:350)
-            Text("\(best) COMBO").font(.system(size:38,weight:.black)).italic().foregroundStyle(neon)
+            Text("\(best) COMBO").font(.lubri(38)).italic().foregroundStyle(neon)
             Text(level == .local ? "ふたり対戦" : "CPU  /  \(level.rawValue)").bold()
-        }.foregroundStyle(ivory).padding(24).background(Color.black)
+        }.font(.lubri(18)).foregroundStyle(ivory).padding(24).background(ink)
     }
 }
 
@@ -59,10 +59,10 @@ struct FinishPanel: View {
         let diff = board.count(1)-board.count(-1)
         let outcome = diff == 0 ? "DRAW" : record.level == .local ? (diff > 0 ? "BLACK WINS" : "WHITE WINS") : (diff > 0 ? "YOU WIN" : "YOU LOSE")
         VStack(spacing:14) {
-            Text(outcome).font(.system(size:43,weight:.black)).italic().foregroundStyle(neon)
+            Text(outcome).font(.lubri(43)).italic().foregroundStyle(neon)
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
-            Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.title2.bold())
-            Text("\(record.moves.count) 手   /   最高 \(best) COMBO   /   \(record.level.rawValue)").font(.subheadline.bold())
+            Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
+            Text("\(record.moves.count) 手   /   最高 \(best) COMBO   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             Button(action:again) {
                 Label("もう一局",systemImage:"arrow.clockwise").bold().frame(maxWidth:.infinity,minHeight:42)
             }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(.black)
@@ -77,9 +77,8 @@ struct FinishPanel: View {
                         Label("結果画像",systemImage:"photo")
                     }
                 }
-                ShareLink(item:record.code) { Label("再生コード",systemImage:"square.and.arrow.up") }
-            }.font(.subheadline.bold()).frame(minHeight:44)
-        }.padding(20).background(Color(white:0.075),in:RoundedRectangle(cornerRadius:24))
+            }.font(.lubri(16,relativeTo:.subheadline)).frame(minHeight:44)
+        }.padding(20).background(cocoa,in:RoundedRectangle(cornerRadius:24))
             .overlay(RoundedRectangle(cornerRadius:24).stroke(neon.opacity(0.7),lineWidth:2))
             .onAppear {
                 withAnimation(.spring(duration:0.44)){ appeared = true }

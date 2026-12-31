@@ -1,8 +1,5 @@
 import SwiftUI
 
-let neon = Color(red:1,green:0.97,blue:0)
-let ivory = Color(red:1,green:0.97,blue:0.90)
-
 struct Arena: View {
     let board:Board
     let frame:Frame?
@@ -53,20 +50,20 @@ struct Arena: View {
         func box(_ p:CGPoint,_ w:Double,_ h:Double,_ r:Double)->Path {
             Path(roundedRect:CGRect(x:p.x-w/2,y:p.y-h/2,width:w,height:h),cornerRadius:r)
         }
-        func bevel(_ p:CGPoint,_ w:Double,_ h:Double,_ colors:[Color],_ r:Double) {
-            let path = box(p,w,h,r)
-            g.fill(path,with:.linearGradient(Gradient(colors:colors),startPoint:CGPoint(x:p.x,y:p.y-h/2),endPoint:CGPoint(x:p.x,y:p.y+h/2)))
-            g.stroke(path,with:.color(.white.opacity(0.17)),lineWidth:2)
-        }
         let mid = CGPoint(x:400,y:400)
-        g.stroke(box(mid,607,607,13),with:.color(ivory),lineWidth:10)
+        let grid = box(mid,610,610,22)
+        g.fill(grid,with:.color(ink))
+        g.stroke(grid,with:.color(ivory.opacity(0.55)),lineWidth:3)
         for i in 0..<36 {
             let p = point(i)
-            bevel(p,95,95,[Color(white:0.11),Color(white:0.18)],7)
+            let cell = box(p,96,96,11)
+            g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
+            g.stroke(cell,with:.color(ivory.opacity(0.1)),lineWidth:1.5)
             if moves.contains(i) {
                 if b.items[i] != nil {
                     g.stroke(box(p,87,87,14),with:.color(neon),lineWidth:5)
                 } else {
+                    g.stroke(box(p,35,35,18),with:.color(neon.opacity(0.65)),lineWidth:2)
                     g.fill(box(p,17,17,9),with:.color(neon))
                 }
             }
@@ -79,18 +76,24 @@ struct Arena: View {
                 p.y -= CGFloat(s.dy*105)
                 let hot = s == slide || (guided && slides.contains(s))
                 let lit = slides.contains(s)
-                let colors = hot ? [neon,neon] : [Color(white:0.31),Color(white:0.16),Color(white:0.09)]
-                bevel(p,edge<2 ? 78:89,edge<2 ? 89:78,colors,16)
+                let key = box(p,69,69,23)
+                if hot || lit {
+                    g.fill(key,with:.color(hot ? neon : vermilion.opacity(0.17)))
+                    g.stroke(key,with:.color(hot ? neon : vermilion.opacity(0.65)),lineWidth:2)
+                }
                 var a = g
                 a.translateBy(x:p.x,y:p.y)
-                a.rotate(by:.degrees([0,180,90,-90][edge]))
+
                 if blocked == s {
                     a.draw(Text(Image(systemName:"lock.fill")).font(.system(size:38,weight:.bold)).foregroundColor(.orange),at:.zero)
                     continue
                 }
+                a.rotate(by:.degrees([0,180,90,-90][edge]))
+                let factor = hot ? 1.0 : lit ? 0.82 : 0.58
+                a.scaleBy(x:factor,y:factor)
                 var arrow = Path()
                 arrow.addLines([CGPoint(x:-24,y:-7),CGPoint(x:2,y:-7),CGPoint(x:2,y:-22),CGPoint(x:26,y:0),CGPoint(x:2,y:22),CGPoint(x:2,y:7),CGPoint(x:-24,y:7)])
-                a.fill(arrow,with:.color(hot ? .black : ivory.opacity(lit ? 1 : 0.34)))
+                a.fill(arrow,with:.color(hot ? ink : ivory.opacity(lit ? 1 : 0.22)))
             }
         }
         if let s = slide {
@@ -116,7 +119,14 @@ struct Arena: View {
             switch frame?.action {
             case .spawn(let j) where i == j:
                 item = board.items[i]
-                scale = min(1,t*3)+0.2*sin(.pi*t)
+                scale = 1 - exp(-5.6*t) * cos(3 * .pi*t)
+                var spark = g
+                spark.translateBy(x:p.x,y:p.y)
+                spark.opacity = sin(.pi*t)
+                for _ in 0..<8 {
+                    spark.rotate(by:.degrees(45))
+                    spark.fill(box(CGPoint(x:42+29*t,y:0),19*(1-t),5,2),with:.color(neon))
+                }
             case .land(let j) where i == j:
                 stone = board.stones[i]
                 scale = min(1,t*4)+0.24*sin(t * .pi)
@@ -179,13 +189,8 @@ struct Arena: View {
         var c = context
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale*squash,y:scale)
-        let circle = Path(ellipseIn:CGRect(x:-43,y:-43,width:86,height:86))
-        c.fill(Path(ellipseIn:CGRect(x:-44,y:-40,width:90,height:90)),with:.color(.black.opacity(0.75)))
-        let colors:[Color] = stone==1 ? [Color(white:0.03),.black,Color(white:0.16),.black] : [.white,ivory,Color(red:0.90,green:0.82,blue:0.67),ivory]
-        c.fill(circle,with:.radialGradient(Gradient(colors:colors),center:CGPoint(x:-4,y:-6),startRadius:2,endRadius:51))
-        c.stroke(circle,with:.color(stone==1 ? Color(white:0.74) : .white),lineWidth:2.6)
-        c.rotate(by:.degrees(-37))
-        c.fill(Path(ellipseIn:CGRect(x:-17,y:-37,width:34,height:8)),with:.color(.white.opacity(0.93)))
+        c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
+        c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78))
     }
     func burst(_ context:inout GraphicsContext,_ p:CGPoint,_ t:Double,_ color:Color) {
         var c = context
@@ -204,10 +209,10 @@ struct Arena: View {
 extension Item {
     var tint: Color {
         switch self {
-        case .lift,.down: return Color(red:0.05,green:0.53,blue:1)
-        case .right,.left: return Color(red:0,green:0.72,blue:0.42)
-        case .twin: return Color(red:1,green:0.23,blue:0.06)
-        case .steal: return Color(red:0.78,green:0.12,blue:1)
+        case .lift,.down: return Color(red:0.37,green:0.68,blue:0.96)
+        case .right,.left: return Color(red:0.27,green:0.83,blue:0.61)
+        case .twin: return vermilion
+        case .steal: return Color(red:0.91,green:0.45,blue:0.72)
         }
     }
 

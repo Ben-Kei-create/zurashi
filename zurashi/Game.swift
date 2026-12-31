@@ -82,7 +82,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -100,8 +100,14 @@ struct Board: Codable, Equatable {
                     items[i] = old.items[source]
                     if stones[i] != 0 { hits.append(i) }
                 }
-                if frames.isEmpty && stones[line[0]] == 0 && items[line[0]] == nil {
-                    queue.append(.spawn(line[0]))
+                if frames.isEmpty {
+                    let vacant = line.filter { stones[$0] == 0 && items[$0] == nil }
+                    if legacySpawn {
+                        if vacant.contains(line[0]) { queue.append(.spawn(line[0])) }
+                    } else if !vacant.isEmpty {
+                        let index = Int(rng.next() % UInt64(vacant.count))
+                        queue.append(.spawn(vacant[index]))
+                    }
                 }
             case .land(let i):
                 stones[i] = player
@@ -210,8 +216,8 @@ struct TurnState: Codable {
             // Never use the player's upcoming item draw to rank a move.
             next.rng = DrawStream(value: 1)
             let frames = next.resolve(action, player: player)
-            if case .slide(let s) = action, case .spawn = frames.last?.action {
-                next.items[s.cells[0]] = nil
+            if case .spawn(let cell) = frames.last?.action {
+                next.items[cell] = nil
             }
             var future = self
             _ = future.finish(action, on: next)
@@ -265,62 +271,37 @@ extension Board {
 
 enum Lesson {
     static var board: Board {
-        var b = Board(seed: 1)
-        while true {
-            var check = b.rng
-            if Item.draw(using: &check) == .twin { break }
-            _ = b.rng.next()
-        }
+        // Fixed demonstration: the first shift draws a twin at row 3, column 3.
+        var b = Board(seed: 2)
         b.stones = Array(repeating:0,count:36)
-        for i in [13,22] { b.stones[i] = 1 }
-        for i in [12,21,25,26,27,33,34] { b.stones[i] = -1 }
-        b.items = [6:.steal,18:.right]
+        for i in [15,22] { b.stones[i] = 1 }
+        for i in [14,21,25,26,27,33,34] { b.stones[i] = -1 }
+        b.items = [8:.steal,20:.right]
         return b
     }
-    static let sequence: [Action] = [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:5)),.land(12)]
-}
-
-extension Action {
-    var code: String {
-        switch self {
-        case .land(let i): return String(i)
-        case .slide(let s): return String(36+s.edge*6+s.line)
-        default: return ""
-        }
-    }
+    static let sequence: [Action] = [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:5)),.land(14)]
 }
 
 struct Record: Codable {
     let seed: UInt64
     let level: Level
     var moves: [Action] = []
+    // Missing in older archives. Only the pre-upgrade prefix uses edge spawning.
+    var edgeSpawnCount: Int?
+    mutating func migrate() {
+        if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
+    }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        edgeSpawnCount = 0
         self.level = level
         self.seed = seed
     }
-    var code: String { "ZS1-" + String(seed,radix:16) + "-" + moves.map(\.code).joined(separator:".") }
-
-    static func parse(_ text:String) -> Record? {
-        guard text.utf8.count < 1024 else { return nil }
-        let parts = text.trimmingCharacters(in:.whitespacesAndNewlines).split(separator:"-",omittingEmptySubsequences:false)
-        guard parts.count == 3, parts[0] == "ZS1", let seed = UInt64(parts[1],radix:16) else { return nil }
-        var record = Record(.local,seed:seed)
-        var board = Board(seed:seed), state = TurnState()
-        for value in parts[2].split(separator:".",omittingEmptySubsequences:false) {
-            guard let move = state.actions(on:board).first(where:{$0.code == value}) else { return nil }
-            _ = board.resolve(move, player:state.player)
-            _ = state.finish(move,on:board)
-            record.moves.append(move)
-        }
-        return record
-    }
-
     func timeline() -> [Moment] {
         var board = Board(seed:seed), state = TurnState()
         var result = [Moment]()
-        for action in moves {
+        for (index, action) in moves.enumerated() {
             let player = state.player
-            let frames = board.resolve(action,player:player)
+            let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count))
             _ = state.finish(action,on:board)
             result.append(Moment(player:player,frames:frames,after:state))
         }

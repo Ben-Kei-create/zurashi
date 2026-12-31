@@ -11,7 +11,7 @@ final class Flow:XCTestCase {
         }
         continueAfterFailure = false
         press("3番を右")
-        press("3行1列")
+        press("3行3列")
         press("対局へ")
         press("一手の予告")
         press("2行3列")

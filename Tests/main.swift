@@ -10,7 +10,7 @@ for move in opening.moves(1) {
 for slide in TurnState().slides(on: opening) {
     var shifted = opening
     _ = shifted.resolve(.slide(slide), player: 1)
-    assert(shifted.items.count == 1 && shifted.items[slide.cells[0]] != nil)
+    assert(shifted.items.count == 1 && slide.cells.contains(shifted.items.keys.first!))
 }
 
 var board = Board()
@@ -44,14 +44,22 @@ for e in 0..<4 {
     b.items = [s.cells[5]:.steal, s.cells[2]:.lift]
     assert(b.allows(s))
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items == [s.cells[0]:.steal, s.cells[3]:.lift])
+    assert(b.items.count == 3 && b.items[s.cells[0]] == .steal && b.items[s.cells[3]] == .lift)
     b.items = [s.cells[0]:.right]
     b.stones[s.cells[5]] = 1
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items == [s.cells[1]:.right])
+    assert(b.items.count == 2 && b.items[s.cells[1]] == .right)
     assert(b.stones[s.cells[0]] == 1 && b.items[s.cells[0]] == nil)
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items[s.cells[0]] != nil)
+    assert(b.items.count == 3 && b.items[s.cells[2]] == .right)
+    var packed = Board()
+    for i in s.cells { packed.stones[i] = 1 }
+    packed.stones[s.cells[2]] = 0
+    _ = packed.resolve(.slide(s),player:1)
+    assert(packed.items.count == 1 && packed.items[s.cells[3]] != nil)
+    let frames = packed.resolve(.slide(s),player:1)
+    assert(frames.count == 1 && packed.items.count == 1)
+
 }
 
 var game = TurnState()
@@ -61,7 +69,8 @@ _ = b.resolve(first,player:game.player)
 _ = game.finish(first,on:b)
 assert(game.player == -1 && game.streak == 1)
 assert(!game.slides(on:b).contains(Slide(edge:1,line:2)))
-assert(b.items[12] != nil && !b.moves(-1).contains(12))
+b.items[12] = .lift
+assert(!b.moves(-1).contains(12))
 let before = b.stones
 let rejected = b.resolve(.land(12),player:-1)
 assert(rejected.isEmpty && b.stones == before && b.items[12] != nil)
@@ -135,10 +144,9 @@ for level in [Level.easy,.normal,.hard] {
         _ = b.resolve(choice,player:state.player)
         _ = state.finish(choice,on:b)
     }
-    let decoded = Record.parse(record.code)!
+    let decoded = try JSONDecoder().decode(Record.self, from: JSONEncoder().encode(record))
     assert(decoded.timeline().last?.frames.last?.after == b)
 }
-assert(Record.parse("ZS1-a-0") == nil)
 print("1000 seeded games, tutorial and replay OK")
 assert(game.preview(.slide(Slide(edge:0,line:8)),on:b) == nil)
 var previewTurn = TurnState()
@@ -153,3 +161,22 @@ assert(next.after.preview(first,on:next.frames.last!.after) == nil)
 let legal = opening.moves(1)[0]
 assert(TurnState().preview(.land(legal),on:opening)?.forecast == TurnState().preview(.land(legal),on:opening)?.frames.last?.after)
 print("Forecast and rejected moves OK")
+
+var cells = Set<Int>()
+for seed in 1...200 {
+    var shifted = Board(seed:UInt64(seed))
+    _ = shifted.resolve(first,player:1)
+    cells.formUnion(shifted.items.keys)
+}
+assert(cells == [12,13,14,17])
+var old = Record(.local,seed:3)
+old.moves = [first]
+old.edgeSpawnCount = nil
+var saved = Board(seed:3)
+_ = saved.resolve(first,player:1,legacySpawn:true)
+assert(saved.items[12] != nil && old.timeline().last!.frames.last!.after == saved)
+old.migrate()
+old.moves.append(second)
+_ = saved.resolve(second,player:-1)
+assert(old.timeline().last!.frames.last!.after == saved)
+print("Vacancy selection and legacy replay OK")

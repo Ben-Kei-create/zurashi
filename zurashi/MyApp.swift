@@ -1,9 +1,28 @@
 import SwiftUI
+import CoreText
+
+extension Font {
+    static func lubri(_ size: CGFloat, relativeTo style: TextStyle = .body) -> Font {
+        .custom("WDXLLubrifontJPN-Regular", size: size, relativeTo: style)
+    }
+}
 
 @main struct MyApp: App {
+    init() {
+        let name = "WDXLLubrifontJPN-Regular"
+        if let url = Bundle.main.url(forResource:name,withExtension:"ttf") {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+        #if os(iOS)
+        if let title = UIFont(name:name,size:34), let small = UIFont(name:name,size:18) {
+            UINavigationBar.appearance().largeTitleTextAttributes = [.font:title]
+            UINavigationBar.appearance().titleTextAttributes = [.font:small]
+        }
+        #endif
+    }
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView().font(.lubri(18))
         }
     }
 }
