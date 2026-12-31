@@ -11,11 +11,14 @@ import SwiftUI
     let effects = Effects()
     var selected: Int?
     private var nextTip: Item?
+    private(set) var nextMasked = false
+    var showingNext: Bool { nextTip != nil }
     var tip: Item? { nextTip ?? selected.flatMap { board.token(at:$0) } }
     var released = 0.0
     var carry = 0.0
     private var expiry: Task<Void,Never>?
-    func explain(_ cell: Int?, next: Item? = nil) {
+    func explain(_ cell: Int?, next: Item? = nil, masked: Bool = false) {
+        nextMasked = masked
         nextTip = next
         expiry?.cancel()
         expiry = nil
@@ -29,6 +32,7 @@ import SwiftUI
             guard !Task.isCancelled else { return }
             self?.selected = nil
             self?.nextTip = nil
+            self?.nextMasked = false
         }
     }
 
@@ -257,6 +261,7 @@ extension Lesson {
 
 private struct ItemHelp: ViewModifier {
     let item: Item?
+    let masked: Bool
     let close: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     func body(content: Content) -> some View {
@@ -265,10 +270,10 @@ private struct ItemHelp: ViewModifier {
             .overlay {
                 if let item {
                     HStack(spacing:8) {
-                        item.badge.frame(width:32,height:32)
+                        if !masked { item.badge.frame(width:32,height:32) }
                         VStack(alignment:.leading,spacing:1) {
-                            Text(item.rawValue).font(.lubri(16)).foregroundStyle(neon)
-                            Text(item.detail).font(.lubri(16)).foregroundStyle(ivory)
+                            Text(masked ? "未発見" : item.rawValue).font(.lubri(16)).foregroundStyle(neon)
+                            Text(masked ? "盤面に出るか、連携で発動すると判明します" : item.detail).font(.lubri(16)).foregroundStyle(ivory)
                                 .lineLimit(3).minimumScaleFactor(0.72)
                         }
                         if close != nil {
@@ -292,5 +297,5 @@ private struct ItemHelp: ViewModifier {
     }
 }
 extension View {
-    func itemHelp(_ item: Item?, close: (() -> Void)? = nil) -> some View { modifier(ItemHelp(item:item,close:close)) }
+    func itemHelp(_ item: Item?, masked:Bool = false, close: (() -> Void)? = nil) -> some View { modifier(ItemHelp(item:item,masked:masked,close:close)) }
 }

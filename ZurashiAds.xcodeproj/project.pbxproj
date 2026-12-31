@@ -1,0 +1,325 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000001 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "AdManager.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000002 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "AdPolicy.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Arena.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "ContentView.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Effects.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Game.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000007 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "MyApp.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000008 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Playback.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000009 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "PrintStyle.swift";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000A = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Records.swift";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000B = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000C = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "file";
+			path = "Fonts/WDXLLubrifontJPN-Regular.ttf";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000D = {
+			isa = "PBXGroup";
+			children = (000000000000000000000001, 000000000000000000000002, 000000000000000000000003, 000000000000000000000004, 000000000000000000000005, 000000000000000000000006, 000000000000000000000007, 000000000000000000000008, 000000000000000000000009, 00000000000000000000000A, 00000000000000000000000B, 00000000000000000000000C);
+			path = "zurashi";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000E = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text";
+			path = "Ads/RemoveAds.storekit";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000F = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.xml";
+			path = "Ads/Info.plist";
+			sourceTree = "<group>";
+		};
+		000000000000000000000010 = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.application";
+			path = "ZurashiAds.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		000000000000000000000011 = {
+			isa = "PBXGroup";
+			name = "Products";
+			children = (000000000000000000000010);
+			sourceTree = "<group>";
+		};
+		000000000000000000000012 = {
+			isa = "PBXGroup";
+			children = (00000000000000000000000D, 00000000000000000000000E, 00000000000000000000000F, 000000000000000000000011);
+			sourceTree = "<group>";
+		};
+		000000000000000000000013 = {
+			isa = "XCRemoteSwiftPackageReference";
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = "exactVersion";
+				version = "13.13.0";
+			};
+		};
+		000000000000000000000014 = {
+			isa = "XCSwiftPackageProductDependency";
+			package = 000000000000000000000013;
+			productName = "GoogleMobileAds";
+		};
+		000000000000000000000015 = {
+			isa = "XCRemoteSwiftPackageReference";
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git";
+			requirement = {
+				kind = "exactVersion";
+				version = "3.1.0";
+			};
+		};
+		000000000000000000000016 = {
+			isa = "XCSwiftPackageProductDependency";
+			package = 000000000000000000000015;
+			productName = "GoogleUserMessagingPlatform";
+		};
+		000000000000000000000017 = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000001;
+		};
+		000000000000000000000018 = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000002;
+		};
+		000000000000000000000019 = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000003;
+		};
+		00000000000000000000001A = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000004;
+		};
+		00000000000000000000001B = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000005;
+		};
+		00000000000000000000001C = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000006;
+		};
+		00000000000000000000001D = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000007;
+		};
+		00000000000000000000001E = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000008;
+		};
+		00000000000000000000001F = {
+			isa = "PBXBuildFile";
+			fileRef = 000000000000000000000009;
+		};
+		000000000000000000000020 = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000A;
+		};
+		000000000000000000000021 = {
+			isa = "PBXSourcesBuildPhase";
+			files = (000000000000000000000017, 000000000000000000000018, 000000000000000000000019, 00000000000000000000001A, 00000000000000000000001B, 00000000000000000000001C, 00000000000000000000001D, 00000000000000000000001E, 00000000000000000000001F, 000000000000000000000020);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000022 = {
+			isa = "PBXBuildFile";
+			productRef = 000000000000000000000014;
+		};
+		000000000000000000000023 = {
+			isa = "PBXBuildFile";
+			productRef = 000000000000000000000016;
+		};
+		000000000000000000000024 = {
+			isa = "PBXFrameworksBuildPhase";
+			files = (000000000000000000000022, 000000000000000000000023);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000025 = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000B;
+		};
+		000000000000000000000026 = {
+			isa = "PBXBuildFile";
+			fileRef = 00000000000000000000000C;
+		};
+		000000000000000000000027 = {
+			isa = "PBXResourcesBuildPhase";
+			files = (000000000000000000000025, 000000000000000000000026);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000028 = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				SWIFT_DEFAULT_ACTOR_ISOLATION = "MainActor";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) ZURASHI_ADS DEBUG";
+				PRODUCT_NAME = "ZurashiAds";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.benkei.zurashi.adtest";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "7R927F3U4V";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				OTHER_LDFLAGS = "$(inherited) -ObjC";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				INFOPLIST_FILE = "Ads/Info.plist";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = "1.0";
+				GAD_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				GAD_INTERSTITIAL_ID = "";
+			};
+		};
+		000000000000000000000029 = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				SWIFT_DEFAULT_ACTOR_ISOLATION = "MainActor";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) ZURASHI_ADS";
+				PRODUCT_NAME = "ZurashiAds";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.benkei.zurashi";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "7R927F3U4V";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				OTHER_LDFLAGS = "$(inherited) -ObjC";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				INFOPLIST_FILE = "Ads/Info.plist";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = "1.0";
+				GAD_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				GAD_INTERSTITIAL_ID = "";
+			};
+		};
+		00000000000000000000002A = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (000000000000000000000028, 000000000000000000000029);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		00000000000000000000002B = {
+			isa = "PBXNativeTarget";
+			name = "ZurashiAds";
+			productName = "ZurashiAds";
+			productType = "com.apple.product-type.application";
+			productReference = 000000000000000000000010;
+			buildConfigurationList = 00000000000000000000002A;
+			buildPhases = (000000000000000000000021, 000000000000000000000024, 000000000000000000000027);
+			buildRules = ();
+			dependencies = ();
+			packageProductDependencies = (000000000000000000000014, 000000000000000000000016);
+		};
+		00000000000000000000002C = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				CLANG_ENABLE_MODULES = "YES";
+				SWIFT_VERSION = "5.0";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_TESTABILITY = "YES";
+			};
+		};
+		00000000000000000000002D = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				CLANG_ENABLE_MODULES = "YES";
+				SWIFT_VERSION = "5.0";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_TESTABILITY = "NO";
+			};
+		};
+		00000000000000000000002E = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (00000000000000000000002C, 00000000000000000000002D);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		00000000000000000000002F = {
+			isa = "PBXProject";
+			mainGroup = 000000000000000000000012;
+			productRefGroup = 000000000000000000000011;
+			targets = (00000000000000000000002B);
+			packageReferences = (000000000000000000000013, 000000000000000000000015);
+			buildConfigurationList = 00000000000000000000002E;
+			developmentRegion = "ja";
+			knownRegions = ("ja", "Base", "en");
+			compatibilityVersion = "Xcode 14.0";
+			projectDirPath = "";
+			projectRoot = "";
+			attributes = {
+				BuildIndependentTargetsInParallel = "YES";
+			};
+		};
+	};
+	rootObject = 00000000000000000000002F;
+}

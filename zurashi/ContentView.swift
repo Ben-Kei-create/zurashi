@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct ContentView: View {
+    #if ZURASHI_ADS && os(iOS)
+    @ObservedObject private var ads = AdManager.shared
+    #endif
     @AppStorage("openingEnabled") private var openingEnabled = true
     @AppStorage("sound") private var sound = true
     @AppStorage("musicVolume") private var musicVolume = 0.28
@@ -18,12 +21,18 @@ struct ContentView: View {
                 MatchScreen().onAppear { opening = false }
             }
         }
+        #if ZURASHI_ADS && os(iOS)
+        .onChange(of:ads.presenting) { _,_ in refreshMusic() }
+        #endif
         .onChange(of:phase,initial:true) { _,_ in refreshMusic() }
         .onChange(of:musicVolume) { _,_ in refreshMusic() }
         .onChange(of:musicEnabled) { _,_ in refreshMusic() }
         .onDisappear { music.update(active:false,volume:0) }
     }
     private func refreshMusic() {
+        #if ZURASHI_ADS && os(iOS)
+        if ads.presenting { music.update(active:false,volume:0); return }
+        #endif
         music.update(active:phase == .active && musicEnabled,volume:musicVolume)
     }
 }
@@ -123,6 +132,9 @@ private struct MatchScreen: View {
         )) { Button("OK") { notice = "" } } message: { Text(notice) }
         .task {
             guard !ready else {return}
+            #if ZURASHI_ADS && os(iOS)
+            AdManager.shared.start()
+            #endif
             if !storage.isEmpty {
                 if let saved = Archive.restore(storage) {
                     archive = saved
@@ -312,7 +324,7 @@ private struct MatchScreen: View {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     FinishPanel(record:archive.active,board:board,best:best,
                                 replay:{ show(archive.active,highlight:$0) },
-                                again:{reset(level)},menu:{menu = true})
+                                again:rematch,menu:{menu = true})
                         .frame(maxWidth:415).padding(12)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -383,7 +395,7 @@ private struct MatchScreen: View {
                     .frame(width:w*0.64,height:w*0.107)
                     .contentTransition(.opacity)
                     .animation(guideFade(reduced),value:turn)
-                }.itemHelp(playback.tip) { playback.explain(nil) }
+                }.itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
                 nextBox(w)
             }.frame(width:w*0.94,height:w*0.24)
             Spacer(minLength:0)
@@ -405,8 +417,12 @@ private struct MatchScreen: View {
     private func nextBox(_ w:CGFloat) -> some View {
         let skill = animatingNext ?? board.nextSkill
         let hidden = skill == .secret && (!archive.collection.contains(skill) || animatingNext != nil)
-        let prompt = casting ? "発動先を選択" : "次のシフト"
-        return VStack(spacing:1) {
+        let prompt = casting ? "発動先を選択" : playback.showingNext ? "閉じる" : "タップで説明"
+        return Button {
+            if playback.showingNext { playback.explain(nil) }
+            else { playback.explain(nil,next:skill,masked:hidden) }
+        } label: {
+            VStack(spacing:1) {
                 Text("NEXT").tracking(1.6).font(.lubri(w*0.033))
                 if hidden {
                     Text("？").font(.lubri(w*0.08)).frame(height:w*0.102)
@@ -420,8 +436,9 @@ private struct MatchScreen: View {
                 .frame(width:w*0.255,height:w*0.235)
                 .background(casting ? neon : cocoa,in:RoundedRectangle(cornerRadius:14))
                 .overlay { RoundedRectangle(cornerRadius:14).stroke(casting ? neon : ivory.opacity(0.35),lineWidth:casting ? 2 : 1) }
-            .allowsHitTesting(false)
-            .accessibilityElement(children:.ignore)
+        }.buttonStyle(.plain).disabled(busy)
+            .accessibilityIdentifier("nextHelp")
+            .accessibilityHint("説明を左に表示。もう一度タップで閉じる")
             .accessibilityLabel(Text("NEXT " + (hidden ? "未発見" : skill.rawValue) + " " + prompt))
             .animation(guideFade(reduced),value:casting)
     }
@@ -447,6 +464,9 @@ private struct MatchScreen: View {
             .accessibilityLabel("\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
     }
     @ViewBuilder private var preferences: some View {
+        #if ZURASHI_ADS && os(iOS)
+        AdPreferences(ads:AdManager.shared)
+        #endif
         PieceSettings()
         Section { Toggle("操作ガイド",isOn:$guides) }
         Section {
@@ -533,7 +553,7 @@ private struct MatchScreen: View {
                         Text("石もスキルも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでスキルが出現します。空きがなければ出現しません。")
                     }
                     Section("NEXT・スキル") {
-                        Text("NEXTは両者共通。列に空きがないときは次に持ち越します。")
+                        Text("NEXTをタップすると左に説明が出ます。NEXTは両者共通。列に空きがないときは次に持ち越します。")
                         Text("稲妻マークのスキルに石を置くと、通常の効果のあと、自分の石を1つ選んでNEXTを発動できます。追加の手番は使いません。虹駒は対象外です。")
                         Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
                         Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
@@ -563,13 +583,28 @@ private struct MatchScreen: View {
             menu = false
         } else { reel = value }
     }
-    func save() {
+    private func rematch() {
+        guard turns.finished, !menu, reel == nil else { return }
+        let previous = archive.active
+        #if ZURASHI_ADS && os(iOS)
+        if previous.level != .local {
+            AdManager.shared.rematch(seed:previous.seed) {
+                guard turns.finished, archive.active.seed == previous.seed else { return }
+                reset(previous.level)
+            }
+            return
+        }
+        #endif
+        reset(previous.level)
+    }
+    @discardableResult func save() -> Bool {
         guard let data = try? JSONEncoder().encode(archive) else {
             notice = "この手を保存できませんでした。"
-            return
+            return false
         }
         if !storage.isEmpty, storage != recovery { backup = storage }
         storage = data
+        return true
     }
     func reset(_ l:Level) {
         playback.explain(nil)
@@ -641,7 +676,16 @@ private struct MatchScreen: View {
         var nextTurn = turns
         let skipped = nextTurn.finish(action,on:end)
         if nextTurn.finished { archive.complete(end,best:best) }
-        save()
+        let saved = save()
+        #if ZURASHI_ADS && os(iOS)
+        if nextTurn.finished {
+            let total = Level.allCases.filter { $0 != .local }.reduce(0) { count, mode in
+                let stats = archive.stats[mode.rawValue] ?? Stats()
+                return count + stats.wins + stats.losses + stats.draws
+            }
+            AdManager.shared.result(seed:archive.active.seed,cpuGames:total,local:level == .local,saved:saved)
+        }
+        #endif
         await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic)
         playback.board = end
         animatingNext = nil

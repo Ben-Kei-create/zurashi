@@ -1,0 +1,31 @@
+{
+  "identifier": "B284E4D2-9BBF-4D23-A374-FCE5C6A135A2",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "400",
+      "familyShareable": false,
+      "internalID": "872630011",
+      "localizations": [
+        {
+          "description": "再戦時の広告を解除します。",
+          "displayName": "広告解除",
+          "locale": "ja"
+        }
+      ],
+      "productID": "com.benkei.zurashi.removeads",
+      "referenceName": "Remove Ads",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "ja_JP",
+    "_storefront": "JPN",
+    "_failTransactionsEnabled": false
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

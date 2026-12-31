@@ -25,7 +25,7 @@
 
 右下には両者共通の次のスキルが表示されます。空きのある列をズラすと、そのスキルが出ます。通常の着手や空きのない列の移動では繰り越します。
 
-NEXTは表示専用です。稲妻マークの桂馬・飛び石・鏡分身に直接石を置くと、通常効果と連鎖が終わった時点の自分の石を1つ選べます。選んだ位置でNEXTを消費して追加発動し、ここまでを1手として記録します。空きが必要な効果は空きがなければ不発です。NEXTが虹駒のとき、通常効果でどちらかの石がなくなったとき、分身などがマスを覆ったときは選択に入りません。CPUも対局で同じ連携を使えます。チュートリアルと出題済みの問題は従来のルールです。
+NEXTをタップすると左側に説明が出ます。再タップか説明カードのタップで閉じます。説明を見ても手番やNEXTは消費されず、シークレットの内容は発見まで伏せられます。稲妻マークの桂馬・飛び石・鏡分身に直接石を置くと、通常効果と連鎖が終わった時点の自分の石を1つ選べます。選んだ位置でNEXTを消費して追加発動し、ここまでを1手として記録します。空きが必要な効果は空きがなければ不発です。NEXTが虹駒のとき、通常効果でどちらかの石がなくなったとき、分身などがマスを覆ったときは選択に入りません。CPUも対局で同じ連携を使えます。チュートリアルと出題済みの問題は従来のルールです。
 
 ## スキル一覧
 
@@ -82,3 +82,29 @@ swiftc -O zurashi/Game.swift Tests/Balance/main.swift -o /tmp/zurashi-balance
 ## 書体
 
 WDXL Lubrifont JP N を同梱しています。[SIL Open Font License](zurashi/Fonts/OFL.txt)
+
+
+## 広告・購入の動作確認
+
+通常版は従来の `zurashi.xcodeproj` で開けます。広告と購入の検証には同じソースを参照する `ZurashiAds.xcodeproj` を開き、ZurashiAds スキームの Debug で実行してください。専用のアプリIDを使うため、通常版のセーブには影響しません。初回は Swift Package Manager が Google Mobile Ads と UMP を取得します。
+
+- Debug は Google のサンプルアプリIDとテスト用インタースティシャルIDを使用します。Run の Options で StoreKit Configuration が `Ads/RemoveAds.storekit` になっていることを確認してください。テスト価格は日本ストアで400円です。
+- 1Pで最初の2局に広告が出ないこと、3局目の結果で「もう一局」を押したときのみ、準備済みの広告が表示されることを確認します。6局目以降も3局ごとの再戦時が候補です。表示開始から10分未満の候補は飛ばし、後から割り込みません。2P、チュートリアル、挑戦、見せ場再生は対象外です。
+- オフライン、同意未取得、購入状況未確定、広告の未取得や期限切れの場合は即再戦します。広告を閉じた場合と表示失敗時も次の対局に進みます。
+- 設定から購入、キャンセル、復元を試します。Xcode の Manage StoreKit Transactions で購入を取り消し、権利状態の更新を確認します。広告の同意設定は設定画面から開けます。同意が必要な地域では UMP が広告を許可するまで広告を取得しません。
+- 広告判定だけを検証するにはリポジトリ直下で以下を実行します。
+
+```sh
+swiftc zurashi/AdPolicy.swift Tests/Ads/main.swift -o /tmp/zurashi-ads-test && /tmp/zurashi-ads-test
+```
+
+### 本番配信の準備
+
+Release の広告ユニットIDは空欄で、広告と購入の動作を停止しています。本番の広告配信や商品の販売は開始していません。
+
+1. AdMob に iOS アプリとインタースティシャルを登録し、管理画面にも表示頻度の上限を設定します。プライバシーとメッセージで対象地域の同意フォームを公開し、実機で検証してください。
+2. App Store Connect で非消耗型の `com.benkei.zurashi.removeads` を登録します。日本の価格候補は400円です。アプリ内には StoreKit が返す現地価格を表示します。
+3. 自社のプライバシーポリシー、App Store のデータ収集申告、トラッキングの有無、利用する広告ネットワークの SKAdNetwork 設定を確認します。現状は ATT 許可をリクエストしません。
+4. 広告版ターゲットの Release のみ `GAD_APP_ID` と `GAD_INTERSTITIAL_ID` を自社の本番値へ変更します。Debug のサンプルIDは維持してください。配信前に実機と StoreKit Sandbox で確認します。
+
+[AdMob の配置](https://developers.google.com/admob/ios/interstitial?hl=ja) · [頻度制限](https://support.google.com/admob/answer/6244508?hl=ja) · [同意管理](https://developers.google.com/admob/ios/privacy?hl=ja) · [App Review](https://developer.apple.com/jp/app-store/review/guidelines/)

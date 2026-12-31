@@ -26,8 +26,17 @@ final class Flow:XCTestCase {
         press("1P")
         press("やさしい")
         press("スタート")
-        XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH 'NEXT'")).firstMatch.waitForExistence(timeout:4))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'NEXT'")).firstMatch.exists)
+        let next = app.buttons["nextHelp"]
+        XCTAssertTrue(next.waitForExistence(timeout:4))
+        let before = next.label
+        next.tap()
+        let help = app.descendants(matching:.any)["itemHelp"]
+        XCTAssertTrue(help.waitForExistence(timeout:2))
+        XCTAssertLessThan(help.frame.midX,next.frame.midX)
+        next.tap()
+        XCTAssertTrue(help.waitForNonExistence(timeout:2))
+        XCTAssertEqual(next.label,before)
+        XCTAssertFalse(app.buttons["直前の一手を再生"].exists)
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
         press("操作ガイド")
         XCTAssertTrue(app.buttons["3番を右へ"].waitForExistence(timeout:2))
