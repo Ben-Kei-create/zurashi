@@ -45,6 +45,8 @@ private struct MatchScreen: View {
     @State private var note = ""
     @AppStorage("showMoveGuides") private var guides = false
     @State private var atTitle = true
+    @State private var choosingCPU = false
+    @State private var confirmRefresh = false
     @State private var settingsOpen = false
     @AppStorage("cpuDifficulty") private var difficulty: Level = .normal
     @State private var pending:Level?
@@ -82,7 +84,8 @@ private struct MatchScreen: View {
     }
     var body:some View {
         ZStack {
-            if atTitle { titleScreen }
+            if !ready { Color.clear }
+            else if atTitle { titleScreen }
             else { table }
         }
         .animation(guideFade(reduced),value:atTitle)
@@ -146,6 +149,7 @@ private struct MatchScreen: View {
                 archive.complete(board, best: best)
                 save()
             }
+            if canResume { resumeMatch() }
             ready = true
         }
     }
@@ -157,13 +161,7 @@ private struct MatchScreen: View {
                 VStack(spacing:18) {
                     Wordmark().padding(.bottom,14)
                     if canResume {
-                        Button {
-                            atTitle = false
-                            if turn == -1 && level != .local {
-                                playback.busy = true
-                                Task { @MainActor in await respond() }
-                            }
-                        } label: {
+                        Button(action:resumeMatch) {
                             HStack {
                                 Label("つづきから",systemImage:"play.circle.fill")
                                 Spacer()
@@ -175,37 +173,15 @@ private struct MatchScreen: View {
                                 .foregroundStyle(neon)
                         }
                     }
-                    VStack(spacing:12) {
-                        HStack {
-                            piece(1).resizable().scaledToFit().frame(width:26,height:26)
-                            Text("CPUの強さ")
-                            piece(-1).resizable().scaledToFit().frame(width:26,height:26)
+                    if choosingCPU {
+                        cpuSetup
+                    } else {
+                        modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
+                            choosingCPU = true
                         }
-                        HStack(spacing:5) {
-                            ForEach([Level.easy,.normal,.hard],id:\.self) { choice in
-                                Button {
-                                    difficulty = choice
-                                } label: {
-                                    Text(choice.rawValue)
-                                        .frame(maxWidth:.infinity,minHeight:46)
-                                        .foregroundStyle(choice == difficulty ? ink : ivory)
-                                        .background(choice == difficulty ? neon : cocoa,in:Capsule())
-                                }.accessibilityAddTraits(choice == difficulty ? .isSelected : [])
-                            }
+                        modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
+                            start(.local)
                         }
-                        Text(description(difficulty)).font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
-                    }.padding(14).background(ink.opacity(0.88),in:RoundedRectangle(cornerRadius:22))
-                        .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
-                        .animation(guideFade(reduced),value:difficulty)
-                    Button { start(difficulty) } label: {
-                        Label("スタート",systemImage:"play.fill")
-                            .font(.lubri(25)).foregroundStyle(ink)
-                            .frame(maxWidth:.infinity,minHeight:60)
-                            .background(vermilion,in:Capsule())
-                            .shadow(color:.black.opacity(0.4),radius:4,y:5)
-                    }
-                    Button { start(.local) } label: {
-                        Label("ふたり対戦",systemImage:"person.2.fill").frame(minHeight:44)
                     }
                     Divider().overlay(ivory.opacity(0.35))
                     HStack {
@@ -217,7 +193,8 @@ private struct MatchScreen: View {
                             Label("設定",systemImage:"gearshape.fill").frame(minHeight:44)
                         }
                     }.font(.lubri(16))
-                }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
+                }.animation(guideFade(reduced),value:choosingCPU)
+                    .font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth:400).padding(24)
                     .frame(maxWidth:.infinity,minHeight:geo.size.height)
             }.scrollBounceBehavior(.basedOnSize)
@@ -230,6 +207,80 @@ private struct MatchScreen: View {
             Button("新しい対局を始める",role:.destructive) { reset(choice) }
             Button("キャンセル",role:.cancel) {}
         }
+    }
+    private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
+                            action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            HStack(spacing:12) {
+                Image(systemName:icon).frame(width:32)
+                Text(mode).font(.lubri(26))
+                Text(name).font(.lubri(19))
+                Spacer()
+                Image(systemName:"chevron.right").font(.headline)
+            }.padding(.horizontal,24).frame(minHeight:66)
+                .foregroundStyle(ink).background(color,in:Capsule())
+                .shadow(color:.black.opacity(0.4),radius:4,y:5)
+        }.accessibilityLabel(Text(mode + " " + name))
+    }
+    private var cpuSetup: some View {
+        VStack(spacing:16) {
+            VStack(spacing:12) {
+                HStack {
+                    piece(1).resizable().scaledToFit().frame(width:26,height:26)
+                    Text("CPUの強さ")
+                    piece(-1).resizable().scaledToFit().frame(width:26,height:26)
+                }
+                HStack(spacing:5) {
+                    ForEach([Level.easy,.normal,.hard],id:\.self) { choice in
+                        Button {
+                            difficulty = choice
+                        } label: {
+                            Text(choice.rawValue)
+                                .frame(maxWidth:.infinity,minHeight:46)
+                                .foregroundStyle(choice == difficulty ? ink : ivory)
+                                .background(choice == difficulty ? neon : cocoa,in:Capsule())
+                        }.accessibilityAddTraits(choice == difficulty ? .isSelected : [])
+                    }
+                }
+                Text(description(difficulty)).font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
+            }.padding(14).background(ink.opacity(0.88),in:RoundedRectangle(cornerRadius:22))
+                .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
+                .animation(guideFade(reduced),value:difficulty)
+            Button { start(difficulty) } label: {
+                Label("スタート",systemImage:"play.fill")
+                    .font(.lubri(25)).foregroundStyle(ink)
+                    .frame(maxWidth:.infinity,minHeight:60)
+                    .background(vermilion,in:Capsule())
+                    .shadow(color:.black.opacity(0.4),radius:4,y:5)
+            }
+            Button { choosingCPU = false } label: {
+                Label("モード選択に戻る",systemImage:"chevron.left").frame(minHeight:44)
+            }
+        }
+    }
+    private func resumeMatch() {
+        guard canResume, !playback.busy else { return }
+        atTitle = false
+        if turn == -1 && level != .local {
+            playback.busy = true
+            Task { @MainActor in await respond() }
+        }
+    }
+    private func returnToTitle() {
+        playback.explain(nil)
+        choosingCPU = false
+        menu = false
+        atTitle = true
+    }
+    private func refreshMatch() {
+        guard canResume, !playback.busy else { return }
+        archive.active = Record(.normal)
+        playback.board = Board(seed:archive.active.seed)
+        turns = TurnState()
+        note = ""
+        best = 0
+        save()
+        returnToTitle()
     }
     private func start(_ choice:Level) {
         if canResume { pending = choice }
@@ -373,12 +424,20 @@ private struct MatchScreen: View {
         NavigationStack {
             List {
                 if !atTitle {
-                    Button {
-                        playback.explain(nil)
-                        menu = false
-                        atTitle = true
-                    } label: { Label("タイトルに戻る",systemImage:"house.fill") }
-                    .disabled(playback.busy)
+                    Button(action:returnToTitle) {
+                        Label("タイトルに戻る",systemImage:"house.fill")
+                    }.disabled(playback.busy)
+                    if canResume {
+                        Button(role:.destructive) { confirmRefresh = true } label: {
+                            Label("対局をリフレッシュ",systemImage:"arrow.clockwise")
+                        }.disabled(playback.busy)
+                            .confirmationDialog("進行中の対局を終了しますか？",isPresented:$confirmRefresh,titleVisibility:.visible) {
+                                Button("終了してタイトルへ",role:.destructive,action:refreshMatch)
+                                Button("キャンセル",role:.cancel) {}
+                            } message: {
+                                Text("この対局は再開できなくなります。戦績・図鑑・設定は残ります。")
+                            }
+                    }
                 }
                 Section {
                     NavigationLink {
