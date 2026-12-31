@@ -14,20 +14,23 @@ import SwiftUI
     var released = 0.0
     var carry = 0.0
     private var expiry: Task<Void,Never>?
-    func explain(_ cell: Int?, timed: Bool) {
+    func explain(_ cell: Int?) {
         expiry?.cancel()
+        expiry = nil
         selected = cell
-        if tip != nil { effects.pop() }
-        if timed {
-            expiry = Task { [weak self] in
-                do { try await Task.sleep(for:.seconds(3)) } catch { return }
-                self?.selected = nil
-            }
+        guard tip != nil else { return }
+        effects.pop()
+        effects.tipImpact()
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(120), clock:.continuous) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.selected = nil
         }
     }
 
     func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }) async {
-        explain(nil,timed:false)
+        explain(nil)
         chain = 0
         defer { frame = nil; label = ""; chain = 0 }
         for (index,step) in frames.enumerated() {
@@ -47,7 +50,7 @@ import SwiftUI
                 impact = 0.73
             case .flip(let ids):
                 label = "\(ids.count) 枚反転"
-                duration = FlipTiming(ids.count).duration
+                duration = FlipTiming(ids.count).seconds(fast:UserDefaults.standard.bool(forKey:"fastFlips"))
                 impact = 0.5
             case .land:
                 label = "着手"
@@ -110,7 +113,7 @@ struct Stage: View {
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides,selected:playback.selected,
-                  explain:{ playback.explain($0,timed:$1) },release:{ playback.released = $0 },
+                  explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
         }
@@ -178,7 +181,7 @@ struct FeatureView: View {
                             Button("対局へ"){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else {
-                        Text(index == 0 ? "ズラした列の空きマスにアイテムが出現" : "分身は上下に石を増やします").font(.lubri(16,relativeTo:.subheadline))
+                        Text(index == 0 ? "ズラした列の空きマスにアイテムが出現" : "分身は上下左右の空きマスに石を増やします").font(.lubri(16,relativeTo:.subheadline))
                     }
                 } else {
                     HStack(spacing:12) {
@@ -217,7 +220,7 @@ struct FeatureView: View {
         }
     }
     func seek(_ value:Int) {
-        playback.explain(nil,timed:false)
+        playback.explain(nil)
         index = value
         if let b = moments[value].frames.first?.before { playback.board = b }
     }

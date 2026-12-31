@@ -13,8 +13,16 @@ final class Flow:XCTestCase {
         press("2行3列")
         let tip = app.descendants(matching:.any)["itemHelp"]
         XCTAssertTrue(tip.waitForExistence(timeout:2))
+        sleep(4)
+        XCTAssertTrue(tip.exists)
+        press("3行4列")
+        XCTAssertFalse(tip.exists)
         press("3番を右")
         XCTAssertFalse(tip.exists)
+        let twin = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "3行3列に置く")).firstMatch
+        XCTAssertTrue(twin.waitForExistence(timeout:7))
+        twin.press(forDuration:0.55)
+        XCTAssertTrue(tip.waitForExistence(timeout:2))
         press("3行3列")
         press("対局へ")
         XCTAssertFalse(app.buttons["3番を右へ"].exists)

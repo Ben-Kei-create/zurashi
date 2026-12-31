@@ -116,7 +116,7 @@ private struct MatchScreen: View {
                 List {
                     Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
                     Text("金色の矢印で、石とアイテムが盤面ごと1マス移動します。")
-                    Text("白黒の虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
+                    Text("虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
                     Text("−3 は相手の通常の石をランダムに最大3枚消します。")
                     Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
                 }.navigationTitle("新しい遊び方")
@@ -229,7 +229,7 @@ private struct MatchScreen: View {
             }.itemHelp(playback.tip)
             Spacer(minLength:0)
             if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
-                Button("新操作！ スワイプと白黒の虹駒") {
+                Button("新操作！ スワイプと虹駒") {
                     seenSwipeUpdate = true
                     showUpdate = true
                 }.font(.lubri(15)).foregroundStyle(neon)
@@ -299,6 +299,7 @@ private struct MatchScreen: View {
                         }
                     }
                 }
+                PieceSettings()
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
                 }
@@ -346,8 +347,8 @@ private struct MatchScreen: View {
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
                         Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。矢印が指す方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップで3秒間、置けるものは長押し中に盤面下へ説明を表示します。")
-                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。白黒の虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
+                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。矢印が指す方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップ、置けるものは長押しで説明が出ます。指を離しても最長2分間表示され、他の石をタップすると閉じます。")
+                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
                         ForEach(Item.allCases,id: \.self) { item in
                             HStack {
                                 item.badge.frame(width:34,height:34)
@@ -357,7 +358,7 @@ private struct MatchScreen: View {
                                 }
                             }
                         }
-                        Text("分身は上下の相手の石も自分の色に変えます。逆転で等距離の石があるときは上の行、次に左の列が優先です。")
+                        Text("分身は上下左右の空きマスに自分の石を作ります。逆転で等距離の石があるときは上の行、次に左の列が優先です。")
                         Text("アイテムの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
                     }
         }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
@@ -389,7 +390,7 @@ private struct MatchScreen: View {
         storage = data
     }
     func reset(_ l:Level) {
-        playback.explain(nil,timed:false)
+        playback.explain(nil)
         menu = false
         pending = nil
         inspecting = false
@@ -405,7 +406,7 @@ private struct MatchScreen: View {
         guard !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
         if inspecting {
             playback.released = 0
-            playback.explain(nil,timed:false)
+            playback.explain(nil)
             forecast = turns.preview(action,on:board)
             return
         }
@@ -600,7 +601,7 @@ private struct PuzzleScreen: View {
         }.buttonStyle(.bordered).frame(minHeight:44)
     }
     private func loadPuzzle() {
-        playback.explain(nil,timed:false)
+        playback.explain(nil)
         let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
         puzzle = Comeback.build(seed:seed)
         if let puzzle { playback.board = puzzle.board }
@@ -790,5 +791,56 @@ private struct Honors: View {
                 }
             }
         }.navigationTitle("称号コレクション")
+    }
+}
+
+private struct PieceSettings: View {
+    @AppStorage("fastFlips") private var fast = false
+    @AppStorage("monoWild") private var mono = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var run = 0
+    @State private var progress = 1.0
+
+    var body: some View {
+        Section("駒の設定") {
+            Text("反転速度")
+            Picker("反転速度",selection:$fast) {
+                Text("標準").tag(false)
+                Text("高速").tag(true)
+            }.pickerStyle(.segmented)
+                .onChange(of:fast) { _,_ in run += 1 }
+            Button { run += 1 } label: {
+                HStack {
+                    Label("反転を試す",systemImage:"play.circle")
+                    Spacer()
+                    ForEach(0..<3,id:\.self) { index in
+                        let timing = FlipTiming(3)
+                        let u = timing.progress(progress,index:index)
+                        let angle = timing.rotation(u)
+                        piece(angle < 0.5 ? -1 : 1)
+                            .resizable().scaledToFit().frame(width:32,height:32)
+                            .scaleEffect(x:max(0.11,abs(cos(.pi*angle))),y:1)
+                            .offset(y:-6*timing.height(u))
+                    }
+                }
+            }
+            .task(id:run) {
+                guard run > 0, !reduced else { progress = 1; return }
+                let duration = FlipTiming(3).seconds(fast:fast)
+                let start = Date()
+                repeat {
+                    progress = min(1,max(0,-start.timeIntervalSinceNow/duration))
+                    do { try await Task.sleep(for:.milliseconds(16)) } catch { return }
+                } while progress < 1
+            }
+            HStack {
+                Item.rainbow.badge.frame(width:38,height:38)
+                Text("虹駒")
+                Picker("虹駒の見た目",selection:$mono) {
+                    Text("虹色").tag(false)
+                    Text("白黒").tag(true)
+                }.pickerStyle(.segmented)
+            }
+        }
     }
 }

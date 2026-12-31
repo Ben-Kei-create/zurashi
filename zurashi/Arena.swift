@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct Arena: View {
+    @AppStorage("monoWild") private var monoWild = false
     let board:Board
     let frame:Frame?
     let progress:Double
@@ -10,7 +11,7 @@ struct Arena: View {
     var guided = false
     var guides = true
     var selected: Int? = nil
-    var explain: (Int?, Bool) -> Void = { _,_ in }
+    var explain: (Int?) -> Void = { _ in }
     var release: (Double) -> Void = { _ in }
     var carry = 0.0
     @State private var drag = 0.0
@@ -40,8 +41,8 @@ struct Arena: View {
                             .accessibilityElement()
                             .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityHidden(!moves.contains(i) && token == nil)
-                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } else if token != nil { explain(i,true) } }
+                            .accessibilityHidden(!moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
+                            .accessibilityAction { tap(i) }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     } else if guides && ((x>0 && x<7) || (y>0 && y<7)) {
                         let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
@@ -58,15 +59,23 @@ struct Arena: View {
         .task(id: touch) {
             guard let i = touch, frame == nil, board.token(at:i) != nil else { return }
             do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
-            if touch == i && !moved && !Task.isCancelled { info = i; explain(i,false) }
+            if touch == i && !moved && !Task.isCancelled { info = i; explain(i) }
         }
         .onChange(of: touch) { _, value in
-            if value == nil {
-                if info != nil { explain(nil,false) }
-                info = nil; moved = false; candidate = nil
-            } else { explain(nil,false) }
+            if value == nil { info = nil; moved = false; candidate = nil }
         }
         .onChange(of: board) { info = nil; candidate = nil }
+    }
+
+    private func tap(_ i: Int) {
+        if moves.contains(i) {
+            explain(nil)
+            play(.land(i))
+        } else if board.token(at:i) != nil && selected != i {
+            explain(i)
+        } else {
+            explain(nil)
+        }
     }
 
     private func input(_ i: Int, unit: CGFloat) -> some Gesture {
@@ -87,15 +96,14 @@ struct Arena: View {
             }
             .onEnded { value in
                 defer { info = nil; moved = false; candidate = nil }
-                if info != nil { explain(nil,false); return }
+                if info != nil { return }
                 guard frame == nil else { return }
                 let d = value.translation
                 if let slide = direction(d), slides.contains(slide) {
                     if !reduced { release(drag) }
                     play(.slide(slide))
                 } else if !moved && max(abs(d.width),abs(d.height)) <= 9 {
-                    if moves.contains(i) { play(.land(i)) }
-                    else if board.token(at:i) != nil { explain(i,true) }
+                    tap(i)
                 }
             }
     }
@@ -244,9 +252,7 @@ struct Arena: View {
                     burst(&g,p,t,vermilion)
                     scale = t < 0.24 ? 1+t : max(0,1.24-2.7*(t-0.24))
                 }
-                if kind == .twin && abs(j-i)==6 {
-                    if t > 0.7 {stone = board.stones[i]}
-                }
+                if kind == .twin && frame?.targets.contains(i) == true && t >= 0.7 { continue }
             default: break
             }
             guard stone != 0 || item != nil else {continue}
@@ -279,12 +285,15 @@ struct Arena: View {
         if case .trigger(let j,.twin) = frame?.action {
             let origin = point(j)
             let u = 1-pow(max(0,1-t/0.72),2)
-            for i in [j-6,j+6] where (0..<36).contains(i) && b.stones[i] != Board.wild {
+            for i in frame?.targets ?? [] {
                 let target = point(i)
+                let x = origin.x+(target.x-origin.x)*u
                 let y = origin.y+(target.y-origin.y)*u
-                let trail = box(CGPoint(x:origin.x,y:(origin.y+y)/2),39,abs(y-origin.y),13)
+                let center = CGPoint(x:(origin.x+x)/2,y:(origin.y+y)/2)
+                let trail = box(center,target.x == origin.x ? 39 : abs(x-origin.x),
+                                target.y == origin.y ? 39 : abs(y-origin.y),13)
                 g.fill(trail,with:.color(neon.opacity(0.6*(1-t))))
-                let q = CGPoint(x:origin.x,y:y)
+                let q = CGPoint(x:x,y:y)
                 disc(g,q,board.stones[i],0.65+0.35*u+0.18*sin(.pi*t),1)
                 g.stroke(box(q,94,94,47),with:.color(neon.opacity(1-t)),lineWidth:5)
             }
@@ -295,7 +304,7 @@ struct Arena: View {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale*squash,y:scale)
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
-        if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12) }
+        if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:monoWild) }
         else { c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78)) }
     }
     func burst(_ context:inout GraphicsContext,_ p:CGPoint,_ t:Double,_ color:Color) {
@@ -391,7 +400,7 @@ extension Item {
         }
     }
 
-    func drawBadge(_ context: GraphicsContext, at p: CGPoint, scale: CGFloat) {
+    func drawBadge(_ context: GraphicsContext, at p: CGPoint, scale: CGFloat, monoWild: Bool = false) {
         var c = context
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
@@ -399,6 +408,14 @@ extension Item {
         if self == .rainbow {
             c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
             let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))
+            if !monoWild {
+                let colors: [Color] = [.pink,.orange,.yellow,.mint,.cyan,.indigo,.purple]
+                c.fill(face,with:.linearGradient(Gradient(colors:colors),
+                    startPoint:CGPoint(x:-30,y:-24),endPoint:CGPoint(x:30,y:6)))
+                c.fill(face,with:.linearGradient(Gradient(colors:[.white.opacity(0.42),.clear]),
+                    startPoint:CGPoint(x:0,y:-30),endPoint:.zero))
+                return
+            }
             c.fill(face,with:.color(.white))
             c.clip(to:face)
             var wave = Path()
@@ -425,9 +442,15 @@ extension Item {
         }
     }
 
-    var badge: some View {
+    var badge: some View { ItemBadge(item:self) }
+}
+
+private struct ItemBadge: View {
+    let item: Item
+    @AppStorage("monoWild") private var monoWild = false
+    var body: some View {
         Canvas { context,size in
-            drawBadge(context,at:CGPoint(x:size.width/2,y:size.height/2),scale:min(size.width,size.height)/92)
+            item.drawBadge(context,at:CGPoint(x:size.width/2,y:size.height/2),scale:min(size.width,size.height)/92,monoWild:monoWild)
         }.accessibilityHidden(true)
     }
 }

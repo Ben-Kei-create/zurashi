@@ -292,3 +292,48 @@ for count in 1...36 {
     }
 }
 print("Flip duration, stagger, rotation and contact sync OK")
+
+for count in 1...36 {
+    let flip = FlipTiming(count)
+    assert(flip.seconds(fast:false) == flip.duration)
+    assert(flip.seconds(fast:true) == (count >= 4 ? 0.43 : 0.29))
+    assert(flip.seconds(fast:true) < flip.seconds(fast:false))
+}
+print("Standard and fast flip speeds OK")
+
+for player in [1,-1] {
+    for cell in 0..<36 {
+        var test = Board(seed:1)
+        test.stones = Array(repeating:0,count:36)
+        test.stones[cell] = player
+        let frames = test.resolve(.trigger(cell,.twin),player:player)
+        let adjacent = (0..<36).filter { (other: Int) -> Bool in
+            let rowDistance = abs(other / 6 - cell / 6)
+            let columnDistance = abs(other % 6 - cell % 6)
+            return rowDistance + columnDistance == 1
+        }
+        assert(frames.first?.targets.sorted() == adjacent)
+        assert(test.count(player) == adjacent.count+1)
+    }
+    var occupied = Board(seed:1)
+    occupied.stones = Array(repeating:0,count:36)
+    occupied.stones[14] = player
+    occupied.stones[8] = -player
+    occupied.stones[13] = Board.wild
+    occupied.stones[15] = player
+    let single = occupied.resolve(.trigger(14,.twin),player:player)
+    assert(single.first?.targets == [20] && occupied.stones[20] == player)
+    assert(occupied.stones[8] == -player && occupied.stones[13] == Board.wild)
+    let prior = occupied
+    let none = occupied.resolve(.trigger(14,.twin),player:player)
+    assert(none.isEmpty && occupied == prior)
+    _ = occupied.resolve(.trigger(14,.twin),player:player,legacyTwin:true)
+    assert(occupied.stones[8] == player)
+}
+var lateral = Board(seed:3)
+lateral.stones = Array(repeating:0,count:36)
+lateral.stones[14] = 1
+lateral.items[13] = .steal
+let sequence8 = lateral.resolve(.trigger(14,.twin),player:1)
+assert(sequence8.contains { $0.action == .trigger(13,.steal) })
+print("Four-way twins, edges, occupancy, legacy and lateral combo OK")

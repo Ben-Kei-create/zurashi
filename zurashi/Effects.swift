@@ -39,6 +39,12 @@ final class Effects {
 
         render(pitch,length,rush,taps)
     }
+    @MainActor func tipImpact() {
+        #if os(iOS)
+        guard UserDefaults.standard.object(forKey:"haptic") as? Bool ?? true else { return }
+        UIImpactFeedbackGenerator(style:.soft).impactOccurred(intensity:0.45)
+        #endif
+    }
     func pop() {
         guard UserDefaults.standard.object(forKey:"sound") as? Bool ?? true else { return }
         render(480,0.125,false,1,kind:"pop")
