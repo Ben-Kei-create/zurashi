@@ -1,6 +1,6 @@
 import Foundation
 
-let opening = Board()
+let opening = Board(seed:1)
 assert(opening.items.isEmpty && opening.count(1) == 2 && opening.count(-1) == 2)
 for move in opening.moves(1) {
     var placed = opening
@@ -40,19 +40,19 @@ assert(combo.filter{if case .trigger = $0.action {return true};return false}.cou
 assert(board.stones[32] == 1 && board.stones[2] == 1 && board.stones[8] == 1)
 for e in 0..<4 {
     let s = Slide(edge:e,line:0)
-    var b = Board()
+    var b = Board(seed:1)
     b.items = [s.cells[5]:.steal, s.cells[2]:.lift]
     assert(b.allows(s))
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items.count == 3 && b.items[s.cells[0]] == .steal && b.items[s.cells[3]] == .lift)
+    assert(b.items.count + b.stones.filter{$0 == Board.wild}.count == 3 && b.items[s.cells[0]] == .steal && b.items[s.cells[3]] == .lift)
     b.items = [s.cells[0]:.right]
     b.stones[s.cells[5]] = 1
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items.count == 2 && b.items[s.cells[1]] == .right)
+    assert(b.items.count + b.stones.filter{$0 == Board.wild}.count == 2 && b.items[s.cells[1]] == .right)
     assert(b.stones[s.cells[0]] == 1 && b.items[s.cells[0]] == nil)
     _ = b.resolve(.slide(s),player:1)
-    assert(b.items.count == 3 && b.items[s.cells[2]] == .right)
-    var packed = Board()
+    assert(b.items.count + b.stones.filter{$0 == Board.wild}.count == 3 && b.items[s.cells[2]] == .right)
+    var packed = Board(seed:1)
     for i in s.cells { packed.stones[i] = 1 }
     packed.stones[s.cells[2]] = 0
     _ = packed.resolve(.slide(s),player:1)
@@ -63,7 +63,7 @@ for e in 0..<4 {
 }
 
 var game = TurnState()
-var b = Board()
+var b = Board(seed:1)
 let first = Action.slide(Slide(edge:0,line:2))
 _ = b.resolve(first,player:game.player)
 _ = game.finish(first,on:b)
@@ -180,3 +180,39 @@ old.moves.append(second)
 _ = saved.resolve(second,player:-1)
 assert(old.timeline().last!.frames.last!.after == saved)
 print("Vacancy selection and legacy replay OK")
+
+for item in [Item.allLeft,.allRight,.allUp,.allDown] {
+    var test = Board(seed:32)
+    test.items = [8:item,0:.erase,35:.twin]
+    test.stones[30] = Board.wild
+    let frames = test.resolve(.land(8),player:1)
+    let movement = frames.first { $0.action == .trigger(8,item) }!
+    let s = Slide(edge:item.sweep!,line:0)
+    for i in 0..<36 {
+        let x = (i%6+s.dx+6)%6, y = (i/6+s.dy+6)%6
+        assert(movement.before.stones[i] == movement.after.stones[6*y+x])
+        assert(movement.before.items[i] == movement.after.items[6*y+x])
+    }
+}
+var wild = Board()
+wild.stones = Array(repeating:0,count:36)
+wild.stones[2] = Board.wild
+wild.stones[1] = -1
+wild.stones[3] = 1
+assert(wild.count(1) == 2 && wild.count(-1) == 2)
+assert(wild.captures(0,1) == [1] && wild.captures(4,-1) == [3])
+var choices = Set<[Int]>()
+for seed in 0..<50 {
+    var test = Board(seed:UInt64(seed))
+    test.items = [8:.erase]
+    test.stones[35] = Board.wild
+    for i in [0,1,2,3,4] { test.stones[i] = -1 }
+    let initial = test
+    let targets = test.resolve(.land(8),player:1).flatMap(\.targets)
+    assert(Set(targets).count == 3 && targets.allSatisfy{test.stones[$0] == 0})
+    assert(test.stones[35] == Board.wild)
+    assert(TurnState().preview(.land(8),on:initial)?.forecast == test)
+    choices.insert(targets.sorted())
+}
+assert(choices.count > 1)
+print("Rare movement, rainbow and random removal OK")

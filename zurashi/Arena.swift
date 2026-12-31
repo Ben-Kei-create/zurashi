@@ -9,6 +9,9 @@ struct Arena: View {
     var blocked:Slide? = nil
     var guided = false
     let play:(Action)->Void
+    @State private var info: Int?
+    @State private var request = 0
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body:some View {
         Canvas { g,size in
@@ -23,7 +26,24 @@ struct Arena: View {
                     let x = n%8, y = n/8
                     let i = (y-1)*6+x-1
                     if x>0 && x<7 && y>0 && y<7 {
-                        if moves.contains(i) {
+                        if let token = board.token(at:i), frame == nil {
+                            Color.clear.contentShape(Rectangle())
+                                .gesture(LongPressGesture(minimumDuration:0.32)
+                                    .exclusively(before:TapGesture())
+                                    .onEnded { gesture in
+                                        switch gesture {
+                                        case .first: reveal(i)
+                                        case .second:
+                                            if moves.contains(i) { play(.land(i)) }
+                                            else { reveal(i) }
+                                        }
+                                    })
+                                .accessibilityElement()
+                                .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token.rawValue)、\(token.detail)")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { if moves.contains(i) { play(.land(i)) } else { reveal(i) } }
+                                .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
+                        } else if moves.contains(i) {
                             Button { play(.land(i)) } label: { Color.clear.contentShape(Rectangle()) }
                                 .accessibilityLabel("\(y)行\(x)列に置く、\(board.items[i]?.detail ?? "通常")")
                                 .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
@@ -38,7 +58,34 @@ struct Arena: View {
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
                 }
+                if let i = info, let token = board.token(at:i), frame == nil {
+                    HStack(spacing:8) {
+                        token.badge.frame(width:u*0.79,height:u*0.79)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(token.rawValue).foregroundStyle(neon).font(.lubri(17))
+                            Text(token.detail).foregroundStyle(ivory).font(.lubri(16)).minimumScaleFactor(0.7)
+                        }
+                    }.padding(10).frame(maxWidth:u*6.6)
+                        .background(ink,in:RoundedRectangle(cornerRadius:15))
+                        .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:1.5))
+                        .shadow(radius:8)
+                        .position(x:u*4,y:u*(i/6 < 3 ? 5.65 : 2.35))
+                        .transition(reduced ? .opacity : .scale(scale:0.7).combined(with:.opacity))
+                        .allowsHitTesting(false)
+                }
             }.buttonStyle(.plain)
+        }
+        .onChange(of:board) { info = nil }
+        .task(id:request) {
+            guard info != nil else {return}
+            do { try await Task.sleep(for:.seconds(2.3)) } catch { return }
+            withAnimation(.easeOut(duration:0.15)) { info = nil }
+        }
+    }
+    private func reveal(_ i:Int) {
+        withAnimation(reduced ? nil : .spring(duration:0.28,bounce:0.28)) {
+            info = i
+            request += 1
         }
     }
     func paint(_ g:inout GraphicsContext) {
@@ -46,6 +93,11 @@ struct Arena: View {
         let b = frame?.before ?? board
         var slide:Slide?
         if case .slide(let s) = frame?.action { slide = s }
+        var sweeping = false
+        if case .trigger(_,let kind) = frame?.action, let edge = kind.sweep {
+            slide = Slide(edge:edge,line:0)
+            sweeping = true
+        }
         func point(_ i:Int)->CGPoint { CGPoint(x:150+i%6*100,y:150+i/6*100) }
         func box(_ p:CGPoint,_ w:Double,_ h:Double,_ r:Double)->Path {
             Path(roundedRect:CGRect(x:p.x-w/2,y:p.y-h/2,width:w,height:h),cornerRadius:r)
@@ -74,7 +126,7 @@ struct Arena: View {
                 var p = point(s.cells[0])
                 p.x -= CGFloat(s.dx*105)
                 p.y -= CGFloat(s.dy*105)
-                let hot = s == slide || (guided && slides.contains(s))
+                let hot = (sweeping && s.edge == slide?.edge) || s == slide || (guided && slides.contains(s))
                 let lit = slides.contains(s)
                 let key = box(p,69,69,23)
                 if hot || lit {
@@ -96,7 +148,10 @@ struct Arena: View {
                 a.fill(arrow,with:.color(hot ? ink : ivory.opacity(lit ? 1 : 0.22)))
             }
         }
-        if let s = slide {
+        if sweeping {
+            g.stroke(grid,with:.color(neon),lineWidth:6+6*sin(.pi*t))
+            g.fill(grid,with:.color(neon.opacity(0.15*sin(.pi*t))))
+        } else if let s = slide {
             let horizontal = s.dx != 0
             let m = CGFloat(150+s.line*100)
             let center = CGPoint(x:horizontal ? 400:m,y:horizontal ? m:400)
@@ -119,6 +174,7 @@ struct Arena: View {
             switch frame?.action {
             case .spawn(let j) where i == j:
                 item = board.items[i]
+                stone = board.stones[i]
                 scale = 1 - exp(-5.6*t) * cos(3 * .pi*t)
                 var spark = g
                 spark.translateBy(x:p.x,y:p.y)
@@ -151,6 +207,10 @@ struct Arena: View {
                         }
                     }
                 }
+                if kind == .erase && frame?.targets.contains(i) == true {
+                    burst(&g,p,t,vermilion)
+                    scale = t < 0.24 ? 1+t : max(0,1.24-2.7*(t-0.24))
+                }
                 if kind == .twin && abs(j-i)==6 {
                     if t > 0.7 {stone = board.stones[i]}
                 }
@@ -158,7 +218,7 @@ struct Arena: View {
             }
             guard stone != 0 || item != nil else {continue}
             var c = g
-            if let s = slide, s.cells.contains(i) {
+            if let s = slide, sweeping || s.cells.contains(i) {
                 c.clip(to:box(mid,600,600,0))
                 let u = t < 0.12 ? -0.07*t/0.12 : 1-pow(1-(t-0.12)/0.88,3)*1.07+0.09*sin(2 * .pi*t + .pi)*sin(.pi*t)
                 for d in [u,u-6,u+6] {
@@ -174,7 +234,7 @@ struct Arena: View {
         if case .trigger(let j,.twin) = frame?.action {
             let origin = point(j)
             let u = 1-pow(max(0,1-t/0.72),2)
-            for i in [j-6,j+6] where (0..<36).contains(i) {
+            for i in [j-6,j+6] where (0..<36).contains(i) && b.stones[i] != Board.wild {
                 let target = point(i)
                 let y = origin.y+(target.y-origin.y)*u
                 let trail = box(CGPoint(x:origin.x,y:(origin.y+y)/2),39,abs(y-origin.y),13)
@@ -190,7 +250,8 @@ struct Arena: View {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale*squash,y:scale)
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
-        c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78))
+        if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12) }
+        else { c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78)) }
     }
     func burst(_ context:inout GraphicsContext,_ p:CGPoint,_ t:Double,_ color:Color) {
         var c = context
@@ -209,6 +270,8 @@ struct Arena: View {
 extension Item {
     var tint: Color {
         switch self {
+        case .allUp,.allDown,.allLeft,.allRight,.rainbow: return neon
+        case .erase: return vermilion
         case .lift,.down: return Color(red:0.37,green:0.68,blue:0.96)
         case .right,.left: return Color(red:0.27,green:0.83,blue:0.61)
         case .twin: return vermilion
@@ -219,20 +282,50 @@ extension Item {
     var artwork: Image {
         switch self {
         case .twin: return Image("PowerTwin")
-        case .down: return Image("PowerDown")
-        case .left: return Image("PowerLeft")
-        case .lift: return Image("PowerLift")
-        case .right: return Image("PowerRight")
+        case .down,.allDown: return Image("PowerDown")
+        case .left,.allLeft: return Image("PowerLeft")
+        case .lift,.allUp: return Image("PowerLift")
+        case .right,.allRight: return Image("PowerRight")
         case .steal: return Image("PowerSteal")
+        case .rainbow: return piece(-1)
+        case .erase: return Image("PowerTwin")
         }
     }
 
     func drawBadge(_ context: GraphicsContext, at p: CGPoint, scale: CGFloat) {
-        let r = 41 * scale
-        context.draw(artwork, in: CGRect(x:p.x-r,y:p.y-r,width:2*r,height:2*r))
+        var c = context
+        c.translateBy(x:p.x,y:p.y)
+        c.scaleBy(x:scale,y:scale)
+        let box = CGRect(x:-41,y:-41,width:82,height:82)
+        if self == .rainbow {
+            c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
+            let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))
+            let colors = [Color.pink,.orange,.yellow,.mint,.cyan,.indigo,.purple]
+            c.fill(face,with:.linearGradient(Gradient(colors:colors),startPoint:CGPoint(x:-30,y:-24),endPoint:CGPoint(x:30,y:6)))
+            c.fill(face,with:.linearGradient(Gradient(colors:[.white.opacity(0.42),.clear]),startPoint:CGPoint(x:0,y:-30),endPoint:.zero))
+            return
+        }
+        if sweep != nil {
+            c.addFilter(.shadow(color:neon.opacity(0.95),radius:7,x:0,y:0))
+            c.addFilter(.saturation(1.38))
+        }
+        c.draw(artwork,in:box)
+        if self == .erase {
+            let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:66),cornerRadius:15)
+            c.fill(face,with:.color(Color(red:0.58,green:0.075,blue:0.14)))
+            c.stroke(face,with:.color(ivory),lineWidth:2)
+            c.draw(Text("−3").font(.system(size:44,weight:.black,design:.rounded)).foregroundColor(ivory),at:CGPoint(x:0,y:-6))
+        }
+        if sweep != nil {
+            let rim = Path(roundedRect:box,cornerRadius:16)
+            c.stroke(rim,with:.linearGradient(Gradient(colors:[.white,neon,.orange,neon]),startPoint:CGPoint(x:-36,y:-36),endPoint:CGPoint(x:36,y:36)),lineWidth:4)
+            c.draw(Text(Image(systemName:"sparkle")).font(.system(size:29,weight:.heavy)).foregroundColor(.white),at:CGPoint(x:32,y:-32))
+        }
     }
 
     var badge: some View {
-        artwork.resizable().scaledToFit().accessibilityHidden(true)
+        Canvas { context,size in
+            drawBadge(context,at:CGPoint(x:size.width/2,y:size.height/2),scale:min(size.width,size.height)/92)
+        }.accessibilityHidden(true)
     }
 }

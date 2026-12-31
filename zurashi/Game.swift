@@ -15,12 +15,37 @@ struct Slide: Equatable, Codable {
 enum Item: String, CaseIterable, Codable {
     case twin = "分身", lift = "上", down = "下", left = "左", right = "右", steal = "逆転"
 
-    static func draw(using rng: inout DrawStream) -> Item {
-        [Item.twin, .twin, .lift, .down, .left, .right, .steal][Int(rng.next() % 7)]
+    case allUp = "全体・上", allDown = "全体・下", allLeft = "全体・左", allRight = "全体・右"
+    case erase = "−3", rainbow = "虹駒"
+
+    var sweep: Int? {
+        switch self {
+        case .allRight: return 0
+        case .allLeft: return 1
+        case .allDown: return 2
+        case .allUp: return 3
+        default: return nil
+        }
+    }
+
+    static func draw(using rng: inout DrawStream, classic:Bool = false) -> Item {
+        let value = rng.next()
+        if !classic {
+            switch value % 100 {
+            case 80..<88: return .erase
+            case 88..<96: return [Item.allRight,.allLeft,.allDown,.allUp][Int(value % 4)]
+            case 96...99: return .rainbow
+            default: break
+            }
+        }
+        return [Item.twin, .twin, .lift, .down, .left, .right, .steal][Int(value % 7)]
     }
 
     var detail: String {
         switch self {
+        case .allUp,.allDown,.allLeft,.allRight: return "盤面全体を" + String(rawValue.suffix(1)) + "に1マス動かす"
+        case .erase: return "相手の石をランダムに最大3枚消す"
+        case .rainbow: return "黒にも白にも使える。両者に1点ずつ"
         case .twin: return "上下に自分の石を作る"
         case .down: return "縦一列を下に1マス動かす"
         case .left: return "横一列を左に1マス動かす"
@@ -48,8 +73,10 @@ struct Board: Codable, Equatable {
         stones[15] = 1
         stones[20] = 1
     }
-    var hasBothColors: Bool { stones.contains(1) && stones.contains(-1) }
-    func count(_ player:Int) -> Int { stones.filter{$0 == player}.count }
+    static let wild = 2
+    func token(at i:Int) -> Item? { stones[i] == Self.wild ? .rainbow : items[i] }
+    var hasBothColors: Bool { stones.contains(Self.wild) || (stones.contains(1) && stones.contains(-1)) }
+    func count(_ player:Int) -> Int { stones.filter{$0 == player || $0 == Self.wild}.count }
     func captures(_ i:Int,_ player:Int) -> [Int] {
         var result = [Int]()
         for dx in -1...1 {
@@ -58,7 +85,7 @@ struct Board: Codable, Equatable {
                 while (0..<6).contains(x) && (0..<6).contains(y) {
                     let j = y*6+x
                     if stones[j] != -player {
-                        if stones[j] == player { result += ray }
+                        if stones[j] == player || stones[j] == Self.wild { result += ray }
                         break
                     }
                     ray.append(j)
@@ -82,7 +109,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -116,9 +143,39 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                items[i] = Item.draw(using: &rng)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn)
+                if token == .rainbow { stones[i] = Self.wild }
+                else { items[i] = token }
             case .trigger(let i,let item):
                 switch item {
+                case .allRight,.allLeft,.allUp,.allDown:
+                    guard let edge = item.sweep else { continue }
+                    for axis in 0..<6 {
+                        let cells = Slide(edge:edge,line:axis).cells
+                        for (n,dest) in cells.enumerated() {
+                            let source = cells[(n+5)%6]
+                            stones[dest] = old.stones[source]
+                            items[dest] = old.items[source]
+                            if stones[dest] != 0 { hits.append(dest) }
+                        }
+                    }
+                    // A second effect from the same clone travels with the board.
+                    let direction = Slide(edge:edge,line:0)
+                    queue = queue.map { event in
+                        guard case .trigger(let origin,let pending) = event else { return event }
+                        let x = (origin%6 + direction.dx + 6) % 6
+                        let y = (origin/6 + direction.dy + 6) % 6
+                        return .trigger(y*6+x,pending)
+                    }
+                case .erase:
+                    var enemies = stones.indices.filter { stones[$0] == -player }
+                    while targets.count < 3 && !enemies.isEmpty {
+                        let j = enemies.remove(at:Int(rng.next() % UInt64(enemies.count)))
+                        targets.append(j)
+                        stones[j] = 0
+                    }
+                case .rainbow:
+                    stones[i] = Self.wild
                 case .down:
                     queue.insert(.slide(Slide(edge:2,line:i%6)),at:0)
                 case .left:
@@ -136,7 +193,7 @@ struct Board: Codable, Equatable {
                     targets = Array(enemies.sorted { (distance($0),$0) < (distance($1),$1) }.prefix(3))
                     if !targets.isEmpty { queue.insert(.flip(targets), at:0) }
                 case .twin:
-                    hits = [i-6,i+6].filter{stones.indices.contains($0)}
+                    hits = [i-6,i+6].filter{stones.indices.contains($0) && stones[$0] != Self.wild}
                     for j in hits { stones[j] = player }
                 }
             }
@@ -146,7 +203,7 @@ struct Board: Codable, Equatable {
                     stones[i] = player
                     queue.append(.trigger(i,item))
                 }
-                if stones[i] == player { flips.formUnion(captures(i,player)) }
+                if stones[i] == player || stones[i] == Self.wild { flips.formUnion(captures(i,player)) }
             }
             if !flips.isEmpty { queue.insert(.flip(flips.sorted()),at:0) }
             frames.append(Frame(before:old,after:self,action:action,targets:targets))
@@ -218,6 +275,7 @@ struct TurnState: Codable {
             let frames = next.resolve(action, player: player)
             if case .spawn(let cell) = frames.last?.action {
                 next.items[cell] = nil
+                next.stones[cell] = 0
             }
             var future = self
             _ = future.finish(action, on: next)
@@ -288,10 +346,13 @@ struct Record: Codable {
     var moves: [Action] = []
     // Missing in older archives. Only the pre-upgrade prefix uses edge spawning.
     var edgeSpawnCount: Int?
+    var classicItemCount: Int?
     mutating func migrate() {
+        if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        classicItemCount = 0
         edgeSpawnCount = 0
         self.level = level
         self.seed = seed
@@ -301,7 +362,7 @@ struct Record: Codable {
         var result = [Moment]()
         for (index, action) in moves.enumerated() {
             let player = state.player
-            let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count))
+            let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count))
             _ = state.finish(action,on:board)
             result.append(Moment(player:player,frames:frames,after:state))
         }

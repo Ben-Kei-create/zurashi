@@ -41,12 +41,7 @@ struct ContentView: View {
             if !playback.label.isEmpty { return playback.label }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
-        if turns.streak == 2 { return "2回連続でズラしたので、石を置こう" }
-        if turns.finished { return "対局終了" }
-        if moves.isEmpty { return "置ける場所がありません。ズラそう" }
-        if slides.isEmpty { return "光るマスに石を置こう" }
-        if turns.streak == 1 { return "ズラしはあと1回・鍵の方向には戻せません" }
-        return "矢印でズラすか、光るマスに置くか"
+        return note.isEmpty ? "" : "自動パス"
     }
     var body:some View {
         GeometryReader { geo in
@@ -147,17 +142,7 @@ struct ContentView: View {
                 }
             }.frame(height:w*0.115)
             Text(note+hint).font(.lubri(w*0.041)).lineLimit(1)
-                .minimumScaleFactor(0.7).frame(width:w)
-            Button {menu = true} label: {
-                HStack(spacing:w*0.021) {
-                    ForEach(Item.allCases,id:\.self) { item in
-                        HStack(spacing:3) {
-                            item.badge.frame(width:w*0.059,height:w*0.059)
-                            Text(item.rawValue).font(.lubri(w*0.032))
-                        }
-                    }
-                }.padding(.vertical,w*0.034)
-            }.disabled(busy)
+                .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
             Spacer(minLength:0)
             HStack {
                 Button {menu = true} label: {
@@ -254,7 +239,8 @@ struct ContentView: View {
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
                         Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。矢印を押すと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。分身は2/7、上下左右と逆転は各1/7です。")
+                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。盤上のアイテムを長押しすると効果がわかります。")
+                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。虹駒は出現した瞬間から両者の石です。挟む端に使え、分身や消去、反転では変わりません。")
                         ForEach(Item.allCases,id: \.self) { item in
                             HStack {
                                 item.badge.frame(width:34,height:34)

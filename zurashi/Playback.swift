@@ -20,8 +20,8 @@ import SwiftUI
             case .trigger(_,let item):
                 chain += 1
                 label = item.detail
-                duration = item == .steal ? 0.52 : 0.39
-                impact = item == .twin ? 0.68 : 0.12
+                duration = item == .steal || item == .erase || item.sweep != nil ? 0.54 : 0.39
+                impact = item == .steal ? 0.12 : 0.68
             case .slide(let s):
                 label = "\(["右","左","下","上"][s.edge])にズラす"
                 duration = 0.38
@@ -35,7 +35,7 @@ import SwiftUI
                 duration = 0.21
                 impact = 0.25
             case .spawn(let i):
-                label = "\(step.after.items[i]?.rawValue ?? "") 出現"
+                label = "\(step.after.token(at:i)?.rawValue ?? "") 出現"
                 duration = 0.36
                 impact = 0.32
             }
