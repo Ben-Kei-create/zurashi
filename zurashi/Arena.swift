@@ -37,6 +37,13 @@ struct Arena: View {
                     if x>0 && x<7 && y>0 && y<7 {
                         let token = board.token(at:i)
                         Color.clear.contentShape(Rectangle())
+                            .background {
+                                if guides && moves.contains(i) {
+                                    PlacementGuide(onItem:board.items[i] != nil)
+                                        .transition(.opacity)
+                                }
+                            }
+                            .animation(guideFade(reduced),value:guides && moves.contains(i))
                             .gesture(input(i, unit:u))
                             .accessibilityElement()
                             .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
@@ -44,13 +51,20 @@ struct Arena: View {
                             .accessibilityHidden(!moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
                             .accessibilityAction { tap(i) }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
-                    } else if guides && ((x>0 && x<7) || (y>0 && y<7)) {
+                    } else if (x>0 && x<7) || (y>0 && y<7) {
                         let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
                         let s = Slide(edge:edge,line:(edge<2 ? y : x)-1)
+                        let enabled = guides && slides.contains(s)
                         Button { play(.slide(s)) } label: { Color.clear.contentShape(Rectangle()) }
                             .accessibilityLabel("\(s.line+1)番を\(["右","左","下","上"][edge])へ")
-                            .accessibilityHidden(!slides.contains(s))
-                            .disabled(!slides.contains(s))
+                            .accessibilityHidden(!enabled)
+                            .disabled(!enabled)
+                            .allowsHitTesting(enabled)
+                            .background {
+                                DirectionGuide(edge:edge,visible:guides,enabled:enabled,
+                                               locked:blocked == s,hot:emphasized(s))
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
                 }
@@ -108,6 +122,14 @@ struct Arena: View {
             }
     }
 
+    private func emphasized(_ slide: Slide) -> Bool {
+        switch frame?.action {
+        case .slide(let moving): return moving == slide
+        case .trigger(_,let item): return item.sweep == slide.edge
+        default: return (touch != nil && candidate == slide) || (guided && slides.contains(slide))
+        }
+    }
+
     func paint(_ g:inout GraphicsContext) {
         let t = progress
         let preview = touch != nil && frame == nil && !reduced ? candidate : nil
@@ -132,14 +154,6 @@ struct Arena: View {
             let cell = box(p,96,96,11)
             g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
             g.stroke(cell,with:.color(ivory.opacity(0.1)),lineWidth:1.5)
-            if guides && moves.contains(i) {
-                if b.items[i] != nil {
-                    g.stroke(box(p,87,87,14),with:.color(neon),lineWidth:5)
-                } else {
-                    g.stroke(box(p,35,35,18),with:.color(neon.opacity(0.65)),lineWidth:2)
-                    g.fill(box(p,17,17,9),with:.color(neon))
-                }
-            }
         }
         if let s = candidate, touch != nil, frame == nil {
             let row = s.dx != 0
@@ -147,24 +161,6 @@ struct Arena: View {
             let lane = box(CGPoint(x:row ? 400:center.x,y:row ? center.y:400),row ? 600:98,row ? 98:600,12)
             g.fill(lane,with:.color(neon.opacity(0.20)))
             g.stroke(lane,with:.color(neon),lineWidth:4)
-        }
-        for edge in 0..<4 where guides {
-            for line in 0..<6 {
-                let s = Slide(edge:edge,line:line)
-                var p = point(s.cells[0])
-                p.x -= CGFloat(s.dx*105)
-                p.y -= CGFloat(s.dy*105)
-                let hot = (sweeping && s.edge == slide?.edge) || s == slide || (guided && slides.contains(s))
-                let lit = slides.contains(s)
-                var a = g
-                a.translateBy(x:p.x,y:p.y)
-                if blocked == s {
-                    a.draw(Text(Image(systemName:"lock.fill")).font(.system(size:38,weight:.bold)).foregroundColor(.orange),at:.zero)
-                    continue
-                }
-                if !lit && !hot { a.opacity = 0.22 }
-                ShiftMark.draw(a,edge:edge,style:hot ? .gold : .control)
-            }
         }
         if sweeping {
             for j in 0..<3 {
@@ -465,5 +461,59 @@ private struct ItemBadge: View {
         Canvas { context,size in
             item.drawBadge(context,at:CGPoint(x:size.width/2,y:size.height/2),scale:min(size.width,size.height)/92,monoWild:monoWild)
         }.accessibilityHidden(true)
+    }
+}
+// Only the visual guides fade. Input availability follows the current turn immediately.
+func guideFade(_ reduced: Bool) -> Animation {
+    .easeInOut(duration:reduced ? 0.09 : 0.24)
+}
+
+private struct PlacementGuide: View {
+    let onItem: Bool
+    var body: some View {
+        Canvas { g,size in
+            g.scaleBy(x:size.width/100,y:size.height/100)
+            if onItem {
+                let outline = Path(roundedRect:CGRect(x:6.5,y:6.5,width:87,height:87),cornerRadius:14)
+                g.stroke(outline,with:.color(neon),lineWidth:5)
+            } else {
+                g.stroke(Path(ellipseIn:CGRect(x:32.5,y:32.5,width:35,height:35)),
+                         with:.color(neon.opacity(0.65)),lineWidth:2)
+                g.fill(Path(ellipseIn:CGRect(x:41.5,y:41.5,width:17,height:17)),with:.color(neon))
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct DirectionGuide: View {
+    let edge: Int
+    let visible: Bool
+    let enabled: Bool
+    let locked: Bool
+    let hot: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        ZStack {
+            if locked {
+                Image(systemName:"lock.fill").resizable().scaledToFit()
+                    .foregroundStyle(.orange).scaleEffect(0.4)
+                    .transition(.opacity)
+            } else {
+                Canvas { g,size in
+                    g.translateBy(x:size.width/2,y:size.height/2)
+                    g.scaleBy(x:size.width/100,y:size.height/100)
+                    ShiftMark.draw(g,edge:edge,style:hot ? .gold : .control)
+                }
+                .id(hot)
+                .transition(.opacity)
+                .opacity(enabled || hot ? 1 : 0.13)
+            }
+        }
+        .opacity(visible ? 1 : 0)
+        .animation(guideFade(reduced),value:visible)
+        .animation(guideFade(reduced),value:enabled)
+        .animation(guideFade(reduced),value:locked)
+        .animation(guideFade(reduced),value:hot)
     }
 }

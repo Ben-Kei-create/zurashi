@@ -175,6 +175,8 @@ private struct MatchScreen: View {
                     } label: {
                         Image(systemName:(guides || inspecting) ? "eye.fill" : "eye.slash")
                             .foregroundStyle((guides || inspecting) ? neon:ivory).frame(width:44,height:44)
+                            .contentTransition(.opacity)
+                            .animation(guideFade(reduced),value:guides || inspecting)
                     }.disabled(busy).accessibilityLabel("操作ガイド").accessibilityValue((guides || inspecting) ? "表示" : "非表示")
                 }
             HStack(spacing:w*0.036) {
@@ -185,18 +187,15 @@ private struct MatchScreen: View {
                         ForEach(0..<2,id:\.self) { i in
                             Capsule().fill(i < 2-turns.streak ? neon : Color(white:0.25))
                                 .frame(width:w*0.075,height:6)
+                                .animation(guideFade(reduced),value:turns.streak)
                         }
                     }
                 }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Group {
-                if let end = forecast?.forecast {
-                    Arena(board:end,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
-                } else {
-                    Stage(playback:playback,moves:moves,slides:slides,blocked:blocked,guides:guides || inspecting,play:play)
-                }
-            }
+            Stage(playback:playback,moves:forecast == nil ? moves : [],
+                  slides:forecast == nil ? slides : [],blocked:forecast == nil ? blocked : nil,
+                  guides:forecast == nil && (guides || inspecting),preview:forecast?.forecast,play:play)
                 .frame(width:w,height:w)
             VStack(spacing:0) {
             Group {
@@ -221,12 +220,17 @@ private struct MatchScreen: View {
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
                         Text(inspecting ? "一手の予告" : turn == 1 ? "黒の手番" : "白の手番")
                             .font(.lubri(w*0.035))
+                            .contentTransition(.opacity)
+                            .animation(guideFade(reduced),value:turn)
+                            .animation(guideFade(reduced),value:inspecting)
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
                     }.foregroundStyle(vermilion)
                 }
             }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
             Text(note+hint).foregroundStyle(ivory).font(.lubri(w*0.041)).lineLimit(1)
                 .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
+                .contentTransition(.opacity)
+                .animation(guideFade(reduced),value:turn)
             }.itemHelp(playback.tip)
             Spacer(minLength:0)
             if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
@@ -269,10 +273,10 @@ private struct MatchScreen: View {
             .frame(width:w*0.31,height:w*0.145)
             .background(active ? ivory:cocoa,in:RoundedRectangle(cornerRadius:w*0.046))
             .overlay(alignment:.bottom) {
-                if active {
-                    TriangleMarker().fill(ivory).frame(width:w*0.047,height:w*0.021).offset(y:w*0.019)
-                }
+                TriangleMarker().fill(ivory).frame(width:w*0.047,height:w*0.021)
+                    .offset(y:w*0.019).opacity(active ? 1 : 0)
             }
+            .animation(guideFade(reduced),value:active)
             .accessibilityElement(children:.ignore)
             .accessibilityLabel("\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
     }
