@@ -610,6 +610,38 @@ private struct PuzzleScreen: View {
     }
 }
 
+// All coordinates are in a centered 420 x 560 design area. The canvas is full screen.
+private struct ZMotion {
+    static let cues = [0.08,0.33,0.64,1.43,2.12]
+    let t: Double
+    func phase(_ start: Double, _ length: Double) -> CGFloat {
+        CGFloat(max(0,min(1,(t-start)/length)))
+    }
+    func ease(_ start: Double, _ length: Double) -> CGFloat {
+        let x = phase(start,length)
+        return x*x*(3-2*x)
+    }
+    var top: CGFloat { ease(0.08,0.23) }
+    var slash: CGFloat { ease(0.33,0.29) }
+    var base: CGFloat { ease(0.64,0.23) }
+    var launch: CGFloat { phase(0.87,0.31) }
+    var fall: CGFloat { phase(1.18,0.25) }
+    var bounce: CGFloat { phase(1.43,0.23) }
+    var scale: CGFloat { 0.42 + 0.58*ease(0.87,0.52) }
+    var center: CGPoint {
+        if t < 0.33 { return CGPoint(x:-125+240*top,y:-104) }
+        if t < 0.64 { return CGPoint(x:115-230*slash,y:-104+208*slash) }
+        if t < 0.87 { return CGPoint(x:-115+240*base,y:104) }
+        if t < 1.18 {
+            let left = 1-launch
+            return CGPoint(x:125*left*left,y:-174+278*left*left)
+        }
+        let rebound = 4*bounce*(1-bounce)
+        return CGPoint(x:0,y:-174*(1-fall*fall)-15*rebound)
+    }
+    var tilt: Double { -18 + 360*Double(ease(0.87,0.54)) }
+}
+
 private struct ZOpening: View {
     let sound: Bool
     let finish: () -> Void
@@ -620,15 +652,15 @@ private struct ZOpening: View {
     var body: some View {
         ZStack {
             GeometryReader { geo in
-                let side = min(geo.size.width * 0.76, geo.size.height * 0.62, 490)
+                let unit = min(geo.size.width/420,geo.size.height/560,1.55)
                 TimelineView(.animation) { tick in
-                    let t = reduced ? 1.4 : max(0,tick.date.timeIntervalSince(start))
+                    let t = reduced ? 2.1 : max(0,tick.date.timeIntervalSince(start))
                     Canvas { context, size in
-                        context.scaleBy(x:size.width/330,y:size.height/330)
-                        emblem(&context, time:t)
+                        context.translateBy(x:size.width/2,y:size.height/2)
+                        context.scaleBy(x:unit,y:unit)
+                        emblem(&context,motion:ZMotion(t:t))
                     }
-                    .frame(width:side,height:side)
-                    .position(x:geo.size.width/2,y:geo.size.height/2)
+                    .frame(width:geo.size.width,height:geo.size.height)
                 }
             }
         }
@@ -639,7 +671,7 @@ private struct ZOpening: View {
         .accessibilityAddTraits(.isButton).accessibilityAction { finish() }
         .task {
             start = Date()
-            for (i, target) in [0.06,0.26,0.46,0.93,1.65].enumerated() {
+            for (i, target) in ZMotion.cues.enumerated() {
                 let wait = max(0,target - Date().timeIntervalSince(start))
                 do { try await Task.sleep(for:.seconds(wait)) } catch { return }
                 guard !Task.isCancelled else { return }
@@ -649,66 +681,74 @@ private struct ZOpening: View {
         }
     }
 
-    // Coordinates in the original app icon, normalized to a 330-unit square.
-    private func emblem(_ g: inout GraphicsContext, time: Double) {
-        func phase(_ start: Double, _ duration: Double) -> CGFloat {
-            CGFloat(min(1,max(0,(time-start)/duration)))
+    private func emblem(_ g: inout GraphicsContext, motion m: ZMotion) {
+        let red = Color(red:1,green:0.25,blue:0.06)
+        func strip(_ x: CGFloat, _ y: CGFloat, _ end: CGFloat, _ bottom: CGFloat, _ width: CGFloat) -> Path {
+            var p = Path()
+            p.addLines([CGPoint(x:x+12,y:y-width),CGPoint(x:end+12,y:bottom-width),
+                        CGPoint(x:end-12,y:bottom+width),CGPoint(x:x-12,y:y+width)])
+            p.closeSubpath()
+            return p
         }
-        let top = phase(0.06,0.17)
-        let diagonal = phase(0.26,0.17)
-        let bottom = phase(0.46,0.17)
-        let landing = phase(0.65,0.28)
-        let bounce = phase(0.93,0.25)
-        let impact = sin(bounce * .pi) * (1-bounce)
-        let icon = Image("OpeningEmblem")
-        let rect = CGRect(x:0,y:0,width:330,height:330)
-        var z = Path()
-        z.addLines([CGPoint(x:78,y:38),CGPoint(x:322,y:38),CGPoint(x:141,y:242),
-                    CGPoint(x:311,y:242),CGPoint(x:279,y:293),CGPoint(x:12,y:293),
-                    CGPoint(x:198,y:80),CGPoint(x:55,y:80)])
-        z.closeSubpath()
-        var strokes = g
-        strokes.clip(to:z)
-        var reveal = Path()
-        reveal.addRect(CGRect(x:52,y:36,width:272*top,height:44))
-        reveal.addRect(CGRect(x:0,y:79,width:310,height:164*diagonal))
-        reveal.addRect(CGRect(x:0,y:242,width:314*bottom,height:52))
-        strokes.clip(to:reveal)
-        strokes.fill(z,with:.color(Color(red:1,green:0.25,blue:0.06)))
-        if bounce >= 1 { strokes.draw(icon,in:rect) }
-        for (i, amount) in [top,diagonal,bottom].enumerated() where amount > 0 && amount < 1 {
-            var flash = strokes
-            let xs: [CGFloat] = [52+272*amount,250-153*amount,314*amount]
-            let ys: [CGFloat] = [59,79+164*amount,268]
-            flash.translateBy(x:xs[i],y:ys[i])
-            flash.rotate(by:.degrees(i == 1 ? 132 : 0))
-            flash.fill(Path(CGRect(x:-10,y:-80,width:16,height:160)),with:.color(neon))
+        if m.top > 0 { g.fill(strip(-140,-104,-140+298*m.top,-104,24),with:.color(red)) }
+        if m.slash > 0 {
+            let x = 104-208*m.slash
+            let y = -104+208*m.slash
+            var diagonal = Path()
+            diagonal.addLines([CGPoint(x:62,y:-104),CGPoint(x:146,y:-104),
+                               CGPoint(x:x+42,y:y),CGPoint(x:x-42,y:y)])
+            diagonal.closeSubpath()
+            g.fill(diagonal,with:.color(red))
         }
-        guard landing > 0 else { return }
-        var puck = g
-        let ease = 1-(1-landing)*(1-landing)
-        puck.translateBy(x:166-360*(1-ease)+12*impact,y:166-72*sin(landing * .pi)+6*impact)
-        puck.rotate(by:.degrees(Double(1-landing)*(-32)))
-        puck.scaleBy(x:1+impact*0.09,y:1-impact*0.14)
-        puck.translateBy(x:-166,y:-166)
-        var mask = Path()
-        mask.move(to:CGPoint(x:87,y:163))
-        mask.addCurve(to:CGPoint(x:241,y:130),control1:CGPoint(x:91,y:105),control2:CGPoint(x:225,y:76))
-        mask.addLine(to:CGPoint(x:249,y:166))
-        mask.addCurve(to:CGPoint(x:96,y:205),control1:CGPoint(x:249,y:226),control2:CGPoint(x:112,y:258))
-        mask.closeSubpath()
-        for i in 0..<3 {
-            let y = CGFloat(111+i*22)
-            mask.addRect(CGRect(x:CGFloat(51-i*22),y:y,width:66+CGFloat(i)*6,height:11))
+        if m.base > 0 { g.fill(strip(-158,104,-158+298*m.base,104,24),with:.color(red)) }
+
+        if m.t < 0.87 {
+            for n in 1...4 {
+                let p = ZMotion(t:m.t-Double(n)*0.017).center
+                g.fill(Path(ellipseIn:CGRect(x:p.x-26,y:p.y-17,width:52,height:34)),
+                       with:.color(neon.opacity(0.36/Double(n))))
+            }
+        } else {
+            let radius = 29 + 47*m.fall
+            let shadow = CGRect(x:-radius,y:34,width:2*radius,height:30)
+            g.fill(Path(ellipseIn:shadow),with:.color(ink.opacity(0.22+0.58*Double(m.fall))))
         }
-        var token = puck
-        token.clip(to:mask)
-        token.draw(icon,in:rect)
-        if bounce > 0 && bounce < 1 {
-            let r = 83+76*bounce
-            g.stroke(Path(ellipseIn:CGRect(x:166-r,y:166-r,width:r*2,height:r*2)),
-                     with:.color(neon.opacity(Double(1-bounce))),lineWidth:4*(1-bounce))
+        if m.fall >= 1 {
+            let pulse = m.phase(1.43,0.32)
+            let r = 74+94*pulse
+            g.stroke(Path(ellipseIn:CGRect(x:-r,y:22-r*0.44,width:2*r,height:r*0.88)),
+                     with:.color(neon.opacity(Double(1-pulse))),lineWidth:5*(1-pulse))
+            for i in 0..<3 {
+                let y = CGFloat(i-1)*21
+                let end = -79+CGFloat(1-i)*9
+                g.fill(strip(end-(36+CGFloat(i)*9)*pulse,y,end,y,3),with:.color(red))
+            }
         }
+
+        // Build the disc from its face and sidewall, independent of the app icon bitmap.
+        var disc = g
+        disc.translateBy(x:m.center.x,y:m.center.y)
+        disc.rotate(by:.degrees(m.tilt))
+        let squash = sin(m.bounce * .pi*2)*(1-m.bounce)*0.13
+        disc.scaleBy(x:m.scale*(1+squash),y:m.scale*(1-squash))
+        let depth: CGFloat = 33
+        let ry = 43 - 25*sin(m.launch * .pi)
+        let face = CGRect(x:-80,y:-ry-depth/2,width:160,height:2*ry)
+        let lower = Path(ellipseIn:face.offsetBy(dx:0,dy:depth))
+        disc.fill(lower,with:.color(ink))
+        disc.stroke(lower,with:.color(ink),lineWidth:6)
+        disc.fill(Path(CGRect(x:-80,y:-depth/2,width:160,height:depth)),with:.color(red))
+        disc.fill(lower,with:.color(red))
+        for i in -12...12 {
+            let x = CGFloat(i)*6
+            let y = ry*sqrt(1-x*x/6400)
+            for j in 0..<4 {
+                let dot = CGRect(x:x-2,y:y-13+CGFloat(j)*7,width:4,height:4)
+                disc.fill(Path(ellipseIn:dot),with:.color(ink))
+            }
+        }
+        disc.fill(Path(ellipseIn:face),with:.color(ivory))
+        disc.stroke(Path(ellipseIn:face),with:.color(red),lineWidth:5)
     }
 }
 
