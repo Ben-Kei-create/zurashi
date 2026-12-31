@@ -1,6 +1,38 @@
 import SwiftUI
 
 struct ContentView: View {
+    @AppStorage("openingEnabled") private var openingEnabled = true
+    @AppStorage("sound") private var sound = true
+    @AppStorage("musicVolume") private var musicVolume = 0.28
+    @AppStorage("musicEnabled") private var musicEnabled = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @State private var opening = true
+    @State private var music = MusicLoop()
+    private var showing: Bool { opening && openingEnabled && !reduced }
+    var body: some View {
+        ZStack {
+            if showing {
+                ZOpening(sound:sound) { withAnimation(.easeOut(duration:0.17)) { opening = false } }
+            } else {
+                MatchScreen().onAppear { opening = false }
+            }
+        }
+        .onChange(of:phase,initial:true) { _,_ in refreshMusic() }
+        .onChange(of:musicVolume) { _,_ in refreshMusic() }
+        .onChange(of:musicEnabled) { _,_ in refreshMusic() }
+        .onDisappear { music.update(active:false,volume:0) }
+    }
+    private func refreshMusic() {
+        music.update(active:phase == .active && musicEnabled,volume:musicVolume)
+    }
+}
+
+private struct MatchScreen: View {
+    @AppStorage("openingEnabled") private var openingEnabled = true
+    @AppStorage("musicEnabled") private var musicEnabled = true
+    @AppStorage("musicVolume") private var musicVolume = 0.28
+    @AppStorage("fxVolume") private var fxVolume = 0.8
     @State private var playback = Playback()
     @State private var turns = TurnState()
     @State private var archive = Archive()
@@ -51,7 +83,7 @@ struct ContentView: View {
         if turns.streak == 2 { return "石を置いて共有SHIFTを回復" }
         let wild = board.stones.filter { $0 == Board.wild }.count
         if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
-        if !board.items.isEmpty { return "アイテムを長押しで効果を確認" }
+        if !board.items.isEmpty { return "置けないアイテムはタップ、置けるものは長押し" }
         return guides ? "黄色に置くか、矢印でズラす" : "タップで置く・スワイプでズラす・目でガイド"
     }
     var body:some View {
@@ -85,7 +117,7 @@ struct ContentView: View {
                     Text("金色の矢印で、石とアイテムが盤面ごと1マス移動します。")
                     Text("白黒の虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
                     Text("−3 は相手の通常の石をランダムに最大3枚消します。")
-                    Text("盤上のアイテムを長押しすると効果を確認できます。")
+                    Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
                 }.navigationTitle("新しい遊び方")
                     .toolbar { Button("閉じる") { showUpdate = false } }
             }.presentationDetents([.medium, .large])
@@ -190,7 +222,7 @@ struct ContentView: View {
                     }.foregroundStyle(vermilion)
                 }
             }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
-            Text(note+hint).font(.lubri(w*0.041)).lineLimit(1)
+            Text(playback.tip ?? (note+hint)).foregroundStyle(playback.tip == nil ? ivory : neon).font(.lubri(w*0.041)).lineLimit(1)
                 .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
             Spacer(minLength:0)
             if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
@@ -264,6 +296,9 @@ struct ContentView: View {
                         }
                     }
                 }
+                Section("実績") {
+                    NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
+                }
                 Section("戦績・黒から見た結果") {
                     ForEach(Level.allCases,id:\.self) { l in
                         let row = archive.stats[l.rawValue] ?? Stats()
@@ -282,7 +317,11 @@ struct ContentView: View {
                     }
                 }
                 Section {
+                    Toggle("起動アニメーション",isOn:$openingEnabled)
+                    Toggle("BGM",isOn:$musicEnabled)
+                    if musicEnabled { Slider(value:$musicVolume,in:0...1).accessibilityLabel("BGM音量") }
                     Toggle("効果音",isOn:$sound)
+                    if sound { Slider(value:$fxVolume,in:0...1).accessibilityLabel("効果音量") }
                     Toggle("振動",isOn:$haptic)
                 }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
@@ -300,7 +339,7 @@ struct ContentView: View {
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
                         Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。盤上のアイテムを長押ししている間だけ効果が表示されます。")
+                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップで3秒間、置けるものは長押し中に盤面下へ説明を表示します。")
                         Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。白黒の虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
                         ForEach(Item.allCases,id: \.self) { item in
                             HStack {
@@ -357,6 +396,8 @@ struct ContentView: View {
     func play(_ action:Action) {
         guard !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
         if inspecting {
+            playback.released = 0
+            playback.explain(nil,timed:false)
             forecast = turns.preview(action,on:board)
             return
         }
@@ -385,7 +426,11 @@ struct ContentView: View {
         if level.credits(moment.player) { best = max(best,moment.combo) }
         archive.active.moves.append(action)
         if let skipped = turns.finish(action,on:end) { note = skipped == 1 ? "黒パス　":"白パス　" }
-        if turns.finished {archive.complete(end,best:best)}
+        if turns.finished {
+            archive.complete(end,best:best)
+            let diff = end.count(1) - end.count(-1)
+            if sound { playback.effects.result(level == .local ? abs(diff) : diff) }
+        }
         save()
     }
 }
@@ -492,14 +537,14 @@ private struct PuzzleScreen: View {
                             Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
                         }.accessibilityLabel("操作ガイド")
                     }
-                    Text(message).foregroundStyle(won == false ? ivory : neon)
-                        .lineLimit(1).minimumScaleFactor(0.7).frame(height:28)
                     Stage(playback:playback,
                           moves:available ? playback.board.moves(1) : [],
                           slides:available ? TurnState().slides(on:playback.board) : [],
                           guides:guides) { action in
                         if available { pending = action }
                     }.frame(width:width,height:width)
+                    Text(playback.tip ?? message).foregroundStyle(won == false ? ivory : neon)
+                        .lineLimit(1).minimumScaleFactor(0.7).frame(height:28)
                     controls
                     Text(won == true && day != nil ? "\(ChallengeProgress.load(data).streak)日連続クリア" : "通常対局の戦績には影響しません").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:geo.size.height)
@@ -516,6 +561,7 @@ private struct PuzzleScreen: View {
                 attempts += 1
                 playback.board = end
                 let success = end.count(1) > end.count(-1)
+                if sound { playback.effects.result(success ? 1 : -1) }
                 if success {
                     var stats = ChallengeProgress.load(data)
                     stats.record(day:day,stage:day == nil ? index : nil)
@@ -552,5 +598,141 @@ private struct PuzzleScreen: View {
         attempts = 0
         hinted = false
         won = nil
+    }
+}
+
+private struct ZOpening: View {
+    let sound: Bool
+    let finish: () -> Void
+    @State private var demo = Playback()
+    @State private var start = Date()
+    @State private var combo = 0
+    @State private var landed = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = min(geo.size.width, geo.size.height * 0.72, 620)
+            ZStack {
+                ink.ignoresSafeArea()
+                Image("ZInk").resizable().scaledToFill()
+                    .frame(width:geo.size.width,height:geo.size.height).clipped()
+                VStack(spacing:0) {
+                    Wordmark().frame(width:w*0.68)
+                        .scaleEffect(landed ? 1.08 : 0.88)
+                        .animation(.spring(duration:0.35),value:landed)
+                    ZStack {
+                        Stage(playback:demo,moves:[],slides:[],guides:false)
+                            .rotation3DEffect(.degrees(landed ? 0 : 24),axis:(x:1,y:0,z:0))
+                            .opacity(landed ? 1 : 0.48)
+                        if !landed {
+                            TimelineView(.animation) { tick in
+                                let time = tick.date.timeIntervalSince(start)
+                                Canvas { g, size in
+                                    drawZ(&g, side:size.width, time:time)
+                                }
+                            }
+                        }
+                    }.frame(width:w,height:w)
+                    Text(combo == 0 ? "ズラして、ひっくり返せ。" : "\(combo) COMBO")
+                        .font(.lubri(combo == 0 ? 19 : 36)).italic().foregroundStyle(neon)
+                        .frame(height:50).id(combo).transition(.scale)
+                }
+                VStack { Spacer(); Text("タップでスキップ").font(.caption).padding() }
+            }.frame(width:geo.size.width,height:geo.size.height)
+        }.foregroundStyle(ivory).contentShape(Rectangle())
+        .onTapGesture { finish() }
+        .accessibilityElement(children:.ignore).accessibilityLabel("オープニングをスキップ")
+        .accessibilityAddTraits(.isButton).accessibilityAction { finish() }
+        .onChange(of:demo.chain) { _, n in
+            if n > combo { withAnimation(.spring(duration:0.2)) { combo = n } }
+        }
+        .task {
+            demo.board = Lesson.board
+            start = Date()
+            do { try await Task.sleep(for:.milliseconds(1120)) } catch { return }
+            withAnimation(.easeOut(duration:0.16)) { landed = true }
+            for moment in Lesson.moments {
+                guard !Task.isCancelled else { return }
+                await demo.animate(moment.frames,reduced:false,sound:sound,haptic:false,speed:{ 3.1 })
+            }
+            if !Task.isCancelled { finish() }
+        }
+    }
+
+    private func drawZ(_ g: inout GraphicsContext, side: CGFloat, time: Double) {
+        let unit = side / 8
+        let step = min(15, max(0, time * 15))
+        func position(_ i: Int) -> CGPoint {
+            let x = i <= 5 ? i : i <= 10 ? 10-i : i-10
+            let y = min(5,max(0,i-5))
+            return CGPoint(x:(CGFloat(x)+1.5)*unit,y:(CGFloat(y)+1.5)*unit)
+        }
+        var trail = Path()
+        trail.move(to:position(0))
+        let current = Int(step)
+        for i in 0...current { trail.addLine(to:position(i)) }
+        let a = position(current), b = position(min(15,current+1))
+        let f = CGFloat(step - Double(current))
+        let leap = sin(f * .pi)
+        let head = CGPoint(x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f)
+        trail.addLine(to:head)
+        g.stroke(trail,with:.color(vermilion),lineWidth:unit*0.34)
+        g.stroke(trail,with:.color(neon),lineWidth:unit*0.13)
+        for i in 0...current {
+            let p = position(i)
+            let age = min(1,(step-Double(i))/2)
+            let flip = CGFloat(cos(age * .pi))
+            var c = g
+            c.translateBy(x:p.x,y:p.y)
+            c.scaleBy(x:max(0.05,abs(flip)),y:1)
+            c.draw(piece(flip > 0 ? 1 : -1), in:CGRect(x:-unit*0.43,y:-unit*0.37,width:unit*0.86,height:unit*0.74))
+        }
+        var hero = g
+        hero.translateBy(x:head.x,y:head.y-unit*0.48*leap)
+        hero.rotate(by:.degrees(12*Double(leap)))
+        let r = unit*(0.55+0.12*leap)
+        hero.addFilter(.shadow(color:neon,radius:8))
+        hero.draw(piece(1),in:CGRect(x:-r,y:-r*0.85,width:2*r,height:1.7*r))
+    }
+}
+
+private struct Honors: View {
+    let stats: [String:Stats]
+    @AppStorage("challenge.v1") private var data = Data()
+    @AppStorage("honor.selected") private var selected = ""
+    private var titles: [(name:String, goal:String, earned:Bool)] {
+        let rows = Level.allCases.filter { $0 != .local }.compactMap { stats[$0.rawValue] }
+        let wins = rows.reduce(0) { $0 + $1.wins }
+        let progress = ChallengeProgress.load(data)
+        return [
+            ("初陣","CPU戦で初勝利",wins > 0),
+            ("十番勝負","CPU戦で10勝",wins >= 10),
+            ("連鎖職人","CPU戦で自分が3連鎖",rows.contains { $0.best >= 3 }),
+            ("読みの達人","強いCPUに勝利",(stats[Level.hard.rawValue]?.wins ?? 0) > 0),
+            ("逆転の芽","逆転チャレンジを1問クリア",progress.cleared != 0),
+            ("逆転王","逆転チャレンジを全問クリア",progress.cleared.nonzeroBitCount == Comeback.stages.count)
+        ]
+    }
+    var body: some View {
+        List {
+            Section("獲得した称号を選ぶと対局結果に表示されます") {
+                ForEach(titles.indices,id: \.self) { i in
+                    let row = titles[i]
+                    Button {
+                        selected = selected == row.name ? "" : row.name
+                    } label: {
+                        HStack {
+                            Image(systemName: row.earned ? "medal.fill" : "lock.fill")
+                            VStack(alignment:.leading) {
+                                Text(row.name)
+                                Text(row.goal).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if selected == row.name { Image(systemName:"checkmark") }
+                        }
+                    }.disabled(!row.earned)
+                }
+            }
+        }.navigationTitle("称号コレクション")
     }
 }

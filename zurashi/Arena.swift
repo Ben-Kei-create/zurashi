@@ -9,6 +9,10 @@ struct Arena: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
+    var explain: (Item?, Bool) -> Void = { _,_ in }
+    var release: (Double) -> Void = { _ in }
+    var carry = 0.0
+    @State private var drag = 0.0
     let play:(Action)->Void
     @State private var info: Int?
     @GestureState private var touch: Int? = nil
@@ -36,7 +40,7 @@ struct Arena: View {
                             .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
                             .accessibilityAddTraits(.isButton)
                             .accessibilityHidden(!moves.contains(i) && token == nil)
-                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } }
+                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } else { explain(token,true) } }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     } else if guides && ((x>0 && x<7) || (y>0 && y<7)) {
                         let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
@@ -48,30 +52,18 @@ struct Arena: View {
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
                 }
-                if let i = info, touch == i, let token = board.token(at:i), frame == nil {
-                    HStack(spacing:8) {
-                        token.badge.frame(width:u*0.79,height:u*0.79)
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(token.rawValue).foregroundStyle(neon).font(.lubri(17))
-                            Text(token.detail).foregroundStyle(ivory).font(.lubri(16)).minimumScaleFactor(0.7)
-                        }
-                    }.padding(10).frame(maxWidth:u*6.6)
-                        .background(ink,in:RoundedRectangle(cornerRadius:15))
-                        .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:1.5))
-                        .shadow(radius:8)
-                        .position(x:u*4,y:u*(i/6 < 3 ? 5.65 : 2.35))
-                        .transition(.identity)
-                        .allowsHitTesting(false)
-                }
             }.buttonStyle(.plain)
         }
         .task(id: touch) {
-            guard let i = touch, frame == nil, board.token(at:i) != nil else { return }
+            guard let i = touch, frame == nil, let item = board.token(at:i) else { return }
             do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
-            if touch == i && !moved && !Task.isCancelled { info = i }
+            if touch == i && !moved && !Task.isCancelled { info = i; explain(item,false) }
         }
         .onChange(of: touch) { _, value in
-            if value == nil { info = nil; moved = false; candidate = nil }
+            if value == nil {
+                if info != nil { explain(nil,false) }
+                info = nil; moved = false; candidate = nil
+            } else { explain(nil,false) }
         }
         .onChange(of: board) { info = nil; candidate = nil }
     }
@@ -86,22 +78,30 @@ struct Arena: View {
                 guard frame == nil, info == nil else { return }
                 let d = value.translation
                 if max(abs(d.width),abs(d.height)) > 9 { moved = true }
-                candidate = direction(d).flatMap { slides.contains($0) ? $0 : nil }
+                let distance = max(abs(d.width),abs(d.height))
+                drag = min(0.94,Double(distance / max(1,unit)))
+                let boost = max(1,unit / max(1,distance))
+                candidate = distance > 7 ? direction(CGSize(width:d.width*boost,height:d.height*boost))
+                    .flatMap { slides.contains($0) ? $0 : nil } : nil
             }
             .onEnded { value in
                 defer { info = nil; moved = false; candidate = nil }
-                guard info == nil, frame == nil else { return }
+                if info != nil { explain(nil,false); return }
+                guard frame == nil else { return }
                 let d = value.translation
                 if let slide = direction(d), slides.contains(slide) {
+                    if !reduced { release(drag) }
                     play(.slide(slide))
-                } else if !moved && max(abs(d.width),abs(d.height)) <= 9 && moves.contains(i) {
-                    play(.land(i))
+                } else if !moved && max(abs(d.width),abs(d.height)) <= 9 {
+                    if moves.contains(i) { play(.land(i)) }
+                    else if let token = board.token(at:i) { explain(token,true) }
                 }
             }
     }
 
     func paint(_ g:inout GraphicsContext) {
         let t = progress
+        let preview = touch != nil && frame == nil && !reduced ? candidate : nil
         let b = frame?.before ?? board
         var slide:Slide?
         if case .slide(let s) = frame?.action { slide = s }
@@ -168,6 +168,13 @@ struct Arena: View {
             }
         }
         if sweeping {
+            for j in 0..<3 {
+                let v = (t*1.5 - Double(j)*0.15)
+                if v > 0 && v < 1 {
+                    let r = 600 + 110*v
+                    g.stroke(box(mid,r,r,22),with:.color(neon.opacity(1-v)),lineWidth:7)
+                }
+            }
             g.stroke(grid,with:.color(neon),lineWidth:6+6*sin(.pi*t))
             g.fill(grid,with:.color(neon.opacity(0.15*sin(.pi*t))))
         } else if let s = slide {
@@ -211,6 +218,9 @@ struct Arena: View {
                 squash = abs(cos(u * .pi))
                 scale = 1+0.25*sin(u * .pi)
                 if u>0.5 {stone = board.stones[i]}
+                if ids.count >= 3 && u > 0.48 && u < 1 {
+                    burst(&g,p,(u-0.48)/0.52,neon)
+                }
             case .trigger(let j,let kind):
                 if i == j {
                     burst(&g,p,t,kind.tint)
@@ -237,9 +247,11 @@ struct Arena: View {
             }
             guard stone != 0 || item != nil else {continue}
             var c = g
-            if let s = slide, sweeping || s.cells.contains(i) {
+            if let s = slide ?? preview, sweeping || s.cells.contains(i) {
                 c.clip(to:box(mid,600,600,0))
-                let u = t < 0.12 ? -0.07*t/0.12 : 1-pow(1-(t-0.12)/0.88,3)*1.07+0.09*sin(2 * .pi*t + .pi)*sin(.pi*t)
+                let base = t < 0.12 ? -0.07*t/0.12 : 1-pow(1-(t-0.12)/0.88,3)*1.07+0.09*sin(2 * .pi*t + .pi)*sin(.pi*t)
+                let settled = carry > 0 && !sweeping ? 1 - (1-carry)*pow(1-t,3) : base
+                let u = preview == nil ? settled : drag
                 for d in [u,u-6,u+6] {
                     let q = CGPoint(x:p.x+Double(s.dx)*100*d,y:p.y+Double(s.dy)*100*d)
                     item?.drawBadge(c, at:q, scale:1)

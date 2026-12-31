@@ -8,12 +8,29 @@ import SwiftUI
     var chain = 0
     var label = ""
     var busy = false
-    private let effects = Effects()
+    let effects = Effects()
+    var tip: String?
+    var released = 0.0
+    var carry = 0.0
+    private var expiry: Task<Void,Never>?
+    func explain(_ item: Item?, timed: Bool) {
+        expiry?.cancel()
+        tip = item.map { "\($0.rawValue)  ·  \($0.detail)" }
+        if timed {
+            expiry = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(3)) } catch { return }
+                self?.tip = nil
+            }
+        }
+    }
 
     func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }) async {
+        explain(nil,timed:false)
         chain = 0
         defer { frame = nil; label = ""; chain = 0 }
-        for step in frames {
+        for (index,step) in frames.enumerated() {
+            carry = index == 0 ? released : 0
+            released = 0
             if Task.isCancelled { return }
             var impact = 0.45
             switch step.action {
@@ -24,11 +41,11 @@ import SwiftUI
                 impact = item == .steal ? 0.12 : 0.68
             case .slide(let s):
                 label = "\(["右","左","下","上"][s.edge])にズラす"
-                duration = 0.38
+                duration = carry > 0 ? 0.17 : 0.38
                 impact = 0.73
             case .flip(let ids):
                 label = "\(ids.count) 枚反転"
-                duration = 0.29
+                duration = ids.count >= 4 ? 0.43 : 0.29
                 impact = 0.5
             case .land:
                 label = "着手"
@@ -39,6 +56,7 @@ import SwiftUI
                 duration = 0.36
                 impact = 0.32
             }
+            if chain >= 3 { duration *= 1.18 }
             duration = (reduced ? 0.22 : duration) / speed()
             frame = step
             start = Date()
@@ -73,7 +91,9 @@ struct Stage: View {
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
-                  blocked:blocked,guided:guided,guides:guides,play:play)
+                  blocked:blocked,guided:guided,guides:guides,
+                  explain:{ playback.explain($0,timed:$1) },release:{ playback.released = $0 },
+                  carry:playback.carry,play:play)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
         }
     }
@@ -129,7 +149,7 @@ struct FeatureView: View {
                 }.frame(width:w,height:w)
                 Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "3 COMBO" : "\(min(index+1,moments.count)) / \(moments.count)")
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
-                Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
+                Text(playback.tip ?? prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
                 Spacer(minLength:0)
                 if tutorial {
                     if done {

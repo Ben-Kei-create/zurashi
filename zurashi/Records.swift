@@ -33,12 +33,16 @@ struct FinishPanel: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @State private var appeared = false
     @State private var award: String?
+    @AppStorage("honor.selected") private var title = ""
+    private var comeback: Bool { award?.hasPrefix("大逆転") == true }
     var body:some View {
         let diff = board.count(1)-board.count(-1)
         let outcome = diff == 0 ? "DRAW" : record.level == .local ? (diff > 0 ? "BLACK WINS" : "WHITE WINS") : (diff > 0 ? "YOU WIN" : "YOU LOSE")
         VStack(spacing:14) {
             if let award {
-                Text(award).font(.lubri(22)).foregroundStyle(.yellow)
+                Text(award).font(.lubri(comeback ? 27 : 22)).foregroundStyle(.yellow)
+                    .shadow(color:comeback ? vermilion : .clear,radius:9)
+                    .rotationEffect(.degrees(comeback && !reduced ? -4 : 0))
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .transition(reduced ? .identity : .scale.combined(with:.opacity))
             }
@@ -46,18 +50,18 @@ struct FinishPanel: View {
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
                 .background {
                     if award != nil && !reduced {
-                        ForEach(0..<16, id: \.self) { index in
+                        ForEach(0..<(comeback ? 32 : 16), id: \.self) { index in
                             Capsule().fill(index.isMultiple(of:2) ? neon : ivory)
                                 .frame(width:3,height:14)
                                 .offset(y:appeared ? -120 : -24)
-                                .rotationEffect(.degrees(Double(index)*22.5))
+                                .rotationEffect(.degrees(Double(index)*(comeback ? 11.25 : 22.5)))
                                 .opacity(appeared ? 0 : 1)
                                 .animation(.easeOut(duration:0.8),value:appeared)
                         }
                     }
                 }
             Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
-            Text("\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
+            Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
             }

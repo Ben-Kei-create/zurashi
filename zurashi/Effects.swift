@@ -1,6 +1,7 @@
 import AVFoundation
 #if os(iOS)
 import UIKit
+import SwiftUI
 #endif
 
 final class Effects {
@@ -39,6 +40,12 @@ final class Effects {
         case .spawn: pitch = 710; length = 0.09
         }
 
+        render(pitch,length,rush,taps)
+    }
+    func result(_ diff: Int) {
+        render(diff > 0 ? 760 : diff < 0 ? 165 : 340, 0.49, diff < 0, diff > 0 ? 4 : 1)
+    }
+    private func render(_ pitch: Double, _ length: Double, _ rush: Bool, _ taps: Int) {
         let key = "\(pitch)-\(length)-\(rush)-\(taps)"
         if let data = samples[key] { play(data); return }
         let n = Int(22050*length)
@@ -68,8 +75,24 @@ final class Effects {
     private func play(_ data: Data) {
         voices.removeAll{!$0.isPlaying}
         if let voice = try? AVAudioPlayer(data:data) {
+            voice.volume = Float(UserDefaults.standard.object(forKey:"fxVolume") as? Double ?? 0.8)
             voices.append(voice)
             voice.play()
         }
     }
 }
+
+#if os(iOS)
+@MainActor final class MusicLoop {
+    private var player: AVAudioPlayer?
+    func update(active: Bool, volume: Double) {
+        guard active, volume > 0 else { player?.pause(); return }
+        if player == nil, let asset = NSDataAsset(name:"Pulse") {
+            player = try? AVAudioPlayer(data:asset.data)
+            player?.numberOfLoops = -1
+        }
+        player?.volume = Float(volume)
+        if player?.isPlaying == false { player?.play() }
+    }
+}
+#endif

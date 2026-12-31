@@ -2,7 +2,7 @@ import XCTest
 final class Flow:XCTestCase {
     @MainActor func testFlow() {
         let app = XCUIApplication()
-        app.launchArguments = ["-showMoveGuides","NO","-learned","NO","-zurashi.v1","invalid"]
+        app.launchArguments = ["-openingEnabled","NO","-showMoveGuides","NO","-learned","NO","-zurashi.v1","invalid"]
         app.launch()
         func press(_ label:String) {
             let b = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@",label)).firstMatch
@@ -24,7 +24,7 @@ final class Flow:XCTestCase {
         press("この手で決定")
         sleep(3)
         app.terminate()
-        app.launchArguments = ["-learned", "YES", "-showMoveGuides", "NO"]
+        app.launchArguments = ["-openingEnabled","NO","-learned", "YES", "-showMoveGuides", "NO"]
         app.launch()
         press("直前の一手を再生")
         press("次の手")
