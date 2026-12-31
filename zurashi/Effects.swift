@@ -5,6 +5,14 @@ import UIKit
 
 final class Effects {
     private var voices = [AVAudioPlayer]()
+    func impact(_ action: Action, chain: Int) {
+        #if os(iOS)
+        let style: UIImpactFeedbackGenerator.FeedbackStyle
+        if case .slide = action { style = .rigid }
+        else { style = chain > 0 ? .heavy : .light }
+        UIImpactFeedbackGenerator(style:style).impactOccurred()
+        #endif
+    }
     func fire(_ action:Action, chain:Int) {
         let pitch:Double, length:Double
         var rush = false
@@ -15,9 +23,7 @@ final class Effects {
         case .flip: pitch = 380; length = 0.13
         case .spawn: pitch = 710; length = 0.09
         }
-        #if os(iOS)
-        UIImpactFeedbackGenerator(style:rush ? .rigid : chain > 0 ? .heavy : .light).impactOccurred()
-        #endif
+
         let n = Int(22050*length)
         var data = Data()
         func word<T:FixedWidthInteger>(_ v:T) {

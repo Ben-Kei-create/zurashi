@@ -1,0 +1,185 @@
+import SwiftUI
+
+@MainActor @Observable final class Playback {
+    var board = Board()
+    var frame: Frame?
+    var start = Date()
+    var duration = 0.3
+    var chain = 0
+    var label = ""
+    var busy = false
+    private let effects = Effects()
+
+    func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:Double = 1) async {
+        chain = 0
+        defer { frame = nil; label = ""; chain = 0 }
+        for step in frames {
+            if Task.isCancelled { return }
+            var impact = 0.45
+            switch step.action {
+            case .trigger(_,let item):
+                chain += 1
+                label = item.detail
+                duration = item == .steal ? 0.52 : 0.39
+                impact = item == .twin ? 0.68 : 0.12
+            case .slide(let s):
+                label = "\(["右","左","下","上"][s.edge])にズラす"
+                duration = 0.38
+                impact = 0.73
+            case .flip(let ids):
+                label = "\(ids.count) 枚反転"
+                duration = 0.29
+                impact = 0.5
+            case .land:
+                label = "着手"
+                duration = 0.21
+                impact = 0.25
+            case .spawn(let i):
+                label = "\(step.after.items[i]?.rawValue ?? "") 出現"
+                duration = 0.26
+            }
+            duration = (reduced ? 0.22 : duration) / speed
+            frame = step
+            start = Date()
+            if sound { effects.fire(step.action,chain:chain) }
+            do {
+                try await Task.sleep(for:.seconds(duration*impact))
+                board = step.after
+                if haptic { effects.impact(step.action,chain:chain) }
+                try await Task.sleep(for:.seconds(duration*(1-impact)))
+            } catch { return }
+        }
+        frame = nil
+        if chain > 0 {
+            label = chain > 1 ? "連鎖成功！" : "アイテム発動"
+            try? await Task.sleep(for:.seconds(0.44/speed))
+        }
+    }
+
+}
+
+struct Stage: View {
+    let playback:Playback
+    let moves:[Int]
+    let slides:[Slide]
+    var blocked:Slide? = nil
+    var guided = false
+    var play:(Action)->Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body:some View {
+        TimelineView(.animation(paused:playback.frame == nil || reduced)) { clock in
+            let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
+            Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
+                  frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
+                  blocked:blocked,guided:guided,play:play)
+                .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
+        }
+    }
+}
+
+struct FeatureView: View {
+    let moments:[Moment]
+    let tutorial:Bool
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) var reduced
+    @AppStorage("sound") var sound = true
+    @AppStorage("haptic") var haptic = true
+    @State private var playback = Playback()
+    @State private var index = 0
+    @State private var run = 0
+    @State private var endIndex = 0
+    @State private var speed = 1.0
+    @State private var ready = false
+
+    var done:Bool { index == moments.count }
+    var actor:Int { done ? 1 : moments[index].player }
+    var prompt:String {
+        if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.label }
+        if tutorial {
+            if done { return "分身が上下のアイテムを発動。逆転成功！" }
+            return index == 0 ? "光る矢印で3行目を右にズラそう" : "黄色い枠の分身に黒を置こう"
+        }
+        return done ? "再生終了" : "次は\(actor == 1 ? "黒" : "白")の手番"
+    }
+    var body:some View {
+        GeometryReader { geo in
+            let w = min(geo.size.width*0.97, geo.size.height*0.59,620)
+            VStack(spacing:12) {
+                HStack {
+                    Text(tutorial ? "逆転レッスン" : "REPLAY").font(.title2.bold().italic())
+                    Spacer()
+                    Button(tutorial && !done ? "スキップ" : "閉じる"){dismiss()}.frame(height:44)
+                }.padding(.horizontal)
+                Spacer(minLength:0)
+                Text("黒  \(playback.board.count(1))     VS     \(playback.board.count(-1))  白")
+                    .font(.title2.bold().monospacedDigit())
+                Stage(playback:playback,moves:tutorial && index == 2 && !playback.busy ? [12]:[],
+                      slides:tutorial && index == 0 && !playback.busy ? [Slide(edge:0,line:2)]:[],
+                      guided:true) { _ in
+                    guard ready && !playback.busy else { return }
+                    begin(index,index == 0 ? 2 : 3)
+                }.frame(width:w,height:w)
+                Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "3 COMBO" : "\(min(index+1,moments.count)) / \(moments.count)")
+                    .font(.title.bold().italic()).foregroundStyle(neon)
+                Text(prompt).font(.headline).minimumScaleFactor(0.7).lineLimit(1)
+                Spacer(minLength:0)
+                if tutorial {
+                    if done {
+                        HStack {
+                            Button("もう一度"){ seek(0) }
+                            Button("対局へ"){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        }
+                    } else {
+                        Text(index == 0 ? "端が空なら、反対側にアイテムが出現" : "分身は上下に石を増やします").font(.subheadline)
+                    }
+                } else {
+                    HStack {
+                        Button("前の手"){seek(index-1)}.disabled(index==0)
+                        Button(done ? "最初から" : "連続再生"){begin(done ? 0:index,moments.count)}
+                        Button("次の手"){begin(index,index+1)}.disabled(done)
+                        Button(speed == 1 ? "1×":"2×"){speed = speed == 1 ? 2 : 1}
+                    }.buttonStyle(.bordered).disabled(playback.busy)
+                    if playback.busy { Button("一時停止"){endIndex = index+1} }
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.bottom,8)
+        }
+        .foregroundStyle(ivory).background(.black).tint(neon)
+        .onAppear { seek(0); ready = true }
+        .task(id:run) {
+            guard run > 0 else {return}
+            while index < endIndex && !Task.isCancelled {
+                if tutorial && index == 1 {
+                    playback.label = "白も一列ズラしました"
+                    try? await Task.sleep(for:.milliseconds(680))
+                }
+                await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:speed)
+                if Task.isCancelled { return }
+                index += 1
+            }
+            playback.busy = false
+        }
+    }
+    func seek(_ value:Int) {
+        index = value
+        if let b = moments[value].frames.first?.before { playback.board = b }
+    }
+    func begin(_ from:Int,_ to:Int) {
+        guard !playback.busy, moments.indices.contains(from), to <= moments.count else {return}
+        seek(from)
+        endIndex = to
+        playback.busy = true
+        run += 1
+    }
+}
+
+extension Lesson {
+    static var moments:[Moment] {
+        var b = board, t = TurnState()
+        return sequence.map { action in
+            let player = t.player
+            let frames = b.resolve(action,player:player)
+            _ = t.finish(action,on:b)
+            return Moment(player:player,frames:frames,after:t)
+        }
+    }
+}

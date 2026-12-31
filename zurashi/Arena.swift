@@ -9,6 +9,8 @@ struct Arena: View {
     let progress:Double
     let moves:[Int]
     let slides:[Slide]
+    var blocked:Slide? = nil
+    var guided = false
     let play:(Action)->Void
 
     var body:some View {
@@ -26,7 +28,7 @@ struct Arena: View {
                     if x>0 && x<7 && y>0 && y<7 {
                         if moves.contains(i) {
                             Button { play(.land(i)) } label: { Color.clear.contentShape(Rectangle()) }
-                                .accessibilityLabel("\(y)行\(x)列に置く")
+                                .accessibilityLabel("\(y)行\(x)列に置く、\(board.items[i]?.detail ?? "通常")")
                                 .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                         }
                     } else if (x>0 && x<7) || (y>0 && y<7) {
@@ -34,6 +36,7 @@ struct Arena: View {
                         let s = Slide(edge:edge,line:(edge<2 ? y : x)-1)
                         Button { play(.slide(s)) } label: { Color.clear.contentShape(Rectangle()) }
                             .accessibilityLabel("\(s.line+1)番を\(["右","左","下","上"][edge])へ")
+                            .accessibilityHidden(!slides.contains(s))
                             .disabled(!slides.contains(s))
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
@@ -74,13 +77,17 @@ struct Arena: View {
                 var p = point(s.cells[0])
                 p.x -= CGFloat(s.dx*105)
                 p.y -= CGFloat(s.dy*105)
-                let hot = s == slide
+                let hot = s == slide || (guided && slides.contains(s))
                 let lit = slides.contains(s)
                 let colors = hot ? [neon,neon] : [Color(white:0.31),Color(white:0.16),Color(white:0.09)]
                 bevel(p,edge<2 ? 78:89,edge<2 ? 89:78,colors,16)
                 var a = g
                 a.translateBy(x:p.x,y:p.y)
                 a.rotate(by:.degrees([0,180,90,-90][edge]))
+                if blocked == s {
+                    a.draw(Text(Image(systemName:"lock.fill")).font(.system(size:38,weight:.bold)).foregroundColor(.orange),at:.zero)
+                    continue
+                }
                 var arrow = Path()
                 arrow.addLines([CGPoint(x:-24,y:-7),CGPoint(x:2,y:-7),CGPoint(x:2,y:-22),CGPoint(x:26,y:0),CGPoint(x:2,y:22),CGPoint(x:2,y:7),CGPoint(x:-24,y:7)])
                 a.fill(arrow,with:.color(hot ? .black : ivory.opacity(lit ? 1 : 0.34)))
@@ -176,7 +183,7 @@ struct Arena: View {
         c.fill(Path(ellipseIn:CGRect(x:-44,y:-40,width:90,height:90)),with:.color(.black.opacity(0.75)))
         let colors:[Color] = stone==1 ? [Color(white:0.03),.black,Color(white:0.16),.black] : [.white,ivory,Color(red:0.90,green:0.82,blue:0.67),ivory]
         c.fill(circle,with:.radialGradient(Gradient(colors:colors),center:CGPoint(x:-4,y:-6),startRadius:2,endRadius:51))
-        c.stroke(circle,with:.color(stone==1 ? .gray : .white),lineWidth:1.6)
+        c.stroke(circle,with:.color(stone==1 ? Color(white:0.74) : .white),lineWidth:2.6)
         c.rotate(by:.degrees(-37))
         c.fill(Path(ellipseIn:CGRect(x:-17,y:-37,width:34,height:8)),with:.color(.white.opacity(0.93)))
     }

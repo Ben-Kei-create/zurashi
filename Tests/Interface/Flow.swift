@@ -1,0 +1,50 @@
+import XCTest
+final class Flow:XCTestCase {
+    @MainActor func testFlow() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-learned","NO","-zurashi.v1","invalid"]
+        app.launch()
+        func press(_ label:String) {
+            let b = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@",label)).firstMatch
+            guard b.waitForExistence(timeout:7) else {print(app.debugDescription); XCTFail(label);return}
+            b.tap()
+        }
+        continueAfterFailure = false
+        press("3番を右")
+        press("3行1列")
+        press("対局へ")
+        press("一手の予告")
+        press("2行3列")
+        press("戻す")
+        press("2行3列")
+        press("この手で決定")
+        sleep(3)
+        app.terminate()
+        app.launchArguments = ["-learned", "YES"]
+        app.launch()
+        press("直前の一手を再生")
+        press("次の手")
+        sleep(2)
+        press("閉じる")
+        press("遊び方・戦績")
+        press("ふたり対戦")
+        press("新しい対局を始める")
+        sleep(1)
+        for _ in 0..<45 {
+            if app.buttons["もう一局"].exists {break}
+            let legal = app.buttons.matching(NSPredicate(format:"label CONTAINS '列に置く' AND enabled == true")).firstMatch
+            if legal.exists {legal.tap()} else {
+                let slide = app.buttons.matching(NSPredicate(format:"label CONTAINS '番を' AND enabled == true")).firstMatch
+                if slide.exists {slide.tap()}
+            }
+            usleep(750000)
+        }
+        XCTAssertTrue(app.buttons["結果画像"].waitForExistence(timeout:5))
+        press("見せ場")
+        press("連続再生")
+        sleep(4)
+        press("閉じる")
+        press("もう一局")
+        press("3番を右")
+    }
+}

@@ -102,10 +102,11 @@ var knockoutTurn = TurnState()
 _ = knockoutTurn.finish(.land(8), on: knockout)
 assert(knockout.count(-1) == 0 && knockoutTurn.finished)
 
-for n in 0..<100 {
-    var state = TurnState(), position = Board(), moves = 0
+for n in 0..<1000 {
+    var rng = DrawStream(value:UInt64(n)), state = TurnState(), position = Board(seed:UInt64(n)), moves = 0
     while !state.finished {
-        let action = n < 3 && state.player == -1 ? state.computer(on:position)! : state.actions(on:position).randomElement()!
+        let actions = state.actions(on:position)
+        let action = actions[Int(rng.next() % UInt64(actions.count))]
         var plain = position
         plain.items = [:]
         assert(plain.moves(state.player) == position.moves(state.player))
@@ -117,3 +118,38 @@ for n in 0..<100 {
     }
 }
 print("All checks passed")
+var lesson = Lesson.board, lessonState = TurnState()
+for action in Lesson.sequence {
+    assert(lessonState.actions(on:lesson).contains(action))
+    let frames = lesson.resolve(action,player:lessonState.player)
+    _ = lessonState.finish(action,on:lesson)
+    print(action,lesson.count(1),lesson.count(-1),Moment(player:1,frames:frames,after:lessonState).combo)
+}
+assert(lesson.count(1) > lesson.count(-1))
+for level in [Level.easy,.normal,.hard] {
+    var record = Record(level), state = TurnState(), b = Board(seed:record.seed)
+    while !state.finished {
+        let choice = state.computer(on:b,level:level)!
+        assert(state.actions(on:b).contains(choice))
+        record.moves.append(choice)
+        _ = b.resolve(choice,player:state.player)
+        _ = state.finish(choice,on:b)
+    }
+    let decoded = Record.parse(record.code)!
+    assert(decoded.timeline().last?.frames.last?.after == b)
+}
+assert(Record.parse("ZS1-a-0") == nil)
+print("1000 seeded games, tutorial and replay OK")
+assert(game.preview(.slide(Slide(edge:0,line:8)),on:b) == nil)
+var previewTurn = TurnState()
+let pending = previewTurn.preview(first,on:opening)!
+assert(pending.forecast?.items.isEmpty == true)
+assert(pending.frames.last?.after.items.count == 1)
+previewTurn = pending.after
+let after = pending.frames.last!.after
+assert(previewTurn.preview(.slide(Slide(edge:1,line:2)),on:after) == nil)
+let next = previewTurn.preview(second,on:after)!
+assert(next.after.preview(first,on:next.frames.last!.after) == nil)
+let legal = opening.moves(1)[0]
+assert(TurnState().preview(.land(legal),on:opening)?.forecast == TurnState().preview(.land(legal),on:opening)?.frames.last?.after)
+print("Forecast and rejected moves OK")

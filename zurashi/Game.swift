@@ -1,6 +1,6 @@
 import Foundation
 
-struct Slide: Equatable {
+struct Slide: Equatable, Codable {
     let edge: Int, line: Int
     var dx: Int { [1,-1,0,0][edge] }
     var dy: Int { [0,0,1,-1][edge] }
@@ -12,11 +12,11 @@ struct Slide: Equatable {
     }
 }
 
-enum Item: String, CaseIterable {
+enum Item: String, CaseIterable, Codable {
     case twin = "分身", lift = "上", down = "下", left = "左", right = "右", steal = "逆転"
 
-    static func draw() -> Item {
-        [Item.twin, .twin, .lift, .down, .left, .right, .steal].randomElement()!
+    static func draw(using rng: inout DrawStream) -> Item {
+        [Item.twin, .twin, .lift, .down, .left, .right, .steal][Int(rng.next() % 7)]
     }
 
     var detail: String {
@@ -30,17 +30,19 @@ enum Item: String, CaseIterable {
         }
     }
 }
-enum Action {
+enum Action: Equatable, Codable {
     case slide(Slide), land(Int), flip([Int]), trigger(Int,Item), spawn(Int)
 }
 struct Frame {
     let before: Board, after: Board, action: Action
     let targets: [Int]
 }
-struct Board {
+struct Board: Codable, Equatable {
+    var rng: DrawStream
     var stones = Array(repeating:0,count:36)
     var items: [Int:Item] = [:]
-    init() {
+    init(seed: UInt64 = UInt64.random(in: 1...UInt64.max)) {
+        rng = DrawStream(value: seed)
         stones[14] = -1
         stones[21] = -1
         stones[15] = 1
@@ -108,7 +110,7 @@ struct Board {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                items[i] = Item.draw()
+                items[i] = Item.draw(using: &rng)
             case .trigger(let i,let item):
                 switch item {
                 case .down:
@@ -125,7 +127,7 @@ struct Board {
                         return x*x + y*y
                     }
                     let enemies = stones.indices.filter { stones[$0] == -player }
-                    targets = Array(enemies.sorted { distance($0) < distance($1) }.prefix(3))
+                    targets = Array(enemies.sorted { (distance($0),$0) < (distance($1),$1) }.prefix(3))
                     if !targets.isEmpty { queue.insert(.flip(targets), at:0) }
                 case .twin:
                     hits = [i-6,i+6].filter{stones.indices.contains($0)}
@@ -147,7 +149,7 @@ struct Board {
     }
 }
 
-struct TurnState {
+struct TurnState: Codable {
     private(set) var player = 1
     private(set) var streak = 0
     private(set) var last: Slide?
@@ -165,6 +167,14 @@ struct TurnState {
     func actions(on board: Board) -> [Action] {
         guard !finished else { return [] }
         return board.moves(player).map(Action.land) + slides(on: board).map(Action.slide)
+    }
+
+    func preview(_ action:Action, on board:Board) -> Moment? {
+        guard actions(on: board).contains(action) else {return nil}
+        var end = board, state = self
+        let frames = end.resolve(action,player:player)
+        _ = state.finish(action,on:end)
+        return Moment(player:player,frames:frames,after:state)
     }
 
     // Only the chosen action counts. Automatic item effects belong to that turn.
@@ -190,19 +200,146 @@ struct TurnState {
         return finished ? nil : -player
     }
 
-    func computer(on board: Board) -> Action? {
-        var high = Int.min
+    func computer(on board: Board, level: Level = .normal) -> Action? {
+        let choices = actions(on: board)
+        if level == .easy { return choices.randomElement() }
+        var top = Int.min
         var choice: Action?
-        for action in actions(on: board) {
-            var end = board
-            _ = end.resolve(action, player: player)
-            let corners = [0,5,30,35].reduce(0) { $0 + player * end.stones[$1] }
-            let value = end.count(player) - end.count(-player) + corners*6 + Int.random(in: 0...2)
-            if value > high {
-                high = value
-                choice = action
+        for action in choices {
+            var next = board
+            // Never use the player's upcoming item draw to rank a move.
+            next.rng = DrawStream(value: 1)
+            let frames = next.resolve(action, player: player)
+            if case .slide(let s) = action, case .spawn = frames.last?.action {
+                next.items[s.cells[0]] = nil
             }
+            var future = self
+            _ = future.finish(action, on: next)
+            var score = next.value(for: player, terminal: future.finished)
+            if !future.finished {
+                score += future.player == player ? 20 : 0
+                if level == .hard {
+                    var worst = future.player == player ? Int.min : Int.max
+                    for reply in future.actions(on: next) {
+                        var response = next
+                        _ = response.resolve(reply, player: future.player)
+                        let value = response.value(for: player, terminal: !response.hasBothColors || !response.stones.contains(0), mobility: false)
+                        worst = future.player == player ? max(worst,value) : min(worst,value)
+                    }
+                    score = score / 3 + worst
+                }
+            }
+            if score > top { top = score; choice = action }
         }
         return choice
+    }
+}
+
+enum Level: String, Codable, CaseIterable {
+    case easy = "やさしい", normal = "ふつう", hard = "強い", local = "ふたり"
+}
+
+struct DrawStream: Codable, Equatable {
+    var value: UInt64
+    mutating func next() -> UInt64 {
+        value = value &* 6364136223846793005 &+ 1442695040888963407
+        return value >> 16
+    }
+}
+
+extension Board {
+    func value(for p:Int, terminal:Bool, mobility:Bool = true) -> Int {
+        let diff = count(p) - count(-p)
+        if terminal { return diff.signum() * 10000 + diff }
+        var score = diff * (stones.filter{$0 == 0}.count < 7 ? 9 : 4)
+        if mobility {
+            for side in [p,-p] {
+                for i in moves(side) {
+                    score += side*p*(items[i] == nil ? 2 : 10)
+                }
+            }
+        }
+        return score
+    }
+}
+
+enum Lesson {
+    static var board: Board {
+        var b = Board(seed: 1)
+        while true {
+            var check = b.rng
+            if Item.draw(using: &check) == .twin { break }
+            _ = b.rng.next()
+        }
+        b.stones = Array(repeating:0,count:36)
+        for i in [13,22] { b.stones[i] = 1 }
+        for i in [12,21,25,26,27,33,34] { b.stones[i] = -1 }
+        b.items = [6:.steal,18:.right]
+        return b
+    }
+    static let sequence: [Action] = [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:5)),.land(12)]
+}
+
+extension Action {
+    var code: String {
+        switch self {
+        case .land(let i): return String(i)
+        case .slide(let s): return String(36+s.edge*6+s.line)
+        default: return ""
+        }
+    }
+}
+
+struct Record: Codable {
+    let seed: UInt64
+    let level: Level
+    var moves: [Action] = []
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        self.level = level
+        self.seed = seed
+    }
+    var code: String { "ZS1-" + String(seed,radix:16) + "-" + moves.map(\.code).joined(separator:".") }
+
+    static func parse(_ text:String) -> Record? {
+        guard text.utf8.count < 1024 else { return nil }
+        let parts = text.trimmingCharacters(in:.whitespacesAndNewlines).split(separator:"-",omittingEmptySubsequences:false)
+        guard parts.count == 3, parts[0] == "ZS1", let seed = UInt64(parts[1],radix:16) else { return nil }
+        var record = Record(.local,seed:seed)
+        var board = Board(seed:seed), state = TurnState()
+        for value in parts[2].split(separator:".",omittingEmptySubsequences:false) {
+            guard let move = state.actions(on:board).first(where:{$0.code == value}) else { return nil }
+            _ = board.resolve(move, player:state.player)
+            _ = state.finish(move,on:board)
+            record.moves.append(move)
+        }
+        return record
+    }
+
+    func timeline() -> [Moment] {
+        var board = Board(seed:seed), state = TurnState()
+        var result = [Moment]()
+        for action in moves {
+            let player = state.player
+            let frames = board.resolve(action,player:player)
+            _ = state.finish(action,on:board)
+            result.append(Moment(player:player,frames:frames,after:state))
+        }
+        return result
+    }
+}
+
+struct Moment {
+    let player: Int
+    let frames: [Frame]
+    let after: TurnState
+    var forecast: Board? {
+        guard let last = frames.last else {return nil}
+        if case .spawn = last.action { return last.before }
+        return last.after
+    }
+    var combo: Int { frames.filter { if case .trigger = $0.action { return true }; return false }.count }
+    var gain: Int {
+        guard let a = frames.first?.before, let b = frames.last?.after else { return 0 }
+        return b.count(player)-a.count(player)+a.count(-player)-b.count(-player)
     }
 }
