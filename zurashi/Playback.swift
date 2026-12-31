@@ -88,6 +88,7 @@ struct FeatureView: View {
     @State private var index = 0
     @State private var run = 0
     @State private var endIndex = 0
+    @State private var continuous = false
     @State private var speed = 1.0
     @State private var ready = false
 
@@ -135,11 +136,11 @@ struct FeatureView: View {
                 } else {
                     HStack {
                         Button("前の手"){seek(index-1)}.disabled(index==0)
-                        Button(done ? "最初から" : "連続再生"){begin(done ? 0:index,moments.count)}
+                        Button(done ? "最初から" : "連続再生"){begin(done ? 0:index,moments.count, continuous:true)}
                         Button("次の手"){begin(index,index+1)}.disabled(done)
                         Button(speed == 1 ? "1×":"2×"){speed = speed == 1 ? 2 : 1}
                     }.buttonStyle(.bordered).disabled(playback.busy)
-                    if playback.busy { Button("一時停止"){endIndex = index+1} }
+                    if playback.busy && continuous { Button("一時停止"){endIndex = index+1} }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.bottom,8)
         }
@@ -163,9 +164,10 @@ struct FeatureView: View {
         index = value
         if let b = moments[value].frames.first?.before { playback.board = b }
     }
-    func begin(_ from:Int,_ to:Int) {
+    func begin(_ from:Int,_ to:Int, continuous:Bool = false) {
         guard !playback.busy, moments.indices.contains(from), to <= moments.count else {return}
         seek(from)
+        self.continuous = continuous
         endIndex = to
         playback.busy = true
         run += 1
