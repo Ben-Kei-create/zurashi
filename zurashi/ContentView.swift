@@ -37,6 +37,7 @@ private struct MatchScreen: View {
     @State private var turns = TurnState()
     @State private var archive = Archive()
     @State private var menu = false
+    @State private var previewOpening = false
     @State private var reel:Reel?
     @State private var pendingReel:Reel?
     @State private var ready = false
@@ -318,6 +319,10 @@ private struct MatchScreen: View {
                 }
                 Section {
                     Toggle("起動アニメーション",isOn:$openingEnabled)
+                    Button("起動演出を再生") { previewOpening = true }
+                        .fullScreenCover(isPresented:$previewOpening) {
+                            ZOpening(sound:sound) { previewOpening = false }
+                        }
                     Toggle("BGM",isOn:$musicEnabled)
                     if musicEnabled { Slider(value:$musicVolume,in:0...1).accessibilityLabel("BGM音量") }
                     Toggle("効果音",isOn:$sound)
@@ -339,7 +344,7 @@ private struct MatchScreen: View {
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
                         Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップで3秒間、置けるものは長押し中に盤面下へ説明を表示します。")
+                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。矢印が指す方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップで3秒間、置けるものは長押し中に盤面下へ説明を表示します。")
                         Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。白黒の虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
                         ForEach(Item.allCases,id: \.self) { item in
                             HStack {
@@ -604,95 +609,102 @@ private struct PuzzleScreen: View {
 private struct ZOpening: View {
     let sound: Bool
     let finish: () -> Void
-    @State private var demo = Playback()
     @State private var start = Date()
-    @State private var combo = 0
-    @State private var landed = false
+    @State private var effects = Effects()
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        GeometryReader { geo in
-            let w = min(geo.size.width, geo.size.height * 0.72, 620)
-            ZStack {
-                ink.ignoresSafeArea()
-                Image("ZInk").resizable().scaledToFill()
-                    .frame(width:geo.size.width,height:geo.size.height).clipped()
-                VStack(spacing:0) {
-                    Wordmark().frame(width:w*0.68)
-                        .scaleEffect(landed ? 1.08 : 0.88)
-                        .animation(.spring(duration:0.35),value:landed)
-                    ZStack {
-                        Stage(playback:demo,moves:[],slides:[],guides:false)
-                            .rotation3DEffect(.degrees(landed ? 0 : 24),axis:(x:1,y:0,z:0))
-                            .opacity(landed ? 1 : 0.48)
-                        if !landed {
-                            TimelineView(.animation) { tick in
-                                let time = tick.date.timeIntervalSince(start)
-                                Canvas { g, size in
-                                    drawZ(&g, side:size.width, time:time)
-                                }
-                            }
-                        }
-                    }.frame(width:w,height:w)
-                    Text(combo == 0 ? "ズラして、ひっくり返せ。" : "\(combo) COMBO")
-                        .font(.lubri(combo == 0 ? 19 : 36)).italic().foregroundStyle(neon)
-                        .frame(height:50).id(combo).transition(.scale)
+        ZStack {
+            GeometryReader { geo in
+                let side = min(geo.size.width * 0.76, geo.size.height * 0.62, 490)
+                TimelineView(.animation) { tick in
+                    let t = reduced ? 1.4 : max(0,tick.date.timeIntervalSince(start))
+                    Canvas { context, size in
+                        context.scaleBy(x:size.width/330,y:size.height/330)
+                        emblem(&context, time:t)
+                    }
+                    .frame(width:side,height:side)
+                    .position(x:geo.size.width/2,y:geo.size.height/2)
                 }
-                VStack { Spacer(); Text("タップでスキップ").font(.caption).padding() }
-            }.frame(width:geo.size.width,height:geo.size.height)
-        }.foregroundStyle(ivory).contentShape(Rectangle())
+            }
+        }
+        .background { Image("ZInk").resizable().scaledToFill() }
+        .background(ink).clipped().ignoresSafeArea().contentShape(Rectangle())
         .onTapGesture { finish() }
         .accessibilityElement(children:.ignore).accessibilityLabel("オープニングをスキップ")
         .accessibilityAddTraits(.isButton).accessibilityAction { finish() }
-        .onChange(of:demo.chain) { _, n in
-            if n > combo { withAnimation(.spring(duration:0.2)) { combo = n } }
-        }
         .task {
-            demo.board = Lesson.board
             start = Date()
-            do { try await Task.sleep(for:.milliseconds(1120)) } catch { return }
-            withAnimation(.easeOut(duration:0.16)) { landed = true }
-            for moment in Lesson.moments {
+            for (i, target) in [0.06,0.26,0.46,0.93,1.65].enumerated() {
+                let wait = max(0,target - Date().timeIntervalSince(start))
+                do { try await Task.sleep(for:.seconds(wait)) } catch { return }
                 guard !Task.isCancelled else { return }
-                await demo.animate(moment.frames,reduced:false,sound:sound,haptic:false,speed:{ 3.1 })
+                if i == 4 { finish(); return }
+                if sound && !reduced { effects.openingCue(i) }
             }
-            if !Task.isCancelled { finish() }
         }
     }
 
-    private func drawZ(_ g: inout GraphicsContext, side: CGFloat, time: Double) {
-        let unit = side / 8
-        let step = min(15, max(0, time * 15))
-        func position(_ i: Int) -> CGPoint {
-            let x = i <= 5 ? i : i <= 10 ? 10-i : i-10
-            let y = min(5,max(0,i-5))
-            return CGPoint(x:(CGFloat(x)+1.5)*unit,y:(CGFloat(y)+1.5)*unit)
+    // Coordinates in the original app icon, normalized to a 330-unit square.
+    private func emblem(_ g: inout GraphicsContext, time: Double) {
+        func phase(_ start: Double, _ duration: Double) -> CGFloat {
+            CGFloat(min(1,max(0,(time-start)/duration)))
         }
-        var trail = Path()
-        trail.move(to:position(0))
-        let current = Int(step)
-        for i in 0...current { trail.addLine(to:position(i)) }
-        let a = position(current), b = position(min(15,current+1))
-        let f = CGFloat(step - Double(current))
-        let leap = sin(f * .pi)
-        let head = CGPoint(x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f)
-        trail.addLine(to:head)
-        g.stroke(trail,with:.color(vermilion),lineWidth:unit*0.34)
-        g.stroke(trail,with:.color(neon),lineWidth:unit*0.13)
-        for i in 0...current {
-            let p = position(i)
-            let age = min(1,(step-Double(i))/2)
-            let flip = CGFloat(cos(age * .pi))
-            var c = g
-            c.translateBy(x:p.x,y:p.y)
-            c.scaleBy(x:max(0.05,abs(flip)),y:1)
-            c.draw(piece(flip > 0 ? 1 : -1), in:CGRect(x:-unit*0.43,y:-unit*0.37,width:unit*0.86,height:unit*0.74))
+        let top = phase(0.06,0.17)
+        let diagonal = phase(0.26,0.17)
+        let bottom = phase(0.46,0.17)
+        let landing = phase(0.65,0.28)
+        let bounce = phase(0.93,0.25)
+        let impact = sin(bounce * .pi) * (1-bounce)
+        let icon = Image("OpeningEmblem")
+        let rect = CGRect(x:0,y:0,width:330,height:330)
+        var z = Path()
+        z.addLines([CGPoint(x:78,y:38),CGPoint(x:322,y:38),CGPoint(x:141,y:242),
+                    CGPoint(x:311,y:242),CGPoint(x:279,y:293),CGPoint(x:12,y:293),
+                    CGPoint(x:198,y:80),CGPoint(x:55,y:80)])
+        z.closeSubpath()
+        var strokes = g
+        strokes.clip(to:z)
+        var reveal = Path()
+        reveal.addRect(CGRect(x:52,y:36,width:272*top,height:44))
+        reveal.addRect(CGRect(x:0,y:79,width:310,height:164*diagonal))
+        reveal.addRect(CGRect(x:0,y:242,width:314*bottom,height:52))
+        strokes.clip(to:reveal)
+        strokes.fill(z,with:.color(Color(red:1,green:0.25,blue:0.06)))
+        if bounce >= 1 { strokes.draw(icon,in:rect) }
+        for (i, amount) in [top,diagonal,bottom].enumerated() where amount > 0 && amount < 1 {
+            var flash = strokes
+            let xs: [CGFloat] = [52+272*amount,250-153*amount,314*amount]
+            let ys: [CGFloat] = [59,79+164*amount,268]
+            flash.translateBy(x:xs[i],y:ys[i])
+            flash.rotate(by:.degrees(i == 1 ? 132 : 0))
+            flash.fill(Path(CGRect(x:-10,y:-80,width:16,height:160)),with:.color(neon))
         }
-        var hero = g
-        hero.translateBy(x:head.x,y:head.y-unit*0.48*leap)
-        hero.rotate(by:.degrees(12*Double(leap)))
-        let r = unit*(0.55+0.12*leap)
-        hero.addFilter(.shadow(color:neon,radius:8))
-        hero.draw(piece(1),in:CGRect(x:-r,y:-r*0.85,width:2*r,height:1.7*r))
+        guard landing > 0 else { return }
+        var puck = g
+        let ease = 1-(1-landing)*(1-landing)
+        puck.translateBy(x:166-360*(1-ease)+12*impact,y:166-72*sin(landing * .pi)+6*impact)
+        puck.rotate(by:.degrees(Double(1-landing)*(-32)))
+        puck.scaleBy(x:1+impact*0.09,y:1-impact*0.14)
+        puck.translateBy(x:-166,y:-166)
+        var mask = Path()
+        mask.move(to:CGPoint(x:87,y:163))
+        mask.addCurve(to:CGPoint(x:241,y:130),control1:CGPoint(x:91,y:105),control2:CGPoint(x:225,y:76))
+        mask.addLine(to:CGPoint(x:249,y:166))
+        mask.addCurve(to:CGPoint(x:96,y:205),control1:CGPoint(x:249,y:226),control2:CGPoint(x:112,y:258))
+        mask.closeSubpath()
+        for i in 0..<3 {
+            let y = CGFloat(111+i*22)
+            mask.addRect(CGRect(x:CGFloat(51-i*22),y:y,width:66+CGFloat(i)*6,height:11))
+        }
+        var token = puck
+        token.clip(to:mask)
+        token.draw(icon,in:rect)
+        if bounce > 0 && bounce < 1 {
+            let r = 83+76*bounce
+            g.stroke(Path(ellipseIn:CGRect(x:166-r,y:166-r,width:r*2,height:r*2)),
+                     with:.color(neon.opacity(Double(1-bounce))),lineWidth:4*(1-bounce))
+        }
     }
 }
 

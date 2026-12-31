@@ -42,6 +42,10 @@ final class Effects {
 
         render(pitch,length,rush,taps)
     }
+    func openingCue(_ index: Int) {
+        if index == 3 { render(176,0.19,false,1) }
+        else { render(140 + Double(index)*65,0.14,true,1) }
+    }
     func result(_ diff: Int) {
         render(diff > 0 ? 760 : diff < 0 ? 165 : 340, 0.49, diff < 0, diff > 0 ? 4 : 1)
     }

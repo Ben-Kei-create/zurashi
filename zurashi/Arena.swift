@@ -147,24 +147,14 @@ struct Arena: View {
                 p.y -= CGFloat(s.dy*105)
                 let hot = (sweeping && s.edge == slide?.edge) || s == slide || (guided && slides.contains(s))
                 let lit = slides.contains(s)
-                let key = box(p,69,69,23)
-                if hot || lit {
-                    g.fill(key,with:.color(hot ? neon : vermilion.opacity(0.17)))
-                    g.stroke(key,with:.color(hot ? neon : vermilion.opacity(0.65)),lineWidth:2)
-                }
                 var a = g
                 a.translateBy(x:p.x,y:p.y)
-
                 if blocked == s {
                     a.draw(Text(Image(systemName:"lock.fill")).font(.system(size:38,weight:.bold)).foregroundColor(.orange),at:.zero)
                     continue
                 }
-                a.rotate(by:.degrees([0,180,90,-90][edge]))
-                let factor = hot ? 1.0 : lit ? 0.82 : 0.58
-                a.scaleBy(x:factor,y:factor)
-                var arrow = Path()
-                arrow.addLines([CGPoint(x:-24,y:-7),CGPoint(x:2,y:-7),CGPoint(x:2,y:-22),CGPoint(x:26,y:0),CGPoint(x:2,y:22),CGPoint(x:2,y:7),CGPoint(x:-24,y:7)])
-                a.fill(arrow,with:.color(hot ? ink : ivory.opacity(lit ? 1 : 0.22)))
+                if !lit && !hot { a.opacity = 0.22 }
+                ShiftMark.draw(a,edge:edge,style:hot ? .gold : .control)
             }
         }
         if sweeping {
@@ -298,6 +288,50 @@ struct Arena: View {
     }
 }
 
+// A sharp, clipped arrowhead with three speed marks matching the icon.
+private enum ShiftMark {
+    enum Style { case control, tile, gold }
+    static func draw(_ context: GraphicsContext, edge: Int, style: Style) {
+        var g = context
+        let gold = style == .gold
+        let button = style == .control
+        let color = gold ? neon : vermilion
+        let face = Path(roundedRect:CGRect(x:-36,y:-36,width:72,height:67),cornerRadius:15)
+        var depth = g
+        depth.translateBy(x:0,y:6)
+        depth.fill(face,with:.color(ink))
+        depth.stroke(face,with:.color(color.opacity(0.8)),lineWidth:2)
+        if gold { g.addFilter(.shadow(color:neon.opacity(0.82),radius:6)) }
+        g.fill(face,with:.color(button ? cocoa : color))
+        g.stroke(face,with:.color(button ? vermilion : ivory),lineWidth:2.5)
+        g.translateBy(x:0,y:-2)
+        g.rotate(by:.degrees([0,180,90,-90][edge]))
+        var mark = Path()
+        mark.addLines([CGPoint(x:-15,y:-8),CGPoint(x:1,y:-8),CGPoint(x:-5,y:-23),
+                       CGPoint(x:7,y:-23),CGPoint(x:30,y:0),CGPoint(x:6,y:23),
+                       CGPoint(x:-6,y:23),CGPoint(x:1,y:8),CGPoint(x:-22,y:8)])
+        mark.closeSubpath()
+        var shadow = g
+        shadow.translateBy(x:1,y:3)
+        shadow.fill(mark,with:.color(ink.opacity(0.72)))
+        g.fill(mark,with:.color(gold ? ink : ivory))
+        for i in 0...2 {
+            let y = CGFloat(i-1)*12
+            let length: CGFloat = i == 1 ? 9 : 15
+            var stripe = Path()
+            stripe.addLines([CGPoint(x:-31,y:y+2),CGPoint(x:-26,y:y-2),
+                             CGPoint(x:-29+length,y:y-2),CGPoint(x:-31+length,y:y+2)])
+            stripe.closeSubpath()
+            g.fill(stripe,with:.color(button ? vermilion : ink))
+        }
+        if gold {
+            for x in [CGFloat(-23),CGFloat(23)] {
+                g.fill(Path(ellipseIn:CGRect(x:x-3,y:-28,width:6,height:6)),with:.color(.white))
+            }
+        }
+    }
+}
+
 extension Item {
     var tint: Color {
         switch self {
@@ -307,6 +341,16 @@ extension Item {
         case .right,.left: return Color(red:0.27,green:0.83,blue:0.61)
         case .twin: return vermilion
         case .steal: return Color(red:0.91,green:0.45,blue:0.72)
+        }
+    }
+
+    private var movementEdge: Int? {
+        switch self {
+        case .right: return 0
+        case .left: return 1
+        case .down: return 2
+        case .lift: return 3
+        default: return sweep
         }
     }
 
@@ -344,9 +388,9 @@ extension Item {
             c.fill(Path(ellipseIn:CGRect(x:-6,y:-4,width:12,height:8)),with:.color(.black))
             return
         }
-        if sweep != nil {
-            c.addFilter(.shadow(color:neon.opacity(0.95),radius:7,x:0,y:0))
-            c.addFilter(.saturation(1.38))
+        if let edge = movementEdge {
+            ShiftMark.draw(c,edge:edge,style:sweep == nil ? .tile : .gold)
+            return
         }
         c.draw(artwork,in:box)
         if self == .erase {
@@ -354,11 +398,6 @@ extension Item {
             c.fill(face,with:.color(Color(red:0.58,green:0.075,blue:0.14)))
             c.stroke(face,with:.color(ivory),lineWidth:2)
             c.draw(Text("−3").font(.system(size:44,weight:.black,design:.rounded)).foregroundColor(ivory),at:CGPoint(x:0,y:-6))
-        }
-        if sweep != nil {
-            let rim = Path(roundedRect:box,cornerRadius:16)
-            c.stroke(rim,with:.linearGradient(Gradient(colors:[.white,neon,.orange,neon]),startPoint:CGPoint(x:-36,y:-36),endPoint:CGPoint(x:36,y:36)),lineWidth:4)
-            c.draw(Text(Image(systemName:"sparkle")).font(.system(size:29,weight:.heavy)).foregroundColor(.white),at:CGPoint(x:32,y:-32))
         }
     }
 
