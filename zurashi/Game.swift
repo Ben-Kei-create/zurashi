@@ -385,3 +385,50 @@ struct Moment {
         return b.count(player)-a.count(player)+a.count(-player)-b.count(-player)
     }
 }
+
+extension Level {
+    func credits(_ player: Int) -> Bool { self == .local || player == 1 }
+
+    func highlight(in history: [Moment]) -> Moment? {
+        history.filter { credits($0.player) }.max {
+            ($0.combo, $0.gain) < ($1.combo, $1.gain)
+        }
+    }
+}
+
+struct Stats: Codable {
+    var wins = 0, losses = 0, draws = 0, best = 0
+}
+
+struct Archive: Codable {
+    var active = Record(.normal)
+    var stats: [String:Stats] = [:]
+    var recent: [Record] = []
+
+    var personalBests: Bool? = true
+
+    mutating func prepare() {
+        active.migrate()
+        guard personalBests != true else { return }
+        for level in Level.allCases where level != .local {
+            guard var row = stats[level.rawValue] else { continue }
+            row.best = recent.filter { $0.level == level }
+                .compactMap { level.highlight(in: $0.timeline())?.combo }.max() ?? 0
+            stats[level.rawValue] = row
+        }
+        personalBests = true
+    }
+
+    mutating func complete(_ board:Board, best:Int) {
+        let key = active.level.rawValue
+        var row = stats[key] ?? Stats()
+        let diff = board.count(1)-board.count(-1)
+        if diff > 0 { row.wins += 1 }
+        else if diff < 0 { row.losses += 1 }
+        else { row.draws += 1 }
+        row.best = max(row.best,best)
+        stats[key] = row
+        recent.insert(active,at:0)
+        recent = Array(recent.prefix(10))
+    }
+}

@@ -20,7 +20,7 @@ import SwiftUI
             case .trigger(_,let item):
                 chain += 1
                 label = item.detail
-                duration = item == .steal || item == .erase || item.sweep != nil ? 0.54 : 0.39
+                duration = item.sweep != nil ? 0.78 : (item == .steal || item == .erase ? 0.54 : 0.39)
                 impact = item == .steal ? 0.12 : 0.68
             case .slide(let s):
                 label = "\(["右","左","下","上"][s.edge])にズラす"

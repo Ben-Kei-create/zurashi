@@ -1,28 +1,5 @@
 import SwiftUI
 
-struct Stats: Codable {
-    var wins = 0, losses = 0, draws = 0, best = 0
-}
-
-struct Archive: Codable {
-    var active = Record(.normal)
-    var stats: [String:Stats] = [:]
-    var recent: [Record] = []
-
-    mutating func complete(_ board:Board, best:Int) {
-        let key = active.level.rawValue
-        var row = stats[key] ?? Stats()
-        let diff = board.count(1)-board.count(-1)
-        if diff > 0 { row.wins += 1 }
-        else if diff < 0 { row.losses += 1 }
-        else { row.draws += 1 }
-        row.best = max(row.best,best)
-        stats[key] = row
-        recent.insert(active,at:0)
-        recent = Array(recent.prefix(10))
-    }
-}
-
 struct Reel: Identifiable {
     let id = UUID()
     let moments:[Moment]
@@ -39,7 +16,7 @@ struct ScoreCard: View {
             Text("\(board.count(1))  VS  \(board.count(-1))").font(.lubri(44)).italic()
             Arena(board:board,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
                 .frame(width:350,height:350)
-            Text("\(best) COMBO").font(.lubri(38)).italic().foregroundStyle(neon)
+            Text(best > 0 ? "\(level == .local ? "対局" : "あなた")最高 \(best) COMBO" : "点差 \(abs(board.count(1) - board.count(-1)))").font(.lubri(38)).italic().foregroundStyle(neon)
             Text(level == .local ? "ふたり対戦" : "CPU  /  \(level.rawValue)").bold()
         }.font(.lubri(18)).foregroundStyle(ivory).padding(24).background(ink)
     }
@@ -62,7 +39,10 @@ struct FinishPanel: View {
             Text(outcome).font(.lubri(43)).italic().foregroundStyle(neon)
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
             Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
-            Text("\(record.moves.count) 手   /   最高 \(best) COMBO   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
+            Text("\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
+            if best > 0 {
+                Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
+            }
             Button(action:again) {
                 Label("もう一局",systemImage:"arrow.clockwise").bold().frame(maxWidth:.infinity,minHeight:42)
             }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(.black)

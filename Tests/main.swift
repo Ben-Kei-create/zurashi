@@ -216,3 +216,21 @@ for seed in 0..<50 {
 }
 assert(choices.count > 1)
 print("Rare movement, rainbow and random removal OK")
+
+let playerMoment = TurnState().preview(.land(8), on: opening)!
+let cpuFrame = Frame(before: opening, after: opening, action: .trigger(8, .erase), targets: [])
+let cpuMoment = Moment(player: -1, frames: [cpuFrame, cpuFrame], after: TurnState())
+assert(Level.normal.highlight(in: [playerMoment, cpuMoment])?.player == 1)
+assert(Level.local.highlight(in: [playerMoment, cpuMoment])?.combo == 2)
+var legacyArchive = Archive()
+legacyArchive.personalBests = nil
+legacyArchive.stats[Level.normal.rawValue] = Stats(wins: 7, best: 9)
+let oldData = try JSONEncoder().encode(legacyArchive)
+var restored = try JSONDecoder().decode(Archive.self, from: oldData)
+restored.prepare()
+assert(restored.stats[Level.normal.rawValue]?.wins == 7)
+assert(restored.stats[Level.normal.rawValue]?.best == 0)
+restored.stats[Level.normal.rawValue]?.best = 4
+restored.prepare()
+assert(restored.stats[Level.normal.rawValue]?.best == 4)
+print("Personal highlights and archive migration OK")

@@ -14,6 +14,11 @@ struct ContentView: View {
     @State private var forecast: Moment?
     @State private var pending:Level?
     @AppStorage("zurashi.v1") private var storage = Data()
+    @AppStorage("zurashi.backup") private var backup = Data()
+    @AppStorage("zurashi.recovery") private var recovery = Data()
+    @AppStorage("seenRareUpdate") private var seenRareUpdate = false
+    @State private var showUpdate = false
+    @State private var notice = ""
     @AppStorage("learned") private var learned = false
     @AppStorage("sound") private var sound = true
     @AppStorage("haptic") private var haptic = true
@@ -41,7 +46,12 @@ struct ContentView: View {
             if !playback.label.isEmpty { return playback.label }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
-        return note.isEmpty ? "" : "自動パス"
+        if !note.isEmpty { return "自動パス" }
+        if turns.streak == 2 { return "石を置いて共有SHIFTを回復" }
+        let wild = board.stones.filter { $0 == Board.wild }.count
+        if wild > 0 { return "虹駒\(wild)枚は黒・白の両方に加算済み" }
+        if !board.items.isEmpty { return "アイテムを長押しで効果を確認" }
+        return "黄色に置くか、矢印でズラす"
     }
     var body:some View {
         GeometryReader { geo in
@@ -67,16 +77,42 @@ struct ContentView: View {
             FeatureView(moments:value.moments,tutorial:value.tutorial)
                 .onDisappear { if value.tutorial { learned = true } }
         }
+        .sheet(isPresented: $showUpdate) {
+            NavigationStack {
+                List {
+                    Text("金色の矢印で、石とアイテムが盤面ごと1マス移動します。")
+                    Text("虹駒は両者に1点。どちらも挟む端に使え、通常の石がなくなっても虹駒があれば全滅しません。")
+                    Text("−3 は相手の通常の石をランダムに最大3枚消します。")
+                    Text("盤上のアイテムを長押しすると効果を確認できます。")
+                }.navigationTitle("新しいアイテム")
+                    .toolbar { Button("閉じる") { showUpdate = false } }
+            }.presentationDetents([.medium, .large])
+        }
+        .alert("対局データの復元", isPresented: Binding(
+            get: { !notice.isEmpty }, set: { if !$0 { notice = "" } }
+        )) { Button("OK") { notice = "" } } message: { Text(notice) }
         .task {
             guard !ready else {return}
-            if let saved = try? JSONDecoder().decode(Archive.self,from:storage) { archive = saved }
-            archive.active.migrate()
+            if !storage.isEmpty {
+                if let saved = try? JSONDecoder().decode(Archive.self, from: storage) {
+                    archive = saved
+                } else {
+                    recovery = storage
+                    if let previous = try? JSONDecoder().decode(Archive.self, from: backup) {
+                        archive = previous
+                        notice = "最新の保存を読み込めず、前回の保存から復元しました。"
+                    } else {
+                        notice = "保存を読み込めませんでした。元のデータを別に保管し、新しい対局を開始します。"
+                    }
+                }
+            }
+            archive.prepare()
             let history = archive.active.timeline()
-            best = history.map(\.combo).max() ?? 0
+            best = level.highlight(in: history)?.combo ?? 0
             turns = history.last?.after ?? TurnState()
             playback.board = history.last?.frames.last?.after ?? Board(seed:archive.active.seed)
             ready = true
-            if !learned && history.isEmpty { reel = Reel(moments:Lesson.moments,tutorial:true) }
+            if notice.isEmpty && !learned && history.isEmpty { reel = Reel(moments:Lesson.moments,tutorial:true) }
             if turn == -1 && level != .local && !turns.finished { await respond() }
         }
     }
@@ -101,14 +137,14 @@ struct ContentView: View {
             HStack(spacing:w*0.036) {
                 score(1,w)
                 VStack(spacing:5) {
-                    Text("SHIFT").tracking(1.3).font(.lubri(w*0.034))
+                    Text("共有 SHIFT").tracking(1.3).font(.lubri(w*0.034))
                     HStack(spacing:4) {
                         ForEach(0..<2,id:\.self) { i in
                             Capsule().fill(i < 2-turns.streak ? neon : Color(white:0.25))
                                 .frame(width:w*0.075,height:6)
                         }
                     }
-                }.accessibilityElement(children:.ignore).accessibilityLabel("連続ズラし残り\(2-turns.streak)回")
+                }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
             Group {
@@ -144,6 +180,12 @@ struct ContentView: View {
             Text(note+hint).font(.lubri(w*0.041)).lineLimit(1)
                 .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
             Spacer(minLength:0)
+            if learned && !seenRareUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
+                Button("新登場！ 全体移動・虹駒・−3 の遊び方") {
+                    seenRareUpdate = true
+                    showUpdate = true
+                }.font(.lubri(15)).foregroundStyle(neon)
+            }
             HStack {
                 Button {menu = true} label: {
                     Label(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)",systemImage:level == .local ? "person.2.fill":"cpu")
@@ -266,7 +308,7 @@ struct ContentView: View {
     func show(_ r:Record,highlight:Bool = false,last:Bool = false) {
         let history = r.timeline()
         guard let final = history.last else {return}
-        let peak = history.max { ($0.combo,$0.gain) < ($1.combo,$1.gain) } ?? final
+        let peak = r.level.highlight(in: history) ?? final
         let value = Reel(moments:last ? [final] : highlight ? [peak] : history)
         if menu {
             pendingReel = value
@@ -274,7 +316,12 @@ struct ContentView: View {
         } else { reel = value }
     }
     func save() {
-        if let data = try? JSONEncoder().encode(archive) { storage = data }
+        guard let data = try? JSONEncoder().encode(archive) else {
+            notice = "この手を保存できませんでした。"
+            return
+        }
+        if !storage.isEmpty, storage != recovery { backup = storage }
+        storage = data
     }
     func reset(_ l:Level) {
         menu = false
@@ -296,6 +343,7 @@ struct ContentView: View {
         }
         playback.busy = true
         Task { @MainActor in
+            seenRareUpdate = true
             await apply(action)
             await respond()
         }
@@ -315,7 +363,7 @@ struct ContentView: View {
         let frames = moment.frames
         await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
         playback.board = end
-        best = max(best,moment.combo)
+        if level.credits(moment.player) { best = max(best,moment.combo) }
         archive.active.moves.append(action)
         if let skipped = turns.finish(action,on:end) { note = skipped == 1 ? "黒パス　":"白パス　" }
         if turns.finished {archive.complete(end,best:best)}
