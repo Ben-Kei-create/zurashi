@@ -44,8 +44,9 @@ private struct MatchScreen: View {
     @State private var best = 0
     @State private var note = ""
     @AppStorage("showMoveGuides") private var guides = false
-    @State private var inspecting = false
-    @State private var forecast: Moment?
+    @State private var atTitle = true
+    @State private var settingsOpen = false
+    @AppStorage("cpuDifficulty") private var difficulty: Level = .normal
     @State private var pending:Level?
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
@@ -68,14 +69,6 @@ private struct MatchScreen: View {
         return Slide(edge:s.edge ^ 1,line:s.line)
     }
     private var hint:String {
-        if let forecast {
-            let items = forecast.frames.compactMap { frame -> String? in
-                if case .trigger(_,let item) = frame.action { return item.rawValue }
-                return nil
-            }
-            return items.isEmpty ? "予告・点差の変化 ＋\(forecast.gain)" : items.joined(separator:" → ") + "   ＋\(forecast.gain)"
-        }
-        if inspecting { return "予告したいマスか矢印をタップ" }
         if playback.busy {
             if !playback.label.isEmpty { return playback.label }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
@@ -88,20 +81,20 @@ private struct MatchScreen: View {
         return guides ? "黄色に置くか、矢印でズラす" : "タップで置く・スワイプでズラす・目でガイド"
     }
     var body:some View {
-        GeometryReader { geo in
-            let w = min(geo.size.width*0.98,(geo.size.height-52)*0.57,680)
-            ZStack {
-                game(w).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
-                if turns.finished {
-                    Color.black.opacity(0.72).ignoresSafeArea()
-                    FinishPanel(record:archive.active,board:board,best:best,
-                                replay:{ show(archive.active,highlight:$0) },
-                                again:{reset(level)},menu:{menu = true})
-                        .frame(maxWidth:415).padding(12)
-                }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        ZStack {
+            if atTitle { titleScreen }
+            else { table }
         }
+        .animation(guideFade(reduced),value:atTitle)
         .foregroundStyle(ivory)
+        .sheet(isPresented:$settingsOpen) {
+            NavigationStack {
+                List { preferences }
+                    .font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
+                    .navigationTitle("設定")
+                    .toolbar { Button("閉じる") { settingsOpen = false } }
+            }.tint(neon)
+        }
         .background { Paper() }
         .preferredColorScheme(.dark)
         .sheet(isPresented:$menu,onDismiss:{
@@ -154,8 +147,107 @@ private struct MatchScreen: View {
                 save()
             }
             ready = true
-            if notice.isEmpty && !learned && history.isEmpty { reel = Reel(moments:Lesson.moments,tutorial:true) }
-            if turn == -1 && level != .local && !turns.finished { await respond() }
+        }
+    }
+    private var canResume: Bool { !turns.finished && !archive.active.moves.isEmpty }
+
+    private var titleScreen: some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing:18) {
+                    Wordmark().padding(.bottom,14)
+                    if canResume {
+                        Button {
+                            atTitle = false
+                            if turn == -1 && level != .local {
+                                playback.busy = true
+                                Task { @MainActor in await respond() }
+                            }
+                        } label: {
+                            HStack {
+                                Label("つづきから",systemImage:"play.circle.fill")
+                                Spacer()
+                                Text("\(level == .local ? "ふたり" : "CPU・" + level.rawValue)  \(archive.active.moves.count)手")
+                                    .font(.lubri(15))
+                            }.padding(.horizontal,16).frame(minHeight:54)
+                                .background(cocoa,in:Capsule())
+                                .overlay { Capsule().stroke(neon,lineWidth:1.5) }
+                                .foregroundStyle(neon)
+                        }
+                    }
+                    VStack(spacing:12) {
+                        HStack {
+                            piece(1).resizable().scaledToFit().frame(width:26,height:26)
+                            Text("CPUの強さ")
+                            piece(-1).resizable().scaledToFit().frame(width:26,height:26)
+                        }
+                        HStack(spacing:5) {
+                            ForEach([Level.easy,.normal,.hard],id:\.self) { choice in
+                                Button {
+                                    difficulty = choice
+                                } label: {
+                                    Text(choice.rawValue)
+                                        .frame(maxWidth:.infinity,minHeight:46)
+                                        .foregroundStyle(choice == difficulty ? ink : ivory)
+                                        .background(choice == difficulty ? neon : cocoa,in:Capsule())
+                                }.accessibilityAddTraits(choice == difficulty ? .isSelected : [])
+                            }
+                        }
+                        Text(description(difficulty)).font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
+                    }.padding(14).background(ink.opacity(0.88),in:RoundedRectangle(cornerRadius:22))
+                        .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
+                        .animation(guideFade(reduced),value:difficulty)
+                    Button { start(difficulty) } label: {
+                        Label("スタート",systemImage:"play.fill")
+                            .font(.lubri(25)).foregroundStyle(ink)
+                            .frame(maxWidth:.infinity,minHeight:60)
+                            .background(vermilion,in:Capsule())
+                            .shadow(color:.black.opacity(0.4),radius:4,y:5)
+                    }
+                    Button { start(.local) } label: {
+                        Label("ふたり対戦",systemImage:"person.2.fill").frame(minHeight:44)
+                    }
+                    Divider().overlay(ivory.opacity(0.35))
+                    HStack {
+                        Button { menu = true } label: {
+                            Label("遊び方・図鑑・戦績",systemImage:"book.fill").frame(minHeight:44)
+                        }
+                        Spacer()
+                        Button { settingsOpen = true } label: {
+                            Label("設定",systemImage:"gearshape.fill").frame(minHeight:44)
+                        }
+                    }.font(.lubri(16))
+                }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth:400).padding(24)
+                    .frame(maxWidth:.infinity,minHeight:geo.size.height)
+            }.scrollBounceBehavior(.basedOnSize)
+        }
+        .background { Image("ZInk").resizable().scaledToFill().ignoresSafeArea() }
+        .disabled(!ready)
+        .confirmationDialog("進行中の対局を終了しますか？",isPresented:Binding(
+            get:{ pending != nil },set:{ if !$0 { pending = nil } }
+        ),titleVisibility:.visible,presenting:pending) { choice in
+            Button("新しい対局を始める",role:.destructive) { reset(choice) }
+            Button("キャンセル",role:.cancel) {}
+        }
+    }
+    private func start(_ choice:Level) {
+        if canResume { pending = choice }
+        else { reset(choice) }
+    }
+    private var table: some View {
+        GeometryReader { geo in
+            let w = min(geo.size.width*0.98,(geo.size.height-52)*0.57,680)
+            ZStack {
+                game(w).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
+                if turns.finished {
+                    Color.black.opacity(0.72).ignoresSafeArea()
+                    FinishPanel(record:archive.active,board:board,best:best,
+                                replay:{ show(archive.active,highlight:$0) },
+                                again:{reset(level)},menu:{menu = true})
+                        .frame(maxWidth:415).padding(12)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
     }
     func game(_ w:CGFloat) -> some View {
@@ -169,15 +261,13 @@ private struct MatchScreen: View {
                 }
                 .overlay(alignment:.leading) {
                     Button {
-                        guides = !(guides || inspecting)
-                        inspecting = false
-                        forecast = nil
+                        guides.toggle()
                     } label: {
-                        Image(systemName:(guides || inspecting) ? "eye.fill" : "eye.slash")
-                            .foregroundStyle((guides || inspecting) ? neon:ivory).frame(width:44,height:44)
+                        Image(systemName:(guides) ? "eye.fill" : "eye.slash")
+                            .foregroundStyle((guides) ? neon:ivory).frame(width:44,height:44)
                             .contentTransition(.opacity)
-                            .animation(guideFade(reduced),value:guides || inspecting)
-                    }.disabled(busy).accessibilityLabel("操作ガイド").accessibilityValue((guides || inspecting) ? "表示" : "非表示")
+                            .animation(guideFade(reduced),value:guides)
+                    }.disabled(busy).accessibilityLabel("操作ガイド").accessibilityValue((guides) ? "表示" : "非表示")
                 }
             HStack(spacing:w*0.036) {
                 score(1,w)
@@ -193,22 +283,11 @@ private struct MatchScreen: View {
                 }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:forecast == nil ? moves : [],
-                  slides:forecast == nil ? slides : [],blocked:forecast == nil ? blocked : nil,
-                  guides:forecast == nil && (guides || inspecting),preview:forecast?.forecast,play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:blocked,guides:guides,play:play)
                 .frame(width:w,height:w)
             VStack(spacing:0) {
             Group {
-                if let action = forecast?.frames.first?.action {
-                    HStack {
-                        Button("戻す"){forecast = nil}.buttonStyle(.bordered)
-                        Button("この手で決定") {
-                            forecast = nil
-                            inspecting = false
-                            play(action)
-                        }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
-                    }
-                } else if playback.chain > 0 {
+                if playback.chain > 0 {
                     Text("\(playback.chain) COMBO")
                         .font(.lubri(w*0.078)).italic()
                         .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
@@ -218,11 +297,10 @@ private struct MatchScreen: View {
                 } else {
                     HStack(spacing:10) {
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
-                        Text(inspecting ? "一手の予告" : turn == 1 ? "黒の手番" : "白の手番")
+                        Text(turn == 1 ? "黒の手番" : "白の手番")
                             .font(.lubri(w*0.035))
                             .contentTransition(.opacity)
                             .animation(guideFade(reduced),value:turn)
-                            .animation(guideFade(reduced),value:inspecting)
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
                     }.foregroundStyle(vermilion)
                 }
@@ -233,7 +311,7 @@ private struct MatchScreen: View {
                 .animation(guideFade(reduced),value:turn)
             }.itemHelp(playback.tip)
             Spacer(minLength:0)
-            if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
+            if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !busy {
                 Button("新登場！ アイテム図鑑") {
                     seenSwipeUpdate = true
                     showUpdate = true
@@ -243,11 +321,6 @@ private struct MatchScreen: View {
                 Button {menu = true} label: {
                     Text(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)").lineLimit(1).minimumScaleFactor(0.65)
                 }
-                Spacer()
-                Button(inspecting ? "予告中" : "予告") {
-                    inspecting.toggle()
-                    forecast = nil
-                }.accessibilityLabel("一手の予告").frame(minWidth:44,minHeight:44)
                 Spacer()
                 if !archive.active.moves.isEmpty {
                     Button { show(archive.active,highlight:false,last:true) } label: {
@@ -261,7 +334,7 @@ private struct MatchScreen: View {
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
         let active = turn == p
-        let count = (forecast?.forecast ?? board).count(p)
+        let count = board.count(p)
         return HStack(spacing:w*0.02) {
             piece(p).resizable().scaledToFit().frame(width:w*0.109)
             VStack(alignment:.leading,spacing:0) {
@@ -280,9 +353,33 @@ private struct MatchScreen: View {
             .accessibilityElement(children:.ignore)
             .accessibilityLabel("\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
     }
+    @ViewBuilder private var preferences: some View {
+        PieceSettings()
+        Section { Toggle("操作ガイド",isOn:$guides) }
+        Section {
+            Toggle("起動アニメーション",isOn:$openingEnabled)
+            Button("起動演出を再生") { previewOpening = true }
+                .fullScreenCover(isPresented:$previewOpening) {
+                    ZOpening(sound:sound) { previewOpening = false }
+                }
+            Toggle("BGM",isOn:$musicEnabled)
+            if musicEnabled { Slider(value:$musicVolume,in:0...1).accessibilityLabel("BGM音量") }
+            Toggle("効果音",isOn:$sound)
+            if sound { Slider(value:$fxVolume,in:0...1).accessibilityLabel("効果音量") }
+            Toggle("振動",isOn:$haptic)
+        }
+    }
     var options: some View {
         NavigationStack {
             List {
+                if !atTitle {
+                    Button {
+                        playback.explain(nil)
+                        menu = false
+                        atTitle = true
+                    } label: { Label("タイトルに戻る",systemImage:"house.fill") }
+                    .disabled(playback.busy)
+                }
                 Section {
                     NavigationLink {
                         ItemBook(known:archive.collection)
@@ -294,26 +391,12 @@ private struct MatchScreen: View {
                         }
                     }
                     NavigationLink("逆転レッスン・3手で体験") {
-                        FeatureView(moments:Lesson.moments,tutorial:true).navigationBarBackButtonHidden()
+                        FeatureView(moments:Lesson.moments,tutorial:true,tutorialExit:"メニューへ").navigationBarBackButtonHidden()
                     }
                     NavigationLink("遊び方") { rules }
                 }
                 ChallengeLinks(known:archive.collection)
-                Section("新しい対局") {
-                    ForEach(Level.allCases,id:\.self) { l in
-                        Button {
-                            if !turns.finished && !archive.active.moves.isEmpty { pending = l }
-                            else {reset(l)}
-                        } label: {
-                            HStack {
-                                Text(l == .local ? "ふたり対戦" : "CPU・\(l.rawValue)")
-                                Spacer()
-                                Text(description(l)).font(.lubri(14,relativeTo:.caption)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                PieceSettings()
+                preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
                 }
@@ -334,28 +417,13 @@ private struct MatchScreen: View {
                         }.buttonStyle(.borderless)
                     }
                 }
-                Section {
-                    Toggle("起動アニメーション",isOn:$openingEnabled)
-                    Button("起動演出を再生") { previewOpening = true }
-                        .fullScreenCover(isPresented:$previewOpening) {
-                            ZOpening(sound:sound) { previewOpening = false }
-                        }
-                    Toggle("BGM",isOn:$musicEnabled)
-                    if musicEnabled { Slider(value:$musicVolume,in:0...1).accessibilityLabel("BGM音量") }
-                    Toggle("効果音",isOn:$sound)
-                    if sound { Slider(value:$fxVolume,in:0...1).accessibilityLabel("効果音量") }
-                    Toggle("振動",isOn:$haptic)
-                }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
-                .confirmationDialog("現在の対局を終了しますか？",isPresented:Binding(get:{pending != nil},set:{if !$0 {pending = nil}}),titleVisibility:.visible) {
-                    Button("新しい対局を始める",role:.destructive){if let l = pending {reset(l)}}
-                }
         }.tint(neon)
     }
     var rules:some View {
         List {
                     Section("遊び方") {
-                        Text("左上の目で着手位置と矢印を表示・非表示にできます。下の「予告」を押すと、選んだ手の結果を決定前に確認できます。新しく出るアイテムは決定するまで伏せられます。")
+                        Text("左上の目で着手位置と矢印を表示・非表示にできます。")
                         Text("黒が先手。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
                         Text("毎ターン、石を置くか、上下左右のスワイプか矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
@@ -398,23 +466,19 @@ private struct MatchScreen: View {
         playback.explain(nil)
         menu = false
         pending = nil
-        inspecting = false
-        forecast = nil
+        let firstGame = atTitle && !learned && archive.active.moves.isEmpty && archive.recent.isEmpty
+        atTitle = false
+        if l != .local { difficulty = l }
         archive.active = Record(l)
         playback.board = Board(seed:archive.active.seed)
         turns = TurnState()
         best = 0
         note = ""
+        if firstGame { reel = Reel(moments:Lesson.moments,tutorial:true) }
         save()
     }
     func play(_ action:Action) {
-        guard !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
-        if inspecting {
-            playback.released = 0
-            playback.explain(nil)
-            forecast = turns.preview(action,on:board)
-            return
-        }
+        guard !atTitle && !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
         playback.busy = true
         Task { @MainActor in
             seenSwipeUpdate = true

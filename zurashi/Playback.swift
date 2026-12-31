@@ -105,18 +105,16 @@ struct Stage: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
-    var preview: Board? = nil
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         TimelineView(.animation(paused:playback.frame == nil || reduced)) { clock in
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
-            Arena(board:preview ?? (reduced ? playback.board : (playback.frame?.after ?? playback.board)),
+            Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
-                .allowsHitTesting(preview == nil)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
         }
     }
@@ -125,6 +123,7 @@ struct Stage: View {
 struct FeatureView: View {
     let moments:[Moment]
     let tutorial:Bool
+    var tutorialExit = "対局へ"
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduced
     @AppStorage("sound") var sound = true
@@ -180,7 +179,7 @@ struct FeatureView: View {
                     if done {
                         HStack {
                             Button("もう一度"){ seek(0) }
-                            Button("対局へ"){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                            Button(tutorialExit){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else {
                         Text(index == 0 ? "本番ではズラすとアイテムが出現" : "白を挟んで一気に裏返そう").font(.lubri(16,relativeTo:.subheadline))
