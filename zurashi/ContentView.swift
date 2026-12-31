@@ -422,15 +422,13 @@ private struct MatchScreen: View {
             if playback.showingNext { playback.explain(nil) }
             else { playback.explain(nil,next:skill,masked:hidden) }
         } label: {
-            VStack(spacing:1) {
+            VStack(spacing:w*0.008) {
                 Text("NEXT").tracking(1.6).font(.lubri(w*0.033))
                 if hidden {
-                    Text("？").font(.lubri(w*0.08)).frame(height:w*0.102)
+                    Text("？").font(.lubri(w*0.105)).frame(height:w*0.155)
                 } else {
-                    skill.badge.frame(width:w*0.102,height:w*0.102)
+                    skill.badge.frame(width:w*0.155,height:w*0.155)
                 }
-                Text(hidden ? "？？？" : skill.rawValue).font(.lubri(w*0.034))
-                Text(prompt).font(.lubri(w*0.029))
             }.lineLimit(1).minimumScaleFactor(0.68)
                 .foregroundStyle(casting ? ink : ivory)
                 .frame(width:w*0.255,height:w*0.235)

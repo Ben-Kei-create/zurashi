@@ -272,18 +272,31 @@ private struct ItemHelp: ViewModifier {
                     HStack(spacing:8) {
                         if !masked { item.badge.frame(width:32,height:32) }
                         VStack(alignment:.leading,spacing:1) {
-                            Text(masked ? "未発見" : item.rawValue).font(.lubri(16)).foregroundStyle(neon)
+                            HStack(spacing:4) {
+                                Text(masked ? "未発見" : item.rawValue).font(.lubri(16))
+                                if !masked && item.linksNext {
+                                    Image(systemName:"bolt.fill").font(.caption2)
+                                    Text("NEXT連携").font(.lubri(12))
+                                }
+                            }.foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
+                                .padding(.trailing,24)
                             Text(masked ? "盤面に出るか、連携で発動すると判明します" : item.detail).font(.lubri(16)).foregroundStyle(ivory)
                                 .lineLimit(3).minimumScaleFactor(0.72)
                         }
-                        if close != nil {
-                            Image(systemName:"xmark.circle.fill").foregroundStyle(ivory)
-                                .accessibilityHidden(true)
-                        }
                     }.padding(.horizontal,8)
-                        .frame(maxWidth:480,maxHeight:.infinity)
+                        .frame(maxWidth:480,maxHeight:.infinity,alignment:.leading)
                         .background(ink,in:RoundedRectangle(cornerRadius:15))
                         .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:2))
+                        .overlay(alignment:.topTrailing) {
+                            if close != nil {
+                                Image(systemName:"xmark.circle.fill")
+                                    .font(.system(size:17,weight:.semibold))
+                                    .foregroundStyle(ivory)
+                                    .padding(.top,6).padding(.trailing,7)
+                                    .accessibilityHidden(true)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .shadow(color:vermilion.opacity(0.42),radius:6)
                         .accessibilityElement(children:.combine)
                         .accessibilityIdentifier("itemHelp")
