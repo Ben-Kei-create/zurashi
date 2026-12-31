@@ -9,7 +9,8 @@ struct Arena: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
-    var explain: (Item?, Bool) -> Void = { _,_ in }
+    var selected: Int? = nil
+    var explain: (Int?, Bool) -> Void = { _,_ in }
     var release: (Double) -> Void = { _ in }
     var carry = 0.0
     @State private var drag = 0.0
@@ -40,7 +41,7 @@ struct Arena: View {
                             .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
                             .accessibilityAddTraits(.isButton)
                             .accessibilityHidden(!moves.contains(i) && token == nil)
-                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } else { explain(token,true) } }
+                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } else if token != nil { explain(i,true) } }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     } else if guides && ((x>0 && x<7) || (y>0 && y<7)) {
                         let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
@@ -55,9 +56,9 @@ struct Arena: View {
             }.buttonStyle(.plain)
         }
         .task(id: touch) {
-            guard let i = touch, frame == nil, let item = board.token(at:i) else { return }
+            guard let i = touch, frame == nil, board.token(at:i) != nil else { return }
             do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
-            if touch == i && !moved && !Task.isCancelled { info = i; explain(item,false) }
+            if touch == i && !moved && !Task.isCancelled { info = i; explain(i,false) }
         }
         .onChange(of: touch) { _, value in
             if value == nil {
@@ -94,7 +95,7 @@ struct Arena: View {
                     play(.slide(slide))
                 } else if !moved && max(abs(d.width),abs(d.height)) <= 9 {
                     if moves.contains(i) { play(.land(i)) }
-                    else if let token = board.token(at:i) { explain(token,true) }
+                    else if board.token(at:i) != nil { explain(i,true) }
                 }
             }
     }
@@ -187,6 +188,13 @@ struct Arena: View {
             let p = point(i)
             var stone = b.stones[i], scale = 1.0, squash = 1.0
             var item = b.items[i]
+            var lift = 0.0
+            if selected == i && frame == nil {
+                g.fill(box(p,98,98,18),with:.color(neon.opacity(0.32)))
+                g.stroke(box(p,94,94,18),with:.color(ink),lineWidth:9)
+                g.stroke(box(p,94,94,18),with:.color(neon),lineWidth:5)
+                scale = reduced ? 1 : 1.08
+            }
             switch frame?.action {
             case .spawn(let j) where i == j:
                 item = board.items[i]
@@ -204,12 +212,18 @@ struct Arena: View {
                 scale = min(1,t*4)+0.24*sin(t * .pi)
                 burst(&g,p,t,ivory)
             case .flip(let ids) where ids.contains(i):
-                let u = max(0,min(1,t*1.35-Double(ids.firstIndex(of:i)!)*0.35/Double(ids.count)))
-                squash = abs(cos(u * .pi))
-                scale = 1+0.25*sin(u * .pi)
-                if u>0.5 {stone = board.stones[i]}
-                if ids.count >= 3 && u > 0.48 && u < 1 {
-                    burst(&g,p,(u-0.48)/0.52,neon)
+                let timing = FlipTiming(ids.count)
+                let u = timing.progress(t,index:ids.firstIndex(of:i)!)
+                let rotation = timing.rotation(u)
+                lift = timing.height(u)
+                squash = max(0.11,abs(cos(rotation * .pi)))
+                scale = 1 + 0.15*lift
+                if rotation >= 0.5 { stone = board.stones[i] }
+                if u > 0.79 && u < 1 {
+                    let fade = (u-0.79)/0.21
+                    let r = 75+23*fade
+                    g.stroke(box(p,r,r,r/2),with:.color(neon.opacity(1-fade)),lineWidth:4)
+                    if ids.count >= 3 { burst(&g,p,fade,neon) }
                 }
             case .trigger(let j,let kind):
                 if i == j {
@@ -249,7 +263,17 @@ struct Arena: View {
                 }
             } else {
                 item?.drawBadge(c, at:p, scale:scale)
-                if stone != 0 { disc(c,p,stone,scale,squash) }
+                if stone != 0 {
+                    if lift > 0 {
+                        let shadow = CGRect(x:p.x-35,y:p.y+8,width:70,height:22)
+                        c.fill(Path(ellipseIn:shadow),with:.color(ink.opacity(0.48)))
+                        c.translateBy(x:0,y:-lift*18)
+                        if squash < 0.32 {
+                            c.fill(Path(roundedRect:CGRect(x:p.x-6,y:p.y-32,width:12,height:64),cornerRadius:6),with:.color(neon))
+                        }
+                    }
+                    disc(c,p,stone,scale,squash)
+                }
             }
         }
         if case .trigger(let j,.twin) = frame?.action {

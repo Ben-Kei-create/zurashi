@@ -594,3 +594,38 @@ struct ChallengeProgress: Codable {
         }
     }
 }
+
+// One clock for the canvas, landing sounds and final impact.
+struct FlipTiming {
+    let count: Int
+    init(_ count: Int) { self.count = max(1,count) }
+    private let single = 0.54
+    private let contact = 0.79
+    private var spread: Double { min(0.45,Double(count-1)*0.075) }
+    var duration: Double { single + spread }
+    private func delay(_ index: Int) -> Double {
+        spread * Double(index) / Double(max(1,count-1))
+    }
+    func progress(_ time: Double, index: Int) -> Double {
+        min(1,max(0,(time*duration-delay(index))/single))
+    }
+    func height(_ u: Double) -> Double {
+        guard u > 0 && u < 1 else { return 0 }
+        if u < contact {
+            let v = u/contact
+            return 4*v*(1-v)
+        }
+        return 0.09*sin(.pi*(u-contact)/(1-contact))
+    }
+    func rotation(_ u: Double) -> Double {
+        let v = min(1,max(0,u/contact))
+        return v*v*(3-2*v)
+    }
+    var contacts: [Double] {
+        let taps = min(7,count)
+        return (0..<taps).map { n in
+            let index = n*(count-1)/max(1,taps-1)
+            return (delay(index)+single*contact)/duration
+        }
+    }
+}

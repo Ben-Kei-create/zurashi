@@ -197,6 +197,7 @@ private struct MatchScreen: View {
                 }
             }
                 .frame(width:w,height:w)
+            VStack(spacing:0) {
             Group {
                 if let action = forecast?.frames.first?.action {
                     HStack {
@@ -223,8 +224,9 @@ private struct MatchScreen: View {
                     }.foregroundStyle(vermilion)
                 }
             }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
-            Text(playback.tip ?? (note+hint)).foregroundStyle(playback.tip == nil ? ivory : neon).font(.lubri(w*0.041)).lineLimit(1)
+            Text(note+hint).foregroundStyle(ivory).font(.lubri(w*0.041)).lineLimit(1)
                 .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
+            }.itemHelp(playback.tip)
             Spacer(minLength:0)
             if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
                 Button("新操作！ スワイプと白黒の虹駒") {
@@ -387,6 +389,7 @@ private struct MatchScreen: View {
         storage = data
     }
     func reset(_ l:Level) {
+        playback.explain(nil,timed:false)
         menu = false
         pending = nil
         inspecting = false
@@ -532,7 +535,7 @@ private struct PuzzleScreen: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let width = min(geo.size.width, max(220, geo.size.height - 206), 580)
+            let width = min(geo.size.width, max(220, geo.size.height - 238), 580)
             ScrollView {
                 VStack(spacing:12) {
                     HStack {
@@ -548,8 +551,8 @@ private struct PuzzleScreen: View {
                           guides:guides) { action in
                         if available { pending = action }
                     }.frame(width:width,height:width)
-                    Text(playback.tip ?? message).foregroundStyle(won == false ? ivory : neon)
-                        .lineLimit(1).minimumScaleFactor(0.7).frame(height:28)
+                    Text(message).foregroundStyle(won == false ? ivory : neon)
+                        .lineLimit(1).minimumScaleFactor(0.7).frame(width:width*0.94,height:60).itemHelp(playback.tip)
                     controls
                     Text(won == true && day != nil ? "\(ChallengeProgress.load(data).streak)日連続クリア" : "通常対局の戦績には影響しません").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:geo.size.height)
@@ -597,6 +600,7 @@ private struct PuzzleScreen: View {
         }.buttonStyle(.bordered).frame(minHeight:44)
     }
     private func loadPuzzle() {
+        playback.explain(nil,timed:false)
         let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
         puzzle = Comeback.build(seed:seed)
         if let puzzle { playback.board = puzzle.board }

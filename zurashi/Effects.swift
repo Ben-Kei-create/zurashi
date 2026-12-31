@@ -33,14 +33,18 @@ final class Effects {
                 length = rush ? 0.46 : 0.24
             }
         case .land: pitch = 215; length = 0.11
-        case .flip(let ids):
-            taps = min(6, max(1, ids.count))
-            pitch = 380
-            length = 0.10 + 0.03 * Double(taps - 1)
+        case .flip: return // Timed by Playback for each landing.
         case .spawn: pitch = 710; length = 0.09
         }
 
         render(pitch,length,rush,taps)
+    }
+    func pop() {
+        guard UserDefaults.standard.object(forKey:"sound") as? Bool ?? true else { return }
+        render(480,0.125,false,1,kind:"pop")
+    }
+    func contact(_ index: Int, last: Bool) {
+        render(310 + 32*Double(index),last ? 0.14 : 0.085,false,1,kind:last ? "finish" : "tap")
     }
     func openingCue(_ index: Int) {
         if index == 3 { render(176,0.19,false,1) }
@@ -49,8 +53,8 @@ final class Effects {
     func result(_ diff: Int) {
         render(diff > 0 ? 760 : diff < 0 ? 165 : 340, 0.49, diff < 0, diff > 0 ? 4 : 1)
     }
-    private func render(_ pitch: Double, _ length: Double, _ rush: Bool, _ taps: Int) {
-        let key = "\(pitch)-\(length)-\(rush)-\(taps)"
+    private func render(_ pitch: Double, _ length: Double, _ rush: Bool, _ taps: Int, kind: String = "default") {
+        let key = "\(kind)-\(pitch)-\(length)-\(rush)-\(taps)"
         if let data = samples[key] { play(data); return }
         let n = Int(22050*length)
         var data = Data()
@@ -68,8 +72,20 @@ final class Effects {
             let tap = i * taps / n
             let t = Double(i * taps % n) / Double(n)
             if tap > 0 && (i-1) * taps / n != tap { phase = 0 }
-            phase += 2 * .pi * (pitch + 42 * Double(tap)) * (rush ? 0.55+2*t*t : 1.5-t)/22050
-            let wave = rush ? (Double.random(in:-0.5...0.5)+sin(phase)*0.45)*sin(.pi*t) : sin(phase)*exp(-6*t)
+            let wave: Double
+            if kind == "pop" {
+                phase += 2 * .pi * pitch * (0.58 + 1.3 * (1 - exp(-9*t))) / 22050
+                wave = sin(phase) * (1-exp(-90*t)) * exp(-6*t)
+            } else if kind == "finish" || kind == "tap" {
+                phase += 2 * .pi * pitch * (1 + 0.45 * exp(-28*t)) / 22050
+                let click = 0.46 * sin(phase*3.18) * exp(-20*t)
+                let body = 0.78 * sin(phase) * exp(-7*t)
+                let bass = kind == "finish" ? 0.48 * sin(phase*0.53) * exp(-6*t) : 0
+                wave = click + body + bass
+            } else {
+                phase += 2 * .pi * (pitch + 42 * Double(tap)) * (rush ? 0.55+2*t*t : 1.5-t)/22050
+                wave = rush ? (Double.random(in:-0.5...0.5)+sin(phase)*0.45)*sin(.pi*t) : sin(phase)*exp(-6*t)
+            }
             word(Int16(10500*wave))
         }
         samples[key] = data

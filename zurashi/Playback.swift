@@ -9,17 +9,19 @@ import SwiftUI
     var label = ""
     var busy = false
     let effects = Effects()
-    var tip: String?
+    var selected: Int?
+    var tip: Item? { selected.flatMap { board.token(at:$0) } }
     var released = 0.0
     var carry = 0.0
     private var expiry: Task<Void,Never>?
-    func explain(_ item: Item?, timed: Bool) {
+    func explain(_ cell: Int?, timed: Bool) {
         expiry?.cancel()
-        tip = item.map { "\($0.rawValue)  ·  \($0.detail)" }
+        selected = cell
+        if tip != nil { effects.pop() }
         if timed {
             expiry = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(3)) } catch { return }
-                self?.tip = nil
+                self?.selected = nil
             }
         }
     }
@@ -45,7 +47,7 @@ import SwiftUI
                 impact = 0.73
             case .flip(let ids):
                 label = "\(ids.count) 枚反転"
-                duration = ids.count >= 4 ? 0.43 : 0.29
+                duration = FlipTiming(ids.count).duration
                 impact = 0.5
             case .land:
                 label = "着手"
@@ -60,6 +62,22 @@ import SwiftUI
             duration = (reduced ? 0.22 : duration) / speed()
             frame = step
             start = Date()
+            if case .flip(let ids) = step.action {
+                let hits = reduced ? [0.5] : FlipTiming(ids.count).contacts
+                do {
+                    for (n,hit) in hits.enumerated() {
+                        try await Task.sleep(for:.seconds(max(0,duration*hit + start.timeIntervalSinceNow)))
+                        let last = n == hits.count-1
+                        if sound { effects.contact(n,last:last) }
+                        if last {
+                            board = step.after
+                            if haptic { effects.impact(step.action,chain:chain) }
+                        }
+                    }
+                    try await Task.sleep(for:.seconds(max(0,duration + start.timeIntervalSinceNow)))
+                } catch { return }
+                continue
+            }
             if sound { effects.fire(step.action,chain:chain) }
             do {
                 try await Task.sleep(for:.seconds(duration*impact))
@@ -91,7 +109,7 @@ struct Stage: View {
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
-                  blocked:blocked,guided:guided,guides:guides,
+                  blocked:blocked,guided:guided,guides:guides,selected:playback.selected,
                   explain:{ playback.explain($0,timed:$1) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
@@ -147,9 +165,11 @@ struct FeatureView: View {
                     guard ready && !playback.busy else { return }
                     begin(index,index == 0 ? 2 : 3)
                 }.frame(width:w,height:w)
+                VStack(spacing:6) {
                 Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "3 COMBO" : "\(min(index+1,moments.count)) / \(moments.count)")
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
-                Text(playback.tip ?? prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
+                Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
+                }.frame(width:w,height:64).itemHelp(playback.tip)
                 Spacer(minLength:0)
                 if tutorial {
                     if done {
@@ -197,6 +217,7 @@ struct FeatureView: View {
         }
     }
     func seek(_ value:Int) {
+        playback.explain(nil,timed:false)
         index = value
         if let b = moments[value].frames.first?.before { playback.board = b }
     }
@@ -220,4 +241,37 @@ extension Lesson {
             return Moment(player:player,frames:frames,after:t)
         }
     }
+}
+
+private struct ItemHelp: ViewModifier {
+    let item: Item?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func body(content: Content) -> some View {
+        content.opacity(item == nil ? 1 : 0)
+            .accessibilityHidden(item != nil)
+            .overlay {
+                if let item {
+                    HStack(spacing:8) {
+                        item.badge.frame(width:42,height:42)
+                        VStack(alignment:.leading,spacing:1) {
+                            Text(item.rawValue).font(.lubri(16)).foregroundStyle(neon)
+                            Text(item.detail).font(.lubri(16)).foregroundStyle(ivory)
+                                .lineLimit(2).minimumScaleFactor(0.73)
+                        }
+                        Spacer(minLength:0)
+                    }.padding(.horizontal,12)
+                        .frame(maxWidth:480,maxHeight:.infinity)
+                        .background(ink,in:RoundedRectangle(cornerRadius:15))
+                        .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:2))
+                        .shadow(color:vermilion.opacity(0.42),radius:6)
+                        .accessibilityElement(children:.combine)
+                        .accessibilityIdentifier("itemHelp")
+                        .transition(.asymmetric(insertion:.scale(scale:0.78,anchor:.top).combined(with:.opacity),removal:.identity))
+                }
+            }
+            .animation(reduced || item == nil ? nil : .spring(duration:0.23,bounce:0.32),value:item)
+    }
+}
+extension View {
+    func itemHelp(_ item: Item?) -> some View { modifier(ItemHelp(item:item)) }
 }

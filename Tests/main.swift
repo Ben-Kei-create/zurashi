@@ -275,3 +275,20 @@ progress.record(day:9, stage:nil)
 progress.record(day:nil, stage:11)
 assert(progress.streak == 1 && progress.cleared == 2048)
 print("1107 unique one-move puzzles, local date rollover and progress OK")
+
+for count in 1...36 {
+    let timing = FlipTiming(count)
+    assert((0.54...1.0).contains(timing.duration))
+    assert(timing.contacts.count == min(7,count))
+    assert(zip(timing.contacts,timing.contacts.dropFirst()).allSatisfy { $0 < $1 })
+    for i in 0..<count {
+        assert(timing.progress(0,index:i) == 0)
+        assert(timing.progress(1,index:i) > 0.99999)
+    }
+    for (n, t) in timing.contacts.enumerated() {
+        let i = n*(count-1)/max(1,timing.contacts.count-1)
+        let u = timing.progress(t,index:i)
+        assert(abs(timing.height(u)) < 0.00001 && timing.rotation(u) > 0.99999)
+    }
+}
+print("Flip duration, stagger, rotation and contact sync OK")

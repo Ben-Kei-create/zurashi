@@ -10,7 +10,11 @@ final class Flow:XCTestCase {
             b.tap()
         }
         continueAfterFailure = false
+        press("2行3列")
+        let tip = app.descendants(matching:.any)["itemHelp"]
+        XCTAssertTrue(tip.waitForExistence(timeout:2))
         press("3番を右")
+        XCTAssertFalse(tip.exists)
         press("3行3列")
         press("対局へ")
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
@@ -51,7 +55,7 @@ final class Flow:XCTestCase {
                 let slide = app.buttons.matching(NSPredicate(format:"label CONTAINS '番を' AND enabled == true")).firstMatch
                 if slide.exists {slide.tap()}
             }
-            usleep(750000)
+            usleep(1300000)
         }
         XCTAssertTrue(app.buttons["結果画像"].waitForExistence(timeout:5))
         press("見せ場")
