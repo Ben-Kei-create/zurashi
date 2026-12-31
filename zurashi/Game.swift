@@ -224,6 +224,12 @@ enum Item: String, CaseIterable, Codable {
         return [Item.twin, .twin, .lift, .down, .left, .right, .steal][Int(value % 7)]
     }
 
+    var canCast: Bool {
+        switch self {
+        case .twin, .pairX, .pairY, .diagonal, .leap, .mirror, .steal: return true
+        default: return false
+        }
+    }
     var detail: String {
         switch self {
         case .allUp,.allDown,.allLeft,.allRight: return "盤面全体を" + String(rawValue.suffix(1)) + "に1マス動かす"
@@ -267,7 +273,7 @@ enum Item: String, CaseIterable, Codable {
     }
 }
 enum Action: Equatable, Codable {
-    case slide(Slide), land(Int), flip([Int]), trigger(Int,Item), spawn(Int)
+    case cast(Int), slide(Slide), land(Int), flip([Int]), trigger(Int,Item), spawn(Int)
 }
 struct Frame {
     let before: Board, after: Board, action: Action
@@ -275,6 +281,24 @@ struct Frame {
 }
 struct Board: Codable, Equatable {
     var rng: DrawStream
+    // Random removal must not reroll the shared NEXT slot.
+    private var removalStream: DrawStream?
+    var nextSkill: Item {
+        var copy = rng
+        _ = copy.next() // position draw, also consumed when casting directly
+        return Item.draw(using:&copy)
+    }
+    func castTargets(_ player:Int) -> [Int] {
+        let skill = nextSkill
+        guard skill.canCast, hasBothColors else { return [] }
+        return stones.indices.filter { i in
+            guard stones[i] == player else { return false }
+            if skill == .steal { return true }
+            let shape: Item = skill == .twin ? .cross : skill
+            return shape.area(from:i).contains { stones[$0] == 0 }
+        }
+    }
+
     var stones = Array(repeating:0,count:36)
     var items: [Int:Item] = [:]
     init(seed: UInt64 = UInt64.random(in: 1...UInt64.max)) {
@@ -320,7 +344,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, canSpawn:Bool = true) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, canSpawn:Bool = true) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -330,6 +354,11 @@ struct Board: Codable, Equatable {
             var hits = [Int]()
             var targets = [Int]()
             switch action {
+            case .cast(let i):
+                guard castTargets(player).contains(i) else { return [] }
+                _ = rng.next()
+                let skill = Item.draw(using:&rng)
+                queue.append(.trigger(i,skill))
             case .slide(let s):
                 let line = s.cells
                 for (n,i) in line.enumerated() {
@@ -337,6 +366,13 @@ struct Board: Codable, Equatable {
                     stones[i] = old.stones[source]
                     items[i] = old.items[source]
                     if stones[i] != 0 { hits.append(i) }
+                }
+                if !legacyRules && !frames.isEmpty {
+                    queue = queue.map { event in
+                        guard case .trigger(let origin,let pending) = event,
+                              let index = line.firstIndex(of:origin) else { return event }
+                        return .trigger(line[(index+1)%6],pending)
+                    }
                 }
                 if canSpawn && frames.isEmpty {
                     let vacant = line.filter { stones[$0] == 0 && items[$0] == nil }
@@ -380,11 +416,13 @@ struct Board: Codable, Equatable {
                     }
                 case .erase:
                     var enemies = stones.indices.filter { stones[$0] == -player }
+                    var removals = legacyRules ? rng : (removalStream ?? DrawStream(value:rng.value ^ 0x517cc1b727220a95))
                     while targets.count < 3 && !enemies.isEmpty {
-                        let j = enemies.remove(at:Int(rng.next() % UInt64(enemies.count)))
+                        let j = enemies.remove(at:Int(removals.next() % UInt64(enemies.count)))
                         targets.append(j)
                         stones[j] = 0
                     }
+                    if legacyRules { rng = removals } else { removalStream = removals }
                 case .rainbow:
                     stones[i] = Self.wild
                 case .down:
@@ -463,8 +501,17 @@ struct TurnState: Codable {
         return board.moves(player).map(Action.land) + slides(on: board).map(Action.slide)
     }
 
+    // Puzzles and tutorials keep their original, fixed action sets.
+    func castTargets(on board:Board) -> [Int] {
+        guard !finished, streak < Self.limit, board.stones.contains(0) else { return [] }
+        return board.castTargets(player)
+    }
+    func accepts(_ action:Action, on board:Board) -> Bool {
+        if case .cast(let cell) = action { return castTargets(on:board).contains(cell) }
+        return actions(on:board).contains(action)
+    }
     func preview(_ action:Action, on board:Board) -> Moment? {
-        guard actions(on: board).contains(action) else {return nil}
+        guard accepts(action,on:board) else {return nil}
         var end = board, state = self
         let frames = end.resolve(action,player:player)
         _ = state.finish(action,on:end)
@@ -481,6 +528,7 @@ struct TurnState: Codable {
         case .slide(let s):
             last = s
             streak += 1
+        case .cast: break // Only a placement restores the shared shift limit.
         case .land:
             last = nil
             streak = 0
@@ -498,17 +546,17 @@ struct TurnState: Codable {
         return finished ? nil : -player
     }
 
-    func computer(on board: Board, level: Level = .normal) -> Action? {
-        let choices = actions(on: board)
+    func computer(on board: Board, level: Level = .normal, useSkills: Bool = false) -> Action? {
+        let choices = actions(on: board) + (useSkills ? castTargets(on:board).map(Action.cast) : [])
         if level == .easy { return choices.randomElement() }
         var top = Int.min
         var choice: Action?
         for action in choices {
             var next = board
-            // Never use the player's upcoming item draw to rank a move.
-            next.rng = DrawStream(value: 1)
+            // Standard matches can consider the visible NEXT but never the following draw.
+            if !useSkills { next.rng = DrawStream(value: 1) }
             let frames = next.resolve(action, player: player)
-            if case .spawn(let cell) = frames.last?.action {
+            if !useSkills, case .spawn(let cell) = frames.last?.action {
                 next.items[cell] = nil
                 next.stones[cell] = 0
             }
@@ -519,9 +567,15 @@ struct TurnState: Codable {
                 score += future.player == player ? 20 : 0
                 if level == .hard {
                     var worst = future.player == player ? Int.min : Int.max
-                    for reply in future.actions(on: next) {
+                    let spent: Bool
+                    switch action {
+                    case .cast: spent = true
+                    default: spent = frames.contains { if case .spawn = $0.action { return true }; return false }
+                    }
+                    let replies = future.actions(on: next) + (useSkills && !spent ? future.castTargets(on:next).map(Action.cast) : [])
+                    for reply in replies {
                         var response = next
-                        _ = response.resolve(reply, player: future.player)
+                        _ = response.resolve(reply, player: future.player, canSpawn:!useSkills)
                         let value = response.value(for: player, terminal: !response.hasBothColors || !response.stones.contains(0), mobility: false)
                         worst = future.player == player ? max(worst,value) : min(worst,value)
                     }
@@ -598,7 +652,9 @@ struct Record: Codable {
     var oldDrawCount: Int?
     var previousOddsCount: Int?
     var beforeSecretCount: Int?
+    var beforeNextCount: Int?
     mutating func migrate() {
+        if beforeNextCount == nil { beforeNextCount = moves.count }
         if beforeSecretCount == nil { beforeSecretCount = moves.count }
         if previousOddsCount == nil { previousOddsCount = moves.count }
         if oldDrawCount == nil { oldDrawCount = moves.count }
@@ -607,6 +663,7 @@ struct Record: Codable {
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        beforeNextCount = 0
         beforeSecretCount = 0
         previousOddsCount = 0
         oldDrawCount = 0
@@ -616,6 +673,17 @@ struct Record: Codable {
         self.level = level
         self.seed = seed
     }
+    var safeToReplay: Bool {
+        let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount]
+        guard bounds.compactMap({ $0 }).allSatisfy({ (0...moves.count).contains($0) }) else { return false }
+        return moves.allSatisfy { action in
+            switch action {
+            case .land(let i), .cast(let i): return (0..<36).contains(i)
+            case .slide(let s): return (0..<4).contains(s.edge) && (0..<6).contains(s.line)
+            default: return false
+            }
+        }
+    }
     func timeline() -> [Moment] {
         var board = Board(seed:seed), state = TurnState()
         var result = [Moment]()
@@ -623,7 +691,8 @@ struct Record: Codable {
             let player = state.player
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
                                        previousOdds:index < (previousOddsCount ?? moves.count),
-                                       beforeSecret:index < (beforeSecretCount ?? moves.count))
+                                       beforeSecret:index < (beforeSecretCount ?? moves.count),
+                                       legacyRules:index < (beforeNextCount ?? moves.count))
             _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }
@@ -662,6 +731,15 @@ struct Stats: Codable {
 }
 
 struct Archive: Codable {
+    static func restore(_ data:Data) -> Archive? {
+        guard let archive = try? JSONDecoder().decode(Self.self,from:data),
+              archive.active.safeToReplay, archive.recent.allSatisfy({ $0.safeToReplay }) else { return nil }
+        for record in [archive.active] + archive.recent {
+            if record.timeline().contains(where:{ $0.frames.isEmpty }) { return nil }
+        }
+        return archive
+    }
+
     var active = Record(.normal)
     var stats: [String:Stats] = [:]
     var recent: [Record] = []
@@ -673,8 +751,15 @@ struct Archive: Codable {
     mutating func registerSpawns(_ frames: [Frame]) -> Item? {
         var first: Item?
         for frame in frames {
-            guard case .spawn(let cell) = frame.action,
-                  let item = frame.after.items[cell], !collection.contains(item) else { continue }
+            let item: Item
+            switch frame.action {
+            case .spawn(let cell):
+                guard let token = frame.after.items[cell] else { continue }
+                item = token
+            case .cast: item = frame.before.nextSkill
+            default: continue
+            }
+            guard !collection.contains(item) else { continue }
             discovered = collection.union([item])
             if first == nil { first = item }
         }
@@ -835,7 +920,7 @@ extension Comeback {
     var hint: String {
         switch solution {
         case .slide(let slide): return slide.edge < 2 ? "横にズラそう" : "縦にズラそう"
-        case .land(let i): return board.items[i] == nil ? "アイテムのないマスに置こう" : "アイテムに置こう"
+        case .land(let i): return board.items[i] == nil ? "スキルのないマスに置こう" : "スキルに置こう"
         default: return ""
         }
     }

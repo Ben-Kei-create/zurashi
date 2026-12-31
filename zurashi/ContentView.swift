@@ -53,10 +53,11 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
-    @AppStorage("seenItemBook38") private var seenBookUpdate = false
-    @State private var showUpdate = false
+    @State private var choosingMode = false
+    @State private var showSkills = false
+    @State private var casting = false
+    @State private var animatingNext: Item?
     @State private var notice = ""
-    @AppStorage("learned") private var learned = false
     @AppStorage("sound") private var sound = true
     @AppStorage("haptic") private var haptic = true
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -64,8 +65,8 @@ private struct MatchScreen: View {
     private var board:Board { playback.board }
     private var level:Level { archive.active.level }
     private var busy:Bool { playback.busy || !ready || turns.finished }
-    private var moves:[Int] { busy ? [] : board.moves(turn) }
-    private var slides:[Slide] { busy ? [] : turns.slides(on:board) }
+    private var moves:[Int] { busy || casting ? [] : board.moves(turn) }
+    private var slides:[Slide] { busy || casting ? [] : turns.slides(on:board) }
     private var blocked:Slide? {
         guard !busy, turns.streak == 1, let s = turns.last else {return nil}
         return Slide(edge:s.edge ^ 1,line:s.line)
@@ -75,11 +76,12 @@ private struct MatchScreen: View {
             if !playback.label.isEmpty { return playback.label }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
+        if casting { return "光る自分の石をタップして発動（1手）" }
         if !note.isEmpty { return "自動パス" }
         if turns.streak == 2 { return "石を置くと、また2回ズラせます" }
         let wild = board.stones.filter { $0 == Board.wild }.count
         if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
-        if !board.items.isEmpty { return "置けないアイテムはタップ、置けるものは長押し" }
+        if !board.items.isEmpty { return "置けないスキルはタップ、置けるものは長押し" }
         return guides ? "黄色に置くか、矢印でズラす" : "タップで置く・スワイプでズラす・目でガイド"
     }
     var body:some View {
@@ -104,19 +106,13 @@ private struct MatchScreen: View {
             if let pendingReel { reel = pendingReel; self.pendingReel = nil }
         }) { options }
         .sheet(item:$reel) { value in
-            FeatureView(moments:value.moments,tutorial:value.tutorial)
-                .onDisappear { if value.tutorial { learned = true } }
+            FeatureView(moments:value.moments,tutorial:value.tutorial,tutorialExit:"タイトルへ")
         }
-        .sheet(isPresented: $showUpdate) {
+        .sheet(isPresented:$showSkills) {
             NavigationStack {
-                List {
-                    Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
-                    Text("アイテム図鑑は全\(Item.visibleCatalog(known:archive.collection).count)種類。対局で出会うと、図鑑で効果を再生できます。")
-                    Text("虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
-                    Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
-                }.navigationTitle("新しい遊び方")
-                    .toolbar { Button("閉じる") { showUpdate = false } }
-            }.presentationDetents([.medium, .large])
+                ItemBook(known:archive.collection)
+                    .toolbar { Button("閉じる") { showSkills = false } }
+            }.tint(neon)
         }
         .alert("対局データの復元", isPresented: Binding(
             get: { !notice.isEmpty }, set: { if !$0 { notice = "" } }
@@ -124,11 +120,11 @@ private struct MatchScreen: View {
         .task {
             guard !ready else {return}
             if !storage.isEmpty {
-                if let saved = try? JSONDecoder().decode(Archive.self, from: storage) {
+                if let saved = Archive.restore(storage) {
                     archive = saved
                 } else {
                     recovery = storage
-                    if let previous = try? JSONDecoder().decode(Archive.self, from: backup) {
+                    if let previous = Archive.restore(backup) {
                         archive = previous
                         notice = "最新の保存を読み込めず、前回の保存から復元しました。"
                     } else {
@@ -173,7 +169,14 @@ private struct MatchScreen: View {
                                 .foregroundStyle(neon)
                         }
                     }
-                    if choosingCPU {
+                    if !choosingMode {
+                        modeButton("", "スタート", icon:"play.fill", color:vermilion) { choosingMode = true }
+                        modeButton("", "チュートリアル", icon:"graduationcap.fill", color:ivory) {
+                            reel = Reel(moments:Lesson.moments,tutorial:true)
+                        }
+                        modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory) { showSkills = true }
+                        modeButton("", "設定", icon:"gearshape.fill", color:ivory) { settingsOpen = true }
+                    } else if choosingCPU {
                         cpuSetup
                     } else {
                         modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
@@ -182,18 +185,14 @@ private struct MatchScreen: View {
                         modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
                             start(.local)
                         }
+                        Button("タイトルに戻る") { choosingMode = false }.frame(minHeight:44)
                     }
                     Divider().overlay(ivory.opacity(0.35))
-                    HStack {
-                        Button { menu = true } label: {
-                            Label("遊び方・図鑑・戦績",systemImage:"book.fill").frame(minHeight:44)
-                        }
-                        Spacer()
-                        Button { settingsOpen = true } label: {
-                            Label("設定",systemImage:"gearshape.fill").frame(minHeight:44)
-                        }
+                    Button { menu = true } label: {
+                        Label("遊び方・挑戦・戦績",systemImage:"trophy.fill").frame(minHeight:44)
                     }.font(.lubri(16))
                 }.animation(guideFade(reduced),value:choosingCPU)
+                    .animation(guideFade(reduced),value:choosingMode)
                     .font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth:400).padding(24)
                     .frame(maxWidth:.infinity,minHeight:geo.size.height)
@@ -213,14 +212,14 @@ private struct MatchScreen: View {
         Button(action:action) {
             HStack(spacing:12) {
                 Image(systemName:icon).frame(width:32)
-                Text(mode).font(.lubri(26))
+                if !mode.isEmpty { Text(mode).font(.lubri(26)) }
                 Text(name).font(.lubri(19))
                 Spacer()
                 Image(systemName:"chevron.right").font(.headline)
             }.padding(.horizontal,24).frame(minHeight:66)
                 .foregroundStyle(ink).background(color,in:Capsule())
                 .shadow(color:.black.opacity(0.4),radius:4,y:5)
-        }.accessibilityLabel(Text(mode + " " + name))
+        }.accessibilityLabel(Text(mode.isEmpty ? name : mode + " " + name))
     }
     private var cpuSetup: some View {
         VStack(spacing:16) {
@@ -269,6 +268,8 @@ private struct MatchScreen: View {
     private func returnToTitle() {
         playback.explain(nil)
         choosingCPU = false
+        choosingMode = false
+        casting = false
         menu = false
         atTitle = true
     }
@@ -288,7 +289,7 @@ private struct MatchScreen: View {
     }
     private var table: some View {
         GeometryReader { geo in
-            let w = min(geo.size.width*0.98,(geo.size.height-52)*0.57,680)
+            let w = min(geo.size.width*0.98,(geo.size.height-52)*0.54,680)
             ZStack {
                 if level == .local && !turns.finished {
                     // Tint only the paper. Keep the board and score contrast unchanged.
@@ -330,7 +331,7 @@ private struct MatchScreen: View {
             HStack(spacing:w*0.036) {
                 score(1,w)
                 VStack(spacing:5) {
-                    Text("ズラし 残り\(TurnState.limit - turns.streak)")
+                    Text("ズラし 残り\(TurnState.limit - turns.streak)回")
                         .font(.lubri(w*0.031)).lineLimit(1).minimumScaleFactor(0.8)
                         .contentTransition(.opacity)
                         .animation(guideFade(reduced),value:turns.streak)
@@ -341,43 +342,42 @@ private struct MatchScreen: View {
                                 .animation(guideFade(reduced),value:turns.streak)
                         }
                     }
+                    Text("両者共通").font(.lubri(w*0.027)).foregroundStyle(ivory.opacity(0.8))
                 }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:blocked,guides:guides,play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:guides && !casting,castCells:casting ? turns.castTargets(on:board) : [],play:play)
                 .frame(width:w,height:w)
-            VStack(spacing:0) {
-            Group {
-                if playback.chain > 0 {
-                    Text("\(playback.chain) COMBO")
-                        .font(.lubri(w*0.078)).italic()
-                        .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
-                        .shadow(color:neon.opacity(0.6),radius:CGFloat(min(8,playback.chain*2)))
-                        .id(playback.chain)
-                        .transition(reduced ? .identity : .scale(scale:0.52).combined(with:.opacity))
-                } else {
-                    HStack(spacing:10) {
-                        Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
-                        Text(turn == 1 ? "黒の手番" : "白の手番")
-                            .font(.lubri(w*0.035))
-                            .contentTransition(.opacity)
-                            .animation(guideFade(reduced),value:turn)
-                        Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
-                    }.foregroundStyle(vermilion)
-                }
-            }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
-            Text(note+hint).foregroundStyle(ivory).font(.lubri(w*0.041)).lineLimit(1)
-                .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
-                .contentTransition(.opacity)
-                .animation(guideFade(reduced),value:turn)
-            }.itemHelp(playback.tip)
+            HStack(spacing:w*0.03) {
+                VStack(spacing:0) {
+                Group {
+                    if playback.chain > 0 {
+                        Text("\(playback.chain) COMBO")
+                            .font(.lubri(w*0.078)).italic()
+                            .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
+                            .shadow(color:neon.opacity(0.6),radius:CGFloat(min(8,playback.chain*2)))
+                            .id(playback.chain)
+                            .transition(reduced ? .identity : .scale(scale:0.52).combined(with:.opacity))
+                    } else {
+                        HStack(spacing:10) {
+                            Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
+                            Text(turn == 1 ? "黒の手番" : "白の手番")
+                                .font(.lubri(w*0.035))
+                                .contentTransition(.opacity)
+                                .animation(guideFade(reduced),value:turn)
+                            Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
+                        }.foregroundStyle(vermilion)
+                    }
+                }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
+                Text(casting ? hint : note+hint).foregroundStyle(ivory).font(.lubri(w*0.039))
+                    .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.73)
+                    .frame(width:w*0.64,height:w*0.107)
+                    .contentTransition(.opacity)
+                    .animation(guideFade(reduced),value:turn)
+                }.itemHelp(playback.tip) { playback.explain(nil) }
+                nextBox(w)
+            }.frame(width:w*0.94,height:w*0.24)
             Spacer(minLength:0)
-            if learned && !seenBookUpdate && archive.active.moves.isEmpty && !busy {
-                Button("アイテム図鑑に8種類追加！") {
-                    seenBookUpdate = true
-                    showUpdate = true
-                }.font(.lubri(15)).foregroundStyle(neon)
-            }
             HStack {
                 Button {menu = true} label: {
                     Text(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)").lineLimit(1).minimumScaleFactor(0.65)
@@ -392,6 +392,40 @@ private struct MatchScreen: View {
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
+    }
+    private func nextBox(_ w:CGFloat) -> some View {
+        let skill = animatingNext ?? board.nextSkill
+        let hidden = skill == .secret && (!archive.collection.contains(skill) || animatingNext != nil)
+        let usable = !busy && !turns.castTargets(on:board).isEmpty
+        let prompt = casting ? "キャンセル" : usable ? "石に使う" : "シフトで出現"
+        return Button {
+            if usable {
+                playback.explain(nil)
+                casting.toggle()
+                if sound { playback.effects.pop() }
+                if haptic { playback.effects.tipImpact() }
+            } else if !hidden {
+                playback.explain(nil,next:playback.tip == skill ? nil : skill)
+            }
+        } label: {
+            VStack(spacing:1) {
+                Text("NEXT").tracking(1.6).font(.lubri(w*0.033))
+                if hidden {
+                    Text("？").font(.lubri(w*0.08)).frame(height:w*0.102)
+                } else {
+                    skill.badge.frame(width:w*0.102,height:w*0.102)
+                }
+                Text(hidden ? "？？？" : skill.rawValue).font(.lubri(w*0.034))
+                Text(prompt).font(.lubri(w*0.029))
+            }.lineLimit(1).minimumScaleFactor(0.68)
+                .foregroundStyle(casting ? ink : usable ? neon : ivory)
+                .frame(width:w*0.255,height:w*0.235)
+                .background(casting ? neon : cocoa,in:RoundedRectangle(cornerRadius:14))
+                .overlay { RoundedRectangle(cornerRadius:14).stroke(usable ? neon : ivory.opacity(0.35),lineWidth:usable ? 2 : 1) }
+        }.buttonStyle(.plain).disabled(busy)
+            .accessibilityLabel(Text("NEXT " + (hidden ? "未発見" : skill.rawValue) + " " + prompt))
+            .animation(guideFade(reduced),value:casting)
+            .disabled(hidden)
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
         let active = turn == p
@@ -454,7 +488,7 @@ private struct MatchScreen: View {
                         ItemBook(known:archive.collection)
                     } label: {
                         HStack {
-                            Label("アイテム図鑑", systemImage:"book.closed.fill")
+                            Label("スキル一覧", systemImage:"book.closed.fill")
                             Spacer()
                             Text("\(archive.collection.count) / \(Item.visibleCatalog(known:archive.collection).count)").foregroundStyle(neon)
                         }
@@ -491,17 +525,25 @@ private struct MatchScreen: View {
     }
     var rules:some View {
         List {
-                    Section("遊び方") {
+                    Section("基本") {
                         Text("左上の目で着手位置と矢印を表示・非表示にできます。")
                         Text("黒が先手。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
-                        Text("毎ターン、石を置くか、上下左右のスワイプか矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
+                    }
+                    Section("ズラし") {
+                        Text("上下左右のスワイプか矢印で一列をズラせます。ズラした自分の石を起点に挟むと裏返ります。")
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
-                        Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
-                        Text("相手の石を挟めるときは、アイテムにも置けます。アイテムの効果が重なると連鎖します。")
-                        Text("置けないアイテムはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
+                        Text("石もスキルも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでスキルが出現します。空きがなければ出現しません。")
+                    }
+                    Section("NEXT・スキル") {
+                        Text("NEXTは両者共通。列に空きがないときは次に持ち越します。")
+                        Text("「石に使う」が出たらNEXTを押し、光る自分の石をタップ。1手使って即発動します。もう一度NEXTで取り消せます。ズラしの残り回数は回復しません。")
+                        Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
+                        Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
                         Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
-                        NavigationLink("発見したアイテムを見る") { ItemBook(known:archive.collection) }
-                        Text("アイテムの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
+                        NavigationLink("発見したスキルを見る") { ItemBook(known:archive.collection) }
+                    }
+                    Section("勝敗") {
+                        Text("スキルの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
                     }
         }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
     }
@@ -535,7 +577,7 @@ private struct MatchScreen: View {
         playback.explain(nil)
         menu = false
         pending = nil
-        let firstGame = atTitle && !learned && archive.active.moves.isEmpty && archive.recent.isEmpty
+        casting = false
         atTitle = false
         if l != .local { difficulty = l }
         archive.active = Record(l)
@@ -543,14 +585,13 @@ private struct MatchScreen: View {
         turns = TurnState()
         best = 0
         note = ""
-        if firstGame { reel = Reel(moments:Lesson.moments,tutorial:true) }
         save()
     }
     func play(_ action:Action) {
-        guard !atTitle && !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
+        guard !atTitle && !busy && !menu && reel == nil && turns.accepts(action,on:board) else {return}
+        casting = false
         playback.busy = true
         Task { @MainActor in
-            seenBookUpdate = true
             await apply(action)
             await respond()
         }
@@ -559,7 +600,7 @@ private struct MatchScreen: View {
         playback.busy = true
         while level != .local && turn == -1 && !turns.finished {
             try? await Task.sleep(for:.milliseconds(420))
-            guard let choice = turns.computer(on:board,level:level) else {break}
+            guard let choice = turns.computer(on:board,level:level,useSkills:true) else {break}
             await apply(choice)
         }
         playback.busy = false
@@ -568,20 +609,26 @@ private struct MatchScreen: View {
         note = ""
         guard let moment = turns.preview(action,on:board), let end = moment.frames.last?.after else {return}
         let frames = moment.frames
-        await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
-        playback.board = end
+        animatingNext = board.nextSkill
         if level.credits(moment.player) { best = max(best,moment.combo) }
         let discovery = archive.registerSpawns(frames)
         archive.active.moves.append(action)
-        if let skipped = turns.finish(action,on:end) { note = skipped == 1 ? "黒パス　":"白パス　" }
-        if turns.finished {
-            archive.complete(end,best:best)
-            let diff = end.count(1) - end.count(-1)
-            if sound { playback.effects.result(level == .local ? abs(diff) : diff) }
-        }
+        // Persist the accepted move before playback, but show its result only on landing.
+        var nextTurn = turns
+        let skipped = nextTurn.finish(action,on:end)
+        if nextTurn.finished { archive.complete(end,best:best) }
         save()
+        await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
+        playback.board = end
+        animatingNext = nil
+        turns = nextTurn
+        if let skipped { note = skipped == 1 ? "黒パス　":"白パス　" }
+        if turns.finished && sound {
+            let diff = end.count(1) - end.count(-1)
+            playback.effects.result(level == .local ? abs(diff) : diff)
+        }
         if let item = discovery, !turns.finished {
-            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/\(Item.visibleCatalog(known:archive.collection).count)"
+            playback.label = "スキル発見！ \(item.rawValue)  ·  \(archive.collection.count)/\(Item.visibleCatalog(known:archive.collection).count)"
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -700,7 +747,7 @@ private struct PuzzleScreen: View {
                         if available { pending = action }
                     }.frame(width:width,height:width)
                     Text(message).foregroundStyle(won == false ? ivory : neon)
-                        .lineLimit(1).minimumScaleFactor(0.7).frame(width:width*0.94,height:60).itemHelp(playback.tip)
+                        .lineLimit(1).minimumScaleFactor(0.7).frame(width:width*0.94,height:60).itemHelp(playback.tip) { playback.explain(nil) }
                     controls
                     Text(won == true && day != nil ? "\(ChallengeProgress.load(data).streak)日連続クリア" : "通常対局の戦績には影響しません").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:geo.size.height)
@@ -1000,12 +1047,12 @@ private struct ItemBook: View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
-                    Text("発見したアイテム").font(.lubri(21))
+                    Text("発見したスキル").font(.lubri(21))
                     Spacer()
                     Text("\(known.count) / \(entries.count)").foregroundStyle(neon).monospacedDigit()
                 }
                 ProgressView(value:Double(known.count),total:Double(entries.count)).tint(neon)
-                Text("対局で盤面に出ると登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
+                Text("対局で盤面に出るか、NEXTから直接使うと登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
                     .font(.lubri(16)).foregroundStyle(ivory)
                 LazyVGrid(columns:columns,spacing:10) {
                     ForEach(entries.indices,id:\.self) { i in
@@ -1023,7 +1070,7 @@ private struct ItemBook: View {
                     }
                 }
             }.padding()
-        }.background { Paper() }.foregroundStyle(ivory).navigationTitle("アイテム図鑑")
+        }.background { Paper() }.foregroundStyle(ivory).navigationTitle("スキル一覧")
     }
     private func tile(_ index: Int, _ item: Item?) -> some View {
         VStack(spacing:5) {
@@ -1059,6 +1106,7 @@ private struct ItemDemo: View {
                     VStack(alignment:.leading,spacing:6) {
                         Text("出現率  \(item.percent)").foregroundStyle(neon)
                         Text(item.detail).font(.lubri(19))
+                        if item.canCast { Text("NEXTから自分の石にも使えます").font(.caption).foregroundStyle(neon) }
                     }
                     Spacer()
                 }.padding(.horizontal)
@@ -1071,7 +1119,7 @@ private struct ItemDemo: View {
                     Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
                         .buttonStyle(.bordered)
                 }
-                Text("出現率はアイテムが1つ出るときの確率です。").font(.caption)
+                Text("出現率はNEXTの抽選1回あたりの確率です。").font(.caption)
             }.padding(.vertical)
         }.background { Paper() }.foregroundStyle(ivory)
             .navigationTitle(item.rawValue).navigationBarTitleDisplayMode(.inline)

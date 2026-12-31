@@ -10,6 +10,7 @@ struct Arena: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
+    var castCells: [Int] = []
     var selected: Int? = nil
     var explain: (Int?) -> Void = { _ in }
     var release: (Double) -> Void = { _ in }
@@ -38,7 +39,10 @@ struct Arena: View {
                         let token = board.token(at:i)
                         Color.clear.contentShape(Rectangle())
                             .background {
-                                if guides && moves.contains(i) {
+                                if castCells.contains(i) {
+                                    Circle().stroke(neon,lineWidth:3).padding(2)
+                                        .shadow(color:neon,radius:4)
+                                } else if guides && moves.contains(i) {
                                     PlacementGuide(onItem:board.items[i] != nil)
                                         .transition(.opacity)
                                 }
@@ -46,9 +50,9 @@ struct Arena: View {
                             .animation(guideFade(reduced),value:guides && moves.contains(i))
                             .gesture(input(i, unit:u))
                             .accessibilityElement()
-                            .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
+                            .accessibilityLabel("\(y)行\(x)列\(castCells.contains(i) ? "で発動" : moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityHidden(!moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
+                            .accessibilityHidden(!castCells.contains(i) && !moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
                             .accessibilityAction { tap(i) }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     } else if (x>0 && x<7) || (y>0 && y<7) {
@@ -71,7 +75,7 @@ struct Arena: View {
             }.buttonStyle(.plain)
         }
         .task(id: touch) {
-            guard let i = touch, frame == nil, board.token(at:i) != nil else { return }
+            guard castCells.isEmpty, let i = touch, frame == nil, board.token(at:i) != nil else { return }
             do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
             if touch == i && !moved && !Task.isCancelled { info = i; explain(i) }
         }
@@ -82,6 +86,10 @@ struct Arena: View {
     }
 
     private func tap(_ i: Int) {
+        if !castCells.isEmpty {
+            if castCells.contains(i) { play(.cast(i)) }
+            return
+        }
         if moves.contains(i) {
             explain(nil)
             play(.land(i))
@@ -153,7 +161,7 @@ struct Arena: View {
             let p = point(i)
             let cell = box(p,96,96,11)
             g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
-            g.stroke(cell,with:.color(ivory.opacity(0.1)),lineWidth:1.5)
+            g.stroke(cell,with:.color(ivory.opacity(0.24)),lineWidth:2)
         }
         if let s = candidate, touch != nil, frame == nil {
             let row = s.dx != 0
@@ -460,6 +468,10 @@ extension Item {
         }
         if let edge = movementEdge {
             ShiftMark.draw(c,edge:edge,style:sweep == nil ? .tile : .gold)
+            if sweep != nil {
+                c.fill(Path(ellipseIn:CGRect(x:9,y:-45,width:36,height:36)),with:.color(ink))
+                c.draw(Text("全").font(.system(size:25,weight:.black)).foregroundColor(neon),at:CGPoint(x:27,y:-27))
+            }
             return
         }
         c.draw(artwork,in:box)

@@ -10,11 +10,13 @@ import SwiftUI
     var busy = false
     let effects = Effects()
     var selected: Int?
-    var tip: Item? { selected.flatMap { board.token(at:$0) } }
+    private var nextTip: Item?
+    var tip: Item? { nextTip ?? selected.flatMap { board.token(at:$0) } }
     var released = 0.0
     var carry = 0.0
     private var expiry: Task<Void,Never>?
-    func explain(_ cell: Int?) {
+    func explain(_ cell: Int?, next: Item? = nil) {
+        nextTip = next
         expiry?.cancel()
         expiry = nil
         selected = cell
@@ -26,6 +28,7 @@ import SwiftUI
             catch { return }
             guard !Task.isCancelled else { return }
             self?.selected = nil
+            self?.nextTip = nil
         }
     }
 
@@ -39,6 +42,9 @@ import SwiftUI
             if Task.isCancelled { return }
             var impact = 0.45
             switch step.action {
+            case .cast:
+                label = "NEXT・" + step.before.nextSkill.rawValue
+                duration = 0.24
             case .trigger(_,let item):
                 chain += 1
                 label = item.detail
@@ -92,7 +98,7 @@ import SwiftUI
         }
         frame = nil
         if chain > 0 {
-            label = chain > 1 ? "連鎖成功！" : "アイテム発動"
+            label = chain > 1 ? "連鎖成功！" : "スキル発動"
             try? await Task.sleep(for:.seconds(0.44/speed()))
         }
     }
@@ -106,6 +112,7 @@ struct Stage: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
+    var castCells: [Int] = []
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -113,7 +120,7 @@ struct Stage: View {
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
-                  blocked:blocked,guided:guided,guides:guides,selected:playback.selected,
+                  blocked:blocked,guided:guided,guides:guides,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
@@ -174,7 +181,7 @@ struct FeatureView: View {
                 Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "逆転成功！" : "\(min(index+1,moments.count)) / \(moments.count)")
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
                 Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
-                }.frame(width:w,height:64).itemHelp(playback.tip)
+                }.frame(width:w,height:64).itemHelp(playback.tip) { playback.explain(nil) }
                 Spacer(minLength:0)
                 if tutorial {
                     if done {
@@ -183,7 +190,7 @@ struct FeatureView: View {
                             Button(tutorialExit){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else {
-                        Text(index == 0 ? "本番ではズラすとアイテムが出現" : "白を挟んで一気に裏返そう").font(.lubri(16,relativeTo:.subheadline))
+                        Text(index == 0 ? "本番ではズラすとスキルが出現" : "白を挟んで一気に裏返そう").font(.lubri(16,relativeTo:.subheadline))
                     }
                 } else {
                     HStack(spacing:12) {
@@ -250,6 +257,7 @@ extension Lesson {
 
 private struct ItemHelp: ViewModifier {
     let item: Item?
+    let close: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     func body(content: Content) -> some View {
         content.opacity(item == nil ? 1 : 0)
@@ -257,20 +265,26 @@ private struct ItemHelp: ViewModifier {
             .overlay {
                 if let item {
                     HStack(spacing:8) {
-                        item.badge.frame(width:42,height:42)
+                        item.badge.frame(width:32,height:32)
                         VStack(alignment:.leading,spacing:1) {
                             Text(item.rawValue).font(.lubri(16)).foregroundStyle(neon)
                             Text(item.detail).font(.lubri(16)).foregroundStyle(ivory)
-                                .lineLimit(2).minimumScaleFactor(0.73)
+                                .lineLimit(3).minimumScaleFactor(0.72)
                         }
-                        Spacer(minLength:0)
-                    }.padding(.horizontal,12)
+                        if close != nil {
+                            Image(systemName:"xmark.circle.fill").foregroundStyle(ivory)
+                                .accessibilityHidden(true)
+                        }
+                    }.padding(.horizontal,8)
                         .frame(maxWidth:480,maxHeight:.infinity)
                         .background(ink,in:RoundedRectangle(cornerRadius:15))
                         .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:2))
                         .shadow(color:vermilion.opacity(0.42),radius:6)
                         .accessibilityElement(children:.combine)
                         .accessibilityIdentifier("itemHelp")
+                        .contentShape(Rectangle())
+                        .onTapGesture { close?() }
+                        .accessibilityHint(close == nil ? "" : "タップで閉じる")
                         .transition(.asymmetric(insertion:.scale(scale:0.78,anchor:.top).combined(with:.opacity),removal:.identity))
                 }
             }
@@ -278,5 +292,5 @@ private struct ItemHelp: ViewModifier {
     }
 }
 extension View {
-    func itemHelp(_ item: Item?) -> some View { modifier(ItemHelp(item:item)) }
+    func itemHelp(_ item: Item?, close: (() -> Void)? = nil) -> some View { modifier(ItemHelp(item:item,close:close)) }
 }

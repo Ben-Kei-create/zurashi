@@ -445,3 +445,78 @@ for seed in seeds {
     assert(plain.board.items.isEmpty)
 }
 print("39 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")
+
+var castKinds = Set<Item>()
+for seed in 1...600 {
+    let field = Board(seed:UInt64(seed))
+    let skill = field.nextSkill
+    var shifted = field
+    let sequence = shifted.resolve(first,player:1)
+    guard case .spawn(let cell) = sequence.last!.action else { fatalError() }
+    assert(shifted.token(at:cell) == skill)
+    var normal = field
+    normal.items[8] = .erase
+    _ = normal.resolve(.land(8),player:1)
+    assert(normal.nextSkill == skill)
+    var state = TurnState()
+    assert(!state.accepts(.cast(14),on:field) && !state.accepts(.cast(-1),on:field))
+    if skill == .mirror {
+        assert(state.castTargets(on:field).isEmpty)
+        var openMirror = field
+        openMirror.stones[20] = 0
+        let copied = state.preview(.cast(15),on:openMirror)!
+        assert(copied.frames.last!.after.stones[20] == 1)
+        castKinds.insert(skill)
+        continue
+    }
+    guard let i = state.castTargets(on:field).first else {continue}
+    castKinds.insert(skill)
+    let cast = Action.cast(i)
+    let moment = state.preview(cast,on:field)!
+    assert(moment.frames[1].action == .trigger(i,skill))
+    let end = moment.frames.last!.after
+    assert(end.nextSkill == shifted.nextSkill)
+    var record = Record(.local,seed:UInt64(seed))
+    record.moves = [cast]
+    let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(record))
+    assert(restored.timeline().last!.frames.last!.after == end)
+    var album = Archive()
+    assert(album.registerSpawns(moment.frames) == skill)
+    assert(album.registerSpawns(moment.frames) == nil)
+    _ = state.finish(cast,on:end)
+    assert(state.streak == 0)
+}
+assert(castKinds.count == 7)
+var chain15 = Board(seed:5)
+chain15.stones = Array(repeating:0,count:36)
+chain15.items = [13:.right,15:.pairY]
+let chainFrames = chain15.resolve(.trigger(14,.twin),player:1)
+assert(chainFrames.contains { $0.action == .trigger(16,.pairY) })
+print("NEXT parity, random removal isolation, seven casts, replay, unlocks and moving combos OK")
+
+
+for n in 1...40 {
+    var record = Record(.normal,seed:UInt64(n))
+    var position = Board(seed:record.seed), turn = TurnState()
+    while !turn.finished {
+        let action = turn.computer(on:position,level:n == 1 ? .hard : .normal,useSkills:true)!
+        guard let result = turn.preview(action,on:position) else {fatalError("Illegal CPU action")}
+        position = result.frames.last!.after
+        turn = result.after
+        record.moves.append(action)
+        assert(record.moves.count < 200)
+    }
+    let history = record.timeline()
+    assert(history.last!.after.finished && history.last!.frames.last!.after == position)
+}
+print("CPU NEXT play and full match replay OK")
+
+var invalid15 = Archive()
+for invalid in [Action.slide(Slide(edge:-1,line:2)),.land(100),.cast(-1),.trigger(0,.secret),.flip([8]),.spawn(5),.cast(14)] {
+    invalid15.active.moves = [invalid]
+    let badData = try JSONEncoder().encode(invalid15)
+    assert(Archive.restore(badData) == nil)
+}
+let cleanData = try JSONEncoder().encode(persistedRare)
+assert(Archive.restore(cleanData)?.collection == [.secret])
+print("Archive validation OK")

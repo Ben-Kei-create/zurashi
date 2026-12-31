@@ -34,6 +34,7 @@ final class Effects {
             }
         case .land: pitch = 215; length = 0.11
         case .flip: return // Timed by Playback for each landing.
+        case .cast: pitch = 810; length = 0.16; taps = 2
         case .spawn: pitch = 710; length = 0.09
         }
 
