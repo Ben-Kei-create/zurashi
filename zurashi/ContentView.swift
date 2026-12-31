@@ -50,7 +50,7 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
-    @AppStorage("seenSwipeUpdate") private var seenSwipeUpdate = false
+    @AppStorage("seenItemBook") private var seenSwipeUpdate = false
     @State private var showUpdate = false
     @State private var notice = ""
     @AppStorage("learned") private var learned = false
@@ -115,9 +115,8 @@ private struct MatchScreen: View {
             NavigationStack {
                 List {
                     Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
-                    Text("金色の矢印で、石とアイテムが盤面ごと1マス移動します。")
+                    Text("アイテム図鑑は全30種類。対局で出会うと、図鑑で効果を再生できます。")
                     Text("虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
-                    Text("−3 は相手の通常の石をランダムに最大3枚消します。")
                     Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
                 }.navigationTitle("新しい遊び方")
                     .toolbar { Button("閉じる") { showUpdate = false } }
@@ -141,7 +140,9 @@ private struct MatchScreen: View {
                     }
                 }
             }
+            let migratingBook = archive.discovered == nil
             archive.prepare()
+            if migratingBook && notice.isEmpty && !storage.isEmpty { save() }
             let history = archive.active.timeline()
             best = level.highlight(in: history)?.combo ?? 0
             turns = history.last?.after ?? TurnState()
@@ -229,7 +230,7 @@ private struct MatchScreen: View {
             }.itemHelp(playback.tip)
             Spacer(minLength:0)
             if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
-                Button("新操作！ スワイプと虹駒") {
+                Button("新登場！ アイテム図鑑") {
                     seenSwipeUpdate = true
                     showUpdate = true
                 }.font(.lubri(15)).foregroundStyle(neon)
@@ -279,12 +280,21 @@ private struct MatchScreen: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink {
+                        ItemBook(known:archive.collection)
+                    } label: {
+                        HStack {
+                            Label("アイテム図鑑", systemImage:"book.closed.fill")
+                            Spacer()
+                            Text("\(archive.collection.count) / 30").foregroundStyle(neon)
+                        }
+                    }
                     NavigationLink("逆転レッスン・3手で体験") {
                         FeatureView(moments:Lesson.moments,tutorial:true).navigationBarBackButtonHidden()
                     }
-                    NavigationLink("遊び方とアイテム") { rules }
+                    NavigationLink("遊び方") { rules }
                 }
-                ChallengeLinks()
+                ChallengeLinks(known:archive.collection)
                 Section("新しい対局") {
                     ForEach(Level.allCases,id:\.self) { l in
                         Button {
@@ -346,19 +356,10 @@ private struct MatchScreen: View {
                         Text("毎ターン、石を置くか、上下左右のスワイプか矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
                         Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
-                        Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。矢印が指す方向に、石を置いて裏返した後で列が自動で動きます。置けないアイテムはタップ、置けるものは長押しで説明が出ます。指を離しても最長2分間表示され、他の石をタップすると閉じます。")
-                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
-                        ForEach(Item.allCases,id: \.self) { item in
-                            HStack {
-                                item.badge.frame(width:34,height:34)
-                                VStack(alignment:.leading) {
-                                    Text(item.rawValue).bold()
-                                    Text(item.detail).font(.lubri(16,relativeTo:.subheadline))
-                                }
-                            }
-                        }
-                        Text("分身は上下左右の空きマスに自分の石を作ります。逆転で等距離の石があるときは上の行、次に左の列が優先です。")
+                        Text("相手の石を挟めるときは、アイテムにも置けます。アイテムの効果が重なると連鎖します。")
+                        Text("置けないアイテムはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
+                        Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
+                        NavigationLink("発見したアイテムを見る") { ItemBook(known:archive.collection) }
                         Text("アイテムの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
                     }
         }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
@@ -433,6 +434,7 @@ private struct MatchScreen: View {
         await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
         playback.board = end
         if level.credits(moment.player) { best = max(best,moment.combo) }
+        let discovery = archive.registerSpawns(frames)
         archive.active.moves.append(action)
         if let skipped = turns.finish(action,on:end) { note = skipped == 1 ? "黒パス　":"白パス　" }
         if turns.finished {
@@ -441,6 +443,11 @@ private struct MatchScreen: View {
             if sound { playback.effects.result(level == .local ? abs(diff) : diff) }
         }
         save()
+        if let item = discovery, !turns.finished {
+            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/30"
+            try? await Task.sleep(for:.milliseconds(780))
+            playback.label = ""
+        }
     }
 }
 
@@ -451,6 +458,7 @@ private extension ChallengeProgress {
 }
 
 private struct ChallengeLinks: View {
+    let known: Set<Item>
     @AppStorage("challenge.v1") private var data = Data()
     @State private var day = Comeback.day(Date())
     private var stats: ChallengeProgress { .load(data) }
@@ -458,7 +466,7 @@ private struct ChallengeLinks: View {
     var body: some View {
         Section("黒で一手逆転") {
             NavigationLink {
-                PuzzleScreen(day:day, stage:nil)
+                PuzzleScreen(day:day, stage:nil, known:known)
             } label: {
                 HStack {
                     Label("今日の一手",systemImage:"calendar")
@@ -473,7 +481,7 @@ private struct ChallengeLinks: View {
             NavigationLink {
                 List(Comeback.stages.indices, id: \.self) { index in
                     NavigationLink {
-                        PuzzleScreen(day:nil, stage:index)
+                        PuzzleScreen(day:nil, stage:index, known:known)
                     } label: {
                         HStack {
                             Text("第\(index+1)問")
@@ -513,7 +521,9 @@ private struct PuzzleScreen: View {
     @State private var pending: Action?
     @State private var guides = true
 
-    init(day: Int?, stage: Int?) {
+    let known: Set<Item>
+    init(day: Int?, stage: Int?, known: Set<Item>) {
+        self.known = known
         _day = State(initialValue:day)
         _index = State(initialValue:stage ?? 0)
     }
@@ -564,7 +574,7 @@ private struct PuzzleScreen: View {
             .task(id:pending) {
                 guard let action = pending, let puzzle else { return }
                 var end = puzzle.board
-                let frames = end.resolve(action,player:1)
+                let frames = end.resolve(action,player:1,canSpawn:false)
                 await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
                 guard !Task.isCancelled else { return }
                 attempts += 1
@@ -603,7 +613,7 @@ private struct PuzzleScreen: View {
     private func loadPuzzle() {
         playback.explain(nil)
         let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
-        puzzle = Comeback.build(seed:seed)
+        puzzle = Comeback.playable(seed:seed,known:known)
         if let puzzle { playback.board = puzzle.board }
         attempts = 0
         hinted = false
@@ -842,5 +852,107 @@ private struct PieceSettings: View {
                 }.pickerStyle(.segmented)
             }
         }
+    }
+}
+
+private struct ItemBook: View {
+    let known: Set<Item>
+    private let columns = [GridItem(.adaptive(minimum:96),spacing:10)]
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Text("発見したアイテム").font(.lubri(21))
+                    Spacer()
+                    Text("\(known.count) / 30").foregroundStyle(neon).monospacedDigit()
+                }
+                ProgressView(value:Double(known.count),total:30).tint(neon)
+                Text("対局で盤面に出ると登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
+                    .font(.lubri(16)).foregroundStyle(ivory)
+                LazyVGrid(columns:columns,spacing:10) {
+                    ForEach(Item.catalog.indices,id:\.self) { i in
+                        let item = Item.catalog[i]
+                        if known.contains(item) {
+                            NavigationLink {
+                                ItemDemo(item:item)
+                            } label: {
+                                tile(i,item)
+                            }.buttonStyle(.plain)
+                        } else {
+                            tile(i,nil).accessibilityElement(children:.ignore)
+                                .accessibilityLabel("番号\(i+1)、未発見")
+                        }
+                    }
+                }
+            }.padding()
+        }.background { Paper() }.foregroundStyle(ivory).navigationTitle("アイテム図鑑")
+    }
+    private func tile(_ index: Int, _ item: Item?) -> some View {
+        VStack(spacing:5) {
+            Text(String(format:"No. %02d",index+1)).font(.caption.monospacedDigit())
+            if let item {
+                item.badge.frame(width:58,height:58)
+                Text(item.rawValue).foregroundStyle(neon)
+            } else {
+                Image(systemName:"lock.fill").font(.title2).frame(width:58,height:58)
+                Text("未発見")
+            }
+        }.font(.lubri(16)).lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth:.infinity,minHeight:118)
+            .background(cocoa,in:RoundedRectangle(cornerRadius:16))
+            .overlay(RoundedRectangle(cornerRadius:16).stroke(item == nil ? ivory.opacity(0.1) : neon.opacity(0.55)))
+            .opacity(item == nil ? 0.55 : 1)
+    }
+}
+
+private struct ItemDemo: View {
+    let item: Item
+    @State private var playback = Playback()
+    @State private var playing = true
+    @State private var caption = ""
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    private var running: Bool { playing && phase == .active }
+    var body: some View {
+        ScrollView {
+            VStack(spacing:12) {
+                HStack(spacing:14) {
+                    item.badge.frame(width:66,height:66)
+                    VStack(alignment:.leading,spacing:6) {
+                        Text("出現率  \(item.percent)").foregroundStyle(neon)
+                        Text(item.detail).font(.lubri(19))
+                    }
+                    Spacer()
+                }.padding(.horizontal)
+                Stage(playback:playback,moves:[],slides:[],guides:false)
+                    .aspectRatio(1,contentMode:.fit).frame(maxWidth:400)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                Text(caption).foregroundStyle(neon)
+                HStack(spacing:24) {
+                    Text("黒  \(playback.board.count(1))     白  \(playback.board.count(-1))")
+                    Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
+                        .buttonStyle(.bordered)
+                }
+                Text("出現率はアイテムが1つ出るときの確率です。").font(.caption)
+            }.padding(.vertical)
+        }.background { Paper() }.foregroundStyle(ivory)
+            .navigationTitle(item.rawValue).navigationBarTitleDisplayMode(.inline)
+            .task(id:running) {
+                guard running else { return }
+                let frames = item.demo
+                guard let initial = frames.first?.before else { return }
+                do {
+                    while !Task.isCancelled {
+                        playback.board = initial
+                        caption = "黒が3行3列に置きます"
+                        try await Task.sleep(for:.milliseconds(700))
+                        caption = item.rawValue + " 発動"
+                        await playback.animate(frames,reduced:reduced,sound:false,haptic:false,speed:{ 1.15 })
+                        try Task.checkCancellation()
+                        caption = "発動後"
+                        try await Task.sleep(for:.milliseconds(1100))
+                    }
+                } catch { return }
+            }
     }
 }

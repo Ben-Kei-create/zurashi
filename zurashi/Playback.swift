@@ -141,7 +141,7 @@ struct FeatureView: View {
         if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.label }
         if tutorial {
             if done { return "逆転成功！ 本番は左上の目でガイド表示" }
-            return index == 0 ? "3行目を右にスワイプしよう" : "黄色い枠の分身に黒を置こう"
+            return index == 0 ? "3行目を右にスワイプしよう" : "黄色い点に黒を置こう"
         }
         return done ? "再生終了" : "次は\(actor == 1 ? "黒" : "白")の手番"
     }
@@ -169,7 +169,7 @@ struct FeatureView: View {
                     begin(index,index == 0 ? 2 : 3)
                 }.frame(width:w,height:w)
                 VStack(spacing:6) {
-                Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "3 COMBO" : "\(min(index+1,moments.count)) / \(moments.count)")
+                Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "逆転成功！" : "\(min(index+1,moments.count)) / \(moments.count)")
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
                 Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
                 }.frame(width:w,height:64).itemHelp(playback.tip)
@@ -181,7 +181,7 @@ struct FeatureView: View {
                             Button("対局へ"){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else {
-                        Text(index == 0 ? "ズラした列の空きマスにアイテムが出現" : "分身は上下左右の空きマスに石を増やします").font(.lubri(16,relativeTo:.subheadline))
+                        Text(index == 0 ? "本番ではズラすとアイテムが出現" : "白を挟んで一気に裏返そう").font(.lubri(16,relativeTo:.subheadline))
                     }
                 } else {
                     HStack(spacing:12) {
@@ -239,7 +239,7 @@ extension Lesson {
         var b = board, t = TurnState()
         return sequence.map { action in
             let player = t.player
-            let frames = b.resolve(action,player:player)
+            let frames = b.resolve(action,player:player,canSpawn:false)
             _ = t.finish(action,on:b)
             return Moment(player:player,frames:frames,after:t)
         }

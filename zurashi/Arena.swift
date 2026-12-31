@@ -248,11 +248,11 @@ struct Arena: View {
                         }
                     }
                 }
-                if kind == .erase && frame?.targets.contains(i) == true {
+                if (kind == .erase || kind.pattern == .clear) && frame?.targets.contains(i) == true {
                     burst(&g,p,t,vermilion)
                     scale = t < 0.24 ? 1+t : max(0,1.24-2.7*(t-0.24))
                 }
-                if kind == .twin && frame?.targets.contains(i) == true && t >= 0.7 { continue }
+                if (kind == .twin || kind.pattern == .grow || kind.pattern == .claim) && frame?.targets.contains(i) == true && t >= 0.7 { continue }
             default: break
             }
             guard stone != 0 || item != nil else {continue}
@@ -282,17 +282,18 @@ struct Arena: View {
                 }
             }
         }
-        if case .trigger(let j,.twin) = frame?.action {
+        if case .trigger(let j,let kind) = frame?.action,
+           kind == .twin || kind.pattern == .grow || kind.pattern == .claim {
             let origin = point(j)
             let u = 1-pow(max(0,1-t/0.72),2)
             for i in frame?.targets ?? [] {
                 let target = point(i)
                 let x = origin.x+(target.x-origin.x)*u
                 let y = origin.y+(target.y-origin.y)*u
-                let center = CGPoint(x:(origin.x+x)/2,y:(origin.y+y)/2)
-                let trail = box(center,target.x == origin.x ? 39 : abs(x-origin.x),
-                                target.y == origin.y ? 39 : abs(y-origin.y),13)
-                g.fill(trail,with:.color(neon.opacity(0.6*(1-t))))
+                var trail = Path()
+                trail.move(to:origin)
+                trail.addLine(to:CGPoint(x:x,y:y))
+                g.stroke(trail,with:.color(kind.tint.opacity(0.7*(1-t))),lineWidth:16)
                 let q = CGPoint(x:x,y:y)
                 disc(g,q,board.stones[i],0.65+0.35*u+0.18*sin(.pi*t),1)
                 g.stroke(box(q,94,94,47),with:.color(neon.opacity(1-t)),lineWidth:5)
@@ -374,6 +375,7 @@ extension Item {
         case .right,.left: return Color(red:0.27,green:0.83,blue:0.61)
         case .twin: return vermilion
         case .steal: return Color(red:0.91,green:0.45,blue:0.72)
+        default: return pattern == .grow ? .mint : pattern == .claim ? neon : vermilion
         }
     }
 
@@ -397,6 +399,7 @@ extension Item {
         case .steal: return Image("PowerSteal")
         case .rainbow: return piece(-1)
         case .erase: return Image("PowerTwin")
+        default: return Image(systemName:"seal.fill")
         }
     }
 
@@ -405,6 +408,16 @@ extension Item {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
         let box = CGRect(x:-41,y:-41,width:82,height:82)
+        if let pattern {
+            let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:71),cornerRadius:16)
+            c.fill(Path(roundedRect:box,cornerRadius:16),with:.color(ink))
+            c.fill(face,with:.color(tint))
+            c.stroke(face,with:.color(ivory),lineWidth:3)
+            c.draw(Text(glyph).font(.system(size:40,weight:.black)).foregroundColor(ink),at:CGPoint(x:0,y:-10))
+            let mark = pattern == .grow ? "分身" : pattern == .claim ? "制圧" : "消去"
+            c.draw(Text(mark).font(.system(size:16,weight:.heavy)).foregroundColor(ink),at:CGPoint(x:0,y:19))
+            return
+        }
         if self == .rainbow {
             c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
             let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))

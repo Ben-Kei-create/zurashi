@@ -130,7 +130,8 @@ print("All checks passed")
 var lesson = Lesson.board, lessonState = TurnState()
 for action in Lesson.sequence {
     assert(lessonState.actions(on:lesson).contains(action))
-    let frames = lesson.resolve(action,player:lessonState.player)
+    let frames = lesson.resolve(action,player:lessonState.player,canSpawn:false)
+    assert(lesson.items.isEmpty)
     _ = lessonState.finish(action,on:lesson)
     print(action,lesson.count(1),lesson.count(-1),Moment(player:1,frames:frames,after:lessonState).combo)
 }
@@ -337,3 +338,50 @@ lateral.items[13] = .steal
 let sequence8 = lateral.resolve(.trigger(14,.twin),player:1)
 assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
+
+assert(Item.catalog.count == 30 && !Item.catalog.contains(.rainbow))
+assert(Set(Item.catalog).count == 30 && Item.allCases.count == 31)
+let tickets = (0..<10000).map(Item.ticket)
+for slot in Item.odds {
+    assert(slot.weight > 0 && tickets.filter { $0 == slot.item }.count == slot.weight)
+}
+for item in Item.catalog {
+    let demo = item.demo
+    let trigger = demo.firstIndex { $0.action == .trigger(14,item) }!
+    assert(demo[trigger].before.stones != demo.last!.after.stones, item.rawValue)
+    assert(demo.last!.after.items.isEmpty)
+    assert(demo.last!.after == item.demo.last!.after)
+}
+assert(Item.cross.area(from:0) == [1,6])
+assert(Item.saltire.area(from:0) == [7])
+for item in [Item.cross,.saltire] {
+    var field = Board(seed:8)
+    field.stones = Array(repeating:0,count:36)
+    let area = item.area(from:14)
+    field.stones[area[0]] = Board.wild
+    field.stones[area[1]] = -1
+    _ = field.resolve(.trigger(14,item),player:1)
+    assert(field.stones[area[0]] == Board.wild)
+    assert(area.dropFirst().allSatisfy { field.stones[$0] == 1 })
+}
+var book = Archive()
+book.prepare()
+assert(book.collection.isEmpty)
+for item in Item.catalog { book.registerSpawns(item.demo) }
+assert(book.collection.isEmpty)
+for n in 1...300 {
+    var field = Board(seed:UInt64(n))
+    let frames = field.resolve(first,player:1)
+    let previous = book.collection
+    let seen = book.registerSpawns(frames)
+    assert(book.collection == previous.union(field.items.values))
+    assert(seen == field.items.values.first(where:{ !previous.contains($0) }))
+    assert(book.registerSpawns(frames) == nil)
+}
+let decodedBook = try JSONDecoder().decode(Archive.self,from:JSONEncoder().encode(book))
+assert(!book.collection.isEmpty && decodedBook.collection == book.collection)
+for seed in seeds {
+    let plain = Comeback.playable(seed:seed,known:[])!
+    assert(plain.board.items.isEmpty)
+}
+print("30 demos, 10000 tickets, collection persistence and spoiler-free puzzles OK")

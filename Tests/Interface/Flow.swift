@@ -10,19 +10,7 @@ final class Flow:XCTestCase {
             b.tap()
         }
         continueAfterFailure = false
-        press("2行3列")
-        let tip = app.descendants(matching:.any)["itemHelp"]
-        XCTAssertTrue(tip.waitForExistence(timeout:2))
-        sleep(4)
-        XCTAssertTrue(tip.exists)
-        press("3行4列")
-        XCTAssertFalse(tip.exists)
         press("3番を右")
-        XCTAssertFalse(tip.exists)
-        let twin = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "3行3列に置く")).firstMatch
-        XCTAssertTrue(twin.waitForExistence(timeout:7))
-        twin.press(forDuration:0.55)
-        XCTAssertTrue(tip.waitForExistence(timeout:2))
         press("3行3列")
         press("対局へ")
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
@@ -43,6 +31,9 @@ final class Flow:XCTestCase {
         sleep(2)
         press("閉じる")
         press("遊び方・戦績")
+        press("アイテム図鑑")
+        XCTAssertTrue(app.navigationBars["アイテム図鑑"].waitForExistence(timeout:3))
+        app.navigationBars.buttons.element(boundBy:0).tap()
         press("逆転チャレンジ")
         press("第1問")
         press("ヒント")

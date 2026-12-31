@@ -25,6 +25,125 @@ enum Item: String, CaseIterable, Codable {
     case allUp = "全体・上", allDown = "全体・下", allLeft = "全体・左", allRight = "全体・右"
     case erase = "−3", rainbow = "虹駒"
 
+    case diagonal = "斜め分身"
+    case pairX = "横分身"
+    case pairY = "縦分身"
+    case knight = "桂馬"
+    case corners = "四隅"
+    case leap = "飛び石"
+    case ring = "八方分身"
+    case cross = "十字制圧"
+    case saltire = "斜め制圧"
+    case row = "横一閃"
+    case column = "縦一閃"
+    case rising = "昇り斬り"
+    case falling = "下り斬り"
+    case border = "外周制圧"
+    case halo = "八方制圧"
+    case blast = "十字消去"
+    case xBlast = "斜め消去"
+    case rowBlast = "横消去"
+    case colBlast = "縦消去"
+
+    enum Pattern { case grow, claim, clear }
+    var pattern: Pattern? {
+        switch self {
+        case .diagonal, .pairX, .pairY, .knight, .corners, .leap, .ring: return .grow
+        case .cross, .saltire, .row, .column, .rising, .falling, .border, .halo: return .claim
+        case .blast, .xBlast, .rowBlast, .colBlast: return .clear
+        default: return nil
+        }
+    }
+    var glyph: String {
+        switch self {
+        case .diagonal: return "斜"
+        case .pairX: return "横"
+        case .pairY: return "縦"
+        case .knight: return "桂"
+        case .corners: return "隅"
+        case .leap: return "跳"
+        case .ring: return "八"
+        case .cross: return "＋"
+        case .saltire: return "×"
+        case .row: return "一"
+        case .column: return "｜"
+        case .rising: return "／"
+        case .falling: return "＼"
+        case .border: return "囲"
+        case .halo: return "王"
+        case .blast: return "＋"
+        case .xBlast: return "×"
+        case .rowBlast: return "一"
+        case .colBlast: return "｜"
+        default: return ""
+        }
+    }
+
+    func area(from i: Int) -> [Int] {
+        (0..<36).filter { j in
+            guard j != i else { return false }
+            let x = j%6, y = j/6
+            let dx = abs(x - i%6), dy = abs(y - i/6)
+            switch self {
+            case .diagonal: return dx == 1 && dy == 1
+            case .pairX: return dx == 1 && dy == 0
+            case .pairY: return dy == 1 && dx == 0
+            case .knight: return dx * dy == 2
+            case .corners: return (x == 0 || x == 5) && (y == 0 || y == 5)
+            case .leap: return dx+dy == 2 && dx*dy == 0
+            case .ring: return max(dx,dy) == 1
+            case .cross: return dx+dy == 1
+            case .saltire: return dx == 1 && dy == 1
+            case .row: return dy == 0
+            case .column: return dx == 0
+            case .rising: return x+y == i%6+i/6
+            case .falling: return x-y == i%6-i/6
+            case .border: return x == 0 || x == 5 || y == 0 || y == 5
+            case .halo: return max(dx,dy) == 1
+            case .blast: return dx+dy == 1
+            case .xBlast: return dx == 1 && dy == 1
+            case .rowBlast: return dy == 0
+            case .colBlast: return dx == 0
+            default: return false
+            }
+        }
+    }
+
+    // One ticket = 0.01% of a successful spawn, including the separate wild slot.
+    static let odds: [(item: Item, weight: Int)] = [
+        (.twin,1200),(.lift,800),(.down,800),(.left,800),(.right,800),(.steal,600),
+        (.allUp,100),(.allDown,100),(.allLeft,100),(.allRight,100),(.erase,400),
+        (.diagonal,450),
+        (.pairX,450),
+        (.pairY,450),
+        (.knight,220),
+        (.corners,90),
+        (.leap,240),
+        (.ring,50),
+        (.cross,300),
+        (.saltire,300),
+        (.row,170),
+        (.column,170),
+        (.rising,130),
+        (.falling,130),
+        (.border,10),
+        (.halo,5),
+        (.blast,160),
+        (.xBlast,160),
+        (.rowBlast,160),
+        (.colBlast,155),
+        (.rainbow,400)
+    ]
+    static let catalog = odds.map { $0.item }.filter { $0 != .rainbow }
+    static func ticket(_ number: Int) -> Item {
+        var rest = number
+        for slot in odds {
+            if rest < slot.weight { return slot.item }
+            rest -= slot.weight
+        }
+        preconditionFailure("Invalid item ticket")
+    }
+
     var sweep: Int? {
         switch self {
         case .allRight: return 0
@@ -35,8 +154,9 @@ enum Item: String, CaseIterable, Codable {
         }
     }
 
-    static func draw(using rng: inout DrawStream, classic:Bool = false) -> Item {
+    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false) -> Item {
         let value = rng.next()
+        if !classic && !legacy { return ticket(Int(value % 10000)) }
         if !classic {
             switch value % 100 {
             case 80..<88: return .erase
@@ -58,6 +178,25 @@ enum Item: String, CaseIterable, Codable {
         case .left: return "横一列を左に1マス動かす"
         case .lift: return "縦一列を上に1マス動かす"
         case .right: return "横一列を右に1マス動かす"
+        case .diagonal: return "斜め4方向の隣の空きに自分の石を作る"
+        case .pairX: return "左右の隣の空きに自分の石を作る"
+        case .pairY: return "上下の隣の空きに自分の石を作る"
+        case .knight: return "縦横に2マスと1マス離れた地点の空きに自分の石を作る"
+        case .corners: return "盤の四隅の空きに自分の石を作る"
+        case .leap: return "上下左右の2マス先の空きに自分の石を作る"
+        case .ring: return "周囲8マスの空きに自分の石を作る"
+        case .cross: return "上下左右の隣を自分の石にする"
+        case .saltire: return "斜め4方向の隣を自分の石にする"
+        case .row: return "横一列を自分の石にする"
+        case .column: return "縦一列を自分の石にする"
+        case .rising: return "右上と左下に伸びる斜め一列を自分の石にする"
+        case .falling: return "左上と右下に伸びる斜め一列を自分の石にする"
+        case .border: return "盤の外周を自分の石にする"
+        case .halo: return "周囲8マスを自分の石にする"
+        case .blast: return "上下左右の隣の相手の石を消す"
+        case .xBlast: return "斜め4方向の隣の相手の石を消す"
+        case .rowBlast: return "横一列の相手の石を消す"
+        case .colBlast: return "縦一列の相手の石を消す"
         case .steal: return "近い相手の石を最大3枚裏返す"
         }
     }
@@ -116,7 +255,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, canSpawn:Bool = true) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -134,7 +273,7 @@ struct Board: Codable, Equatable {
                     items[i] = old.items[source]
                     if stones[i] != 0 { hits.append(i) }
                 }
-                if frames.isEmpty {
+                if canSpawn && frames.isEmpty {
                     let vacant = line.filter { stones[$0] == 0 && items[$0] == nil }
                     if legacySpawn {
                         if vacant.contains(line[0]) { queue.append(.spawn(line[0])) }
@@ -150,7 +289,7 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw)
                 if token == .rainbow { stones[i] = Self.wild }
                 else { items[i] = token }
             case .trigger(let i,let item):
@@ -211,6 +350,17 @@ struct Board: Codable, Equatable {
                     }
                     targets = hits
                     for j in hits { stones[j] = player }
+                default:
+                    guard let mode = item.pattern else { continue }
+                    for j in item.area(from:i) where stones[j] != Self.wild {
+                        if mode == .clear {
+                            if stones[j] == -player { targets.append(j); stones[j] = 0 }
+                        } else if stones[j] == 0 || (mode == .claim && stones[j] == -player) {
+                            hits.append(j)
+                            targets.append(j)
+                            stones[j] = player
+                        }
+                    }
                 }
             }
             var flips = Set<Int>()
@@ -362,12 +512,11 @@ extension Record {
 
 enum Lesson {
     static var board: Board {
-        // Fixed demonstration: the first shift draws a twin at row 3, column 3.
+        // No collectible spoilers in the lesson.
         var b = Board(seed: 2)
         b.stones = Array(repeating:0,count:36)
         for i in [15,22] { b.stones[i] = 1 }
-        for i in [14,21,25,26,27,33,34] { b.stones[i] = -1 }
-        b.items = [8:.steal,20:.right]
+        for i in [14,21,33,34] { b.stones[i] = -1 }
         return b
     }
     static let sequence: [Action] = [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:5)),.land(14)]
@@ -381,12 +530,15 @@ struct Record: Codable {
     var edgeSpawnCount: Int?
     var classicItemCount: Int?
     var legacyTwinCount: Int?
+    var oldDrawCount: Int?
     mutating func migrate() {
+        if oldDrawCount == nil { oldDrawCount = moves.count }
         if legacyTwinCount == nil { legacyTwinCount = moves.count }
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        oldDrawCount = 0
         legacyTwinCount = 0
         classicItemCount = 0
         edgeSpawnCount = 0
@@ -398,7 +550,7 @@ struct Record: Codable {
         var result = [Moment]()
         for (index, action) in moves.enumerated() {
             let player = state.player
-            let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count))
+            let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count))
             _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }
@@ -441,10 +593,31 @@ struct Archive: Codable {
     var stats: [String:Stats] = [:]
     var recent: [Record] = []
 
+    var discovered: Set<Item>?
+    var collection: Set<Item> { discovered ?? [] }
+
+    @discardableResult
+    mutating func registerSpawns(_ frames: [Frame]) -> Item? {
+        var first: Item?
+        for frame in frames {
+            guard case .spawn(let cell) = frame.action,
+                  let item = frame.after.items[cell], !collection.contains(item) else { continue }
+            discovered = collection.union([item])
+            if first == nil { first = item }
+        }
+        return first
+    }
+
     var personalBests: Bool? = true
 
     mutating func prepare() {
         active.migrate()
+        if discovered == nil {
+            discovered = []
+            for record in recent + [active] {
+                for moment in record.timeline() { registerSpawns(moment.frames) }
+            }
+        }
         guard personalBests != true else { return }
         for level in Level.allCases where level != .local {
             guard var row = stats[level.rawValue] else { continue }
@@ -473,7 +646,7 @@ struct Comeback {
     let board: Board
     let solution: Action
 
-    static func build(seed: UInt64) -> Comeback? {
+    static func build(seed: UInt64, plain: Bool = false) -> Comeback? {
         var stream = DrawStream(value: seed)
         func take(_ limit: Int) -> Int { Int(stream.next() % UInt64(limit)) }
         var cells = Array(0..<36)
@@ -487,6 +660,7 @@ struct Comeback {
         let pool: [Item] = [.twin,.steal,.left,.right,.allUp,.allDown,.lift,.down]
         if take(4) == 0 { b.stones[pick()] = Board.wild }
         for _ in 0..<(1 + take(3)) { b.items[pick()] = pool[take(pool.count)] }
+        if plain { b.items.removeAll() }
         let turn = TurnState()
         var answer: Action?
         for move in turn.actions(on:b) {
@@ -643,5 +817,38 @@ struct FlipTiming {
             let index = n*(count-1)/max(1,taps-1)
             return (delay(index)+single*contact)/duration
         }
+    }
+}
+
+extension Item {
+    var percent: String {
+        let weight = Self.odds.first { $0.item == self }?.weight ?? 0
+        return String(format:"%.2f%%", Double(weight)/100)
+    }
+    var demo: [Frame] {
+        var b = Board(seed:42)
+        b.stones = Array(repeating:0,count:36)
+        b.stones[16] = 1
+        for i in [0,7,8,9,13,15,20,27,30] { b.stones[i] = -1 }
+        if self == .twin || pattern == .grow { b.stones[13] = 0; b.stones[20] = 0 }
+        b.items = [14:self]
+        return b.resolve(.land(14),player:1,canSpawn:false)
+    }
+}
+
+extension Comeback {
+    static func playable(seed: UInt64, known: Set<Item>) -> Comeback? {
+        guard let full = build(seed:seed) else { return nil }
+        if full.board.items.values.allSatisfy({ known.contains($0) }) { return full }
+        if let same = build(seed:seed,plain:true) { return same }
+        let gap = full.board.count(-1) - full.board.count(1)
+        if stages.contains(seed) {
+            let alternatives: [UInt64] = [59,24,2,58,36,100,77,141,47,12,139]
+            return build(seed:alternatives[gap-3],plain:true)
+        }
+        for offset in 0..<64 {
+            if let alt = build(seed:20000+seed*64+UInt64(offset),plain:true) { return alt }
+        }
+        return build(seed:59,plain:true)
     }
 }
