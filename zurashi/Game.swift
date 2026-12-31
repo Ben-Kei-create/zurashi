@@ -182,9 +182,13 @@ enum Item: String, CaseIterable, Codable {
         (slot.item, slot.weight - (slot.item == .twin ? 1 : 0))
     } + [(Item.secret, 1)]
     static func visibleCatalog(known:Set<Item>) -> [Item] {
-        known.contains(.secret) ? catalog : catalog.filter { $0 != .secret }
+        rankedCatalog.filter { $0 != .secret || known.contains(.secret) }
     }
     static let catalog = odds.map { $0.item }.filter { $0 != .rainbow }
+    // Sort only the library. Never reorder the replay ticket table.
+    private static let rankedCatalog = odds.filter { $0.item != .rainbow }
+        .sorted { $0.weight > $1.weight }.map { $0.item }
+    var linksNext: Bool { self == .knight || self == .leap || self == .mirror }
     static func ticket(_ number: Int) -> Item {
         ticket(number, in:odds)
     }
@@ -224,7 +228,7 @@ enum Item: String, CaseIterable, Codable {
         return [Item.twin, .twin, .lift, .down, .left, .right, .steal][Int(value % 7)]
     }
 
-    var canCast: Bool {
+    fileprivate var legacyCast: Bool {
         switch self {
         case .twin, .pairX, .pairY, .diagonal, .leap, .mirror, .steal: return true
         default: return false
@@ -273,7 +277,7 @@ enum Item: String, CaseIterable, Codable {
     }
 }
 enum Action: Equatable, Codable {
-    case cast(Int), slide(Slide), land(Int), flip([Int]), trigger(Int,Item), spawn(Int)
+    case link(Int,Int), cast(Int), slide(Slide), land(Int), flip([Int]), trigger(Int,Item), spawn(Int)
 }
 struct Frame {
     let before: Board, after: Board, action: Action
@@ -288,9 +292,9 @@ struct Board: Codable, Equatable {
         _ = copy.next() // position draw, also consumed when casting directly
         return Item.draw(using:&copy)
     }
-    func castTargets(_ player:Int) -> [Int] {
+    private func legacyTargets(_ player:Int) -> [Int] {
         let skill = nextSkill
-        guard skill.canCast, hasBothColors else { return [] }
+        guard skill.legacyCast, hasBothColors else { return [] }
         return stones.indices.filter { i in
             guard stones[i] == player else { return false }
             if skill == .steal { return true }
@@ -343,19 +347,40 @@ struct Board: Codable, Equatable {
         return line.contains { stones[$0] != stones[first] || items[$0] != items[first] }
     }
 
+    // Only a legal placement can start a link. Clones and chained effects cannot.
+    func linkedLanding(_ cell:Int, player:Int) -> [Frame]? {
+        guard items[cell]?.linksNext == true, nextSkill != .rainbow,
+              canPlace(cell,player:player) else { return nil }
+        var copy = self
+        let frames = copy.resolve(.land(cell),player:player)
+        guard copy.hasBothColors else { return nil }
+        return frames
+    }
+    func ownStones(_ player:Int) -> [Int] { stones.indices.filter { stones[$0] == player } }
+
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, canSpawn:Bool = true) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
+        var linked = false
+        if case .link(let cell,let target) = first {
+            guard let landing = linkedLanding(cell,player:player), let end = landing.last?.after,
+                  end.ownStones(player).contains(target) else { return [] }
+            self = end
+            frames = landing
+            queue = [.cast(target)]
+            linked = true
+        }
         while !queue.isEmpty {
             let action = queue.removeFirst()
             let old = self
             var hits = [Int]()
             var targets = [Int]()
             switch action {
+            case .link: return [] // expanded above
             case .cast(let i):
-                guard castTargets(player).contains(i) else { return [] }
+                guard linked || (historicalCast && legacyTargets(player).contains(i)) else { return [] }
                 _ = rng.next()
                 let skill = Item.draw(using:&rng)
                 queue.append(.trigger(i,skill))
@@ -501,13 +526,18 @@ struct TurnState: Codable {
         return board.moves(player).map(Action.land) + slides(on: board).map(Action.slide)
     }
 
-    // Puzzles and tutorials keep their original, fixed action sets.
-    func castTargets(on board:Board) -> [Int] {
-        guard !finished, streak < Self.limit, board.stones.contains(0) else { return [] }
-        return board.castTargets(player)
+    func matchActions(on board:Board) -> [Action] {
+        actions(on:board).flatMap { action -> [Action] in
+            guard case .land(let cell) = action,
+                  let end = board.linkedLanding(cell,player:player)?.last?.after else { return [action] }
+            return end.ownStones(player).map { .link(cell,$0) }
+        }
     }
     func accepts(_ action:Action, on board:Board) -> Bool {
-        if case .cast(let cell) = action { return castTargets(on:board).contains(cell) }
+        guard !finished else { return false }
+        if case .link(let cell,let target) = action {
+            return board.linkedLanding(cell,player:player)?.last?.after.ownStones(player).contains(target) == true
+        }
         return actions(on:board).contains(action)
     }
     func preview(_ action:Action, on board:Board) -> Moment? {
@@ -529,7 +559,7 @@ struct TurnState: Codable {
             last = s
             streak += 1
         case .cast: break // Only a placement restores the shared shift limit.
-        case .land:
+        case .land, .link:
             last = nil
             streak = 0
         default: preconditionFailure("Expected a player action")
@@ -547,7 +577,7 @@ struct TurnState: Codable {
     }
 
     func computer(on board: Board, level: Level = .normal, useSkills: Bool = false) -> Action? {
-        let choices = actions(on: board) + (useSkills ? castTargets(on:board).map(Action.cast) : [])
+        let choices = useSkills ? matchActions(on:board) : actions(on:board)
         if level == .easy { return choices.randomElement() }
         var top = Int.min
         var choice: Action?
@@ -569,10 +599,10 @@ struct TurnState: Codable {
                     var worst = future.player == player ? Int.min : Int.max
                     let spent: Bool
                     switch action {
-                    case .cast: spent = true
+                    case .link: spent = true
                     default: spent = frames.contains { if case .spawn = $0.action { return true }; return false }
                     }
-                    let replies = future.actions(on: next) + (useSkills && !spent ? future.castTargets(on:next).map(Action.cast) : [])
+                    let replies = useSkills && !spent ? future.matchActions(on:next) : future.actions(on:next)
                     for reply in replies {
                         var response = next
                         _ = response.resolve(reply, player: future.player, canSpawn:!useSkills)
@@ -645,6 +675,7 @@ struct Record: Codable {
     let seed: UInt64
     let level: Level
     var moves: [Action] = []
+    var pendingLanding: Int?
     // Missing in older archives. Only the pre-upgrade prefix uses edge spawning.
     var edgeSpawnCount: Int?
     var classicItemCount: Int?
@@ -678,6 +709,7 @@ struct Record: Codable {
         guard bounds.compactMap({ $0 }).allSatisfy({ (0...moves.count).contains($0) }) else { return false }
         return moves.allSatisfy { action in
             switch action {
+            case .link(let cell,let target): return (0..<36).contains(cell) && (0..<36).contains(target)
             case .land(let i), .cast(let i): return (0..<36).contains(i)
             case .slide(let s): return (0..<4).contains(s.edge) && (0..<6).contains(s.line)
             default: return false
@@ -692,7 +724,7 @@ struct Record: Codable {
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
                                        previousOdds:index < (previousOddsCount ?? moves.count),
                                        beforeSecret:index < (beforeSecretCount ?? moves.count),
-                                       legacyRules:index < (beforeNextCount ?? moves.count))
+                                       legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true)
             _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }
@@ -735,7 +767,13 @@ struct Archive: Codable {
         guard let archive = try? JSONDecoder().decode(Self.self,from:data),
               archive.active.safeToReplay, archive.recent.allSatisfy({ $0.safeToReplay }) else { return nil }
         for record in [archive.active] + archive.recent {
-            if record.timeline().contains(where:{ $0.frames.isEmpty }) { return nil }
+            let history = record.timeline()
+            if history.contains(where:{ $0.frames.isEmpty }) { return nil }
+            if let cell = record.pendingLanding {
+                let state = history.last?.after ?? TurnState()
+                let board = history.last?.frames.last?.after ?? Board(seed:record.seed)
+                guard !state.finished, board.linkedLanding(cell,player:state.player) != nil else { return nil }
+            }
         }
         return archive
     }

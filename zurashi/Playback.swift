@@ -42,7 +42,7 @@ import SwiftUI
             if Task.isCancelled { return }
             var impact = 0.45
             switch step.action {
-            case .cast:
+            case .cast, .link:
                 label = "NEXT・" + step.before.nextSkill.rawValue
                 duration = 0.24
             case .trigger(_,let item):

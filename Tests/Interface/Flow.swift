@@ -26,7 +26,8 @@ final class Flow:XCTestCase {
         press("1P")
         press("やさしい")
         press("スタート")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'NEXT'")).firstMatch.waitForExistence(timeout:4))
+        XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH 'NEXT'")).firstMatch.waitForExistence(timeout:4))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'NEXT'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
         press("操作ガイド")
         XCTAssertTrue(app.buttons["3番を右へ"].waitForExistence(timeout:2))
@@ -78,7 +79,8 @@ final class Flow:XCTestCase {
         for _ in 0..<45 {
             if app.buttons["もう一局"].exists {break}
             let legal = app.buttons.matching(NSPredicate(format:"label CONTAINS '列に置く' AND enabled == true")).firstMatch
-            if legal.exists {legal.tap()} else {
+            let target = app.buttons.matching(NSPredicate(format:"label CONTAINS 'で発動'")).firstMatch
+            if target.exists {target.tap()} else if legal.exists {legal.tap()} else {
                 let slide = app.buttons.matching(NSPredicate(format:"label CONTAINS '番を' AND enabled == true")).firstMatch
                 if slide.exists {slide.tap()}
             }

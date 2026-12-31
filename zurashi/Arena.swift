@@ -208,6 +208,9 @@ struct Arena: View {
                 scale = reduced ? 1 : 1.08
             }
             switch frame?.action {
+            case .cast(let j) where i == j:
+                burst(&g,p,t,neon)
+                scale = 1 + sin(.pi*t)*0.18
             case .spawn(let j) where i == j:
                 item = board.items[i]
                 stone = board.stones[i]
@@ -404,15 +407,46 @@ extension Item {
 
     var artwork: Image {
         switch self {
-        case .twin: return Image("PowerTwin")
-        case .down,.allDown: return Image("PowerDown")
-        case .left,.allLeft: return Image("PowerLeft")
-        case .lift,.allUp: return Image("PowerLift")
-        case .right,.allRight: return Image("PowerRight")
-        case .steal: return Image("PowerSteal")
         case .rainbow: return piece(-1)
-        case .erase: return Image("PowerTwin")
-        default: return Image(systemName:"seal.fill")
+        case .twin: return Image("PowerTwin")
+        case .steal: return Image("PowerSteal")
+        case .lift: return Image("PowerLift")
+        case .left: return Image("PowerLeft")
+        case .right: return Image("PowerRight")
+        case .down: return Image("PowerDown")
+        case .allDown: return Image("SkillAllDown")
+        case .allLeft: return Image("SkillAllLeft")
+        case .allRight: return Image("SkillAllRight")
+        case .allUp: return Image("SkillAllUp")
+        case .bishop: return Image("SkillBishop")
+        case .blast: return Image("SkillBlast")
+        case .border: return Image("SkillBorder")
+        case .colBlast: return Image("SkillColBlast")
+        case .column: return Image("SkillColumn")
+        case .corners: return Image("SkillCorners")
+        case .cross: return Image("SkillCross")
+        case .diagonal: return Image("SkillDiagonal")
+        case .erase: return Image("SkillErase")
+        case .falling: return Image("SkillFalling")
+        case .fortress: return Image("SkillFortress")
+        case .halo: return Image("SkillHalo")
+        case .heart: return Image("SkillHeart")
+        case .knight: return Image("SkillKnight")
+        case .knightBlast: return Image("SkillKnightBlast")
+        case .leap: return Image("SkillLeap")
+        case .mirror: return Image("SkillMirror")
+        case .nova: return Image("SkillNova")
+        case .pairX: return Image("SkillPairX")
+        case .pairY: return Image("SkillPairY")
+        case .ring: return Image("SkillRing")
+        case .rising: return Image("SkillRising")
+        case .rook: return Image("SkillRook")
+        case .row: return Image("SkillRow")
+        case .rowBlast: return Image("SkillRowBlast")
+        case .saltire: return Image("SkillSaltire")
+        case .secret: return Image("SkillSecret")
+        case .skipX: return Image("SkillSkipX")
+        case .xBlast: return Image("SkillXBlast")
         }
     }
 
@@ -421,27 +455,6 @@ extension Item {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
         let box = CGRect(x:-41,y:-41,width:82,height:82)
-        if self == .secret {
-            c.fill(Path(ellipseIn:box),with:.color(ink))
-            c.stroke(Path(ellipseIn:box),with:.color(neon),lineWidth:4)
-            var rays = c
-            for _ in 0..<8 {
-                rays.fill(Path(roundedRect:CGRect(x:-2,y:-38,width:4,height:10),cornerRadius:2),with:.color(vermilion))
-                rays.rotate(by:.degrees(45))
-            }
-            c.draw(Text(glyph).font(.system(size:40,weight:.black)).foregroundColor(ivory),at:.zero)
-            return
-        }
-        if let pattern {
-            let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:71),cornerRadius:16)
-            c.fill(Path(roundedRect:box,cornerRadius:16),with:.color(ink))
-            c.fill(face,with:.color(tint))
-            c.stroke(face,with:.color(ivory),lineWidth:3)
-            c.draw(Text(glyph).font(.system(size:40,weight:.black)).foregroundColor(ink),at:CGPoint(x:0,y:-10))
-            let mark = pattern == .grow ? "分身" : pattern == .claim ? "制圧" : "消去"
-            c.draw(Text(mark).font(.system(size:16,weight:.heavy)).foregroundColor(ink),at:CGPoint(x:0,y:19))
-            return
-        }
         if self == .rainbow {
             c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
             let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))
@@ -466,20 +479,18 @@ extension Item {
             c.fill(Path(ellipseIn:CGRect(x:-6,y:-4,width:12,height:8)),with:.color(.black))
             return
         }
-        if let edge = movementEdge {
-            ShiftMark.draw(c,edge:edge,style:sweep == nil ? .tile : .gold)
-            if sweep != nil {
-                c.fill(Path(ellipseIn:CGRect(x:9,y:-45,width:36,height:36)),with:.color(ink))
-                c.draw(Text("全").font(.system(size:25,weight:.black)).foregroundColor(neon),at:CGPoint(x:27,y:-27))
-            }
-            return
-        }
         c.draw(artwork,in:box)
-        if self == .erase {
-            let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:66),cornerRadius:15)
-            c.fill(face,with:.color(Color(red:0.58,green:0.075,blue:0.14)))
-            c.stroke(face,with:.color(ivory),lineWidth:2)
-            c.draw(Text("−3").font(.system(size:44,weight:.black,design:.rounded)).foregroundColor(ivory),at:CGPoint(x:0,y:-6))
+        if let edge = movementEdge, sweep == nil {
+            let arrow = ["→","←","↓","↑"][edge]
+            c.fill(Path(roundedRect:CGRect(x:-25,y:-20,width:50,height:40),cornerRadius:12),with:.color(ivory))
+            c.draw(Text(arrow).font(.system(size:39,weight:.black)).foregroundColor(ink),at:.zero)
+        }
+        if linksNext {
+            let center = CGPoint(x:26,y:-26)
+            c.fill(Path(ellipseIn:CGRect(x:8,y:-44,width:36,height:36)),with:.color(ink))
+            var bolt = c.resolve(Image(systemName:"bolt.fill"))
+            bolt.shading = .color(neon)
+            c.draw(bolt,in:CGRect(x:center.x-10,y:center.y-13,width:20,height:26))
         }
     }
 

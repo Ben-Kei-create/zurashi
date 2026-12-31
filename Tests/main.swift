@@ -446,7 +446,11 @@ for seed in seeds {
 }
 print("39 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")
 
-var castKinds = Set<Item>()
+let ranked = Item.visibleCatalog(known:[.secret])
+let weights = Dictionary(uniqueKeysWithValues:Item.odds.map { ($0.item,$0.weight) })
+assert(zip(ranked,ranked.dropFirst()).allSatisfy { weights[$0]! >= weights[$1]! })
+assert(ranked.last == .secret && ranked.count == 39)
+var linkedSkills = Set<Item>()
 for seed in 1...600 {
     let field = Board(seed:UInt64(seed))
     let skill = field.nextSkill
@@ -458,41 +462,42 @@ for seed in 1...600 {
     normal.items[8] = .erase
     _ = normal.resolve(.land(8),player:1)
     assert(normal.nextSkill == skill)
-    var state = TurnState()
-    assert(!state.accepts(.cast(14),on:field) && !state.accepts(.cast(-1),on:field))
-    if skill == .mirror {
-        assert(state.castTargets(on:field).isEmpty)
-        var openMirror = field
-        openMirror.stones[20] = 0
-        let copied = state.preview(.cast(15),on:openMirror)!
-        assert(copied.frames.last!.after.stones[20] == 1)
-        castKinds.insert(skill)
-        continue
+    let state = TurnState()
+    assert(!state.accepts(.cast(15),on:field) && state.preview(.cast(15),on:field) == nil)
+    if skill == .twin {
+        var oldRecord = Record(.local,seed:UInt64(seed))
+        oldRecord.moves = [.cast(15)]
+        assert(!oldRecord.timeline()[0].frames.isEmpty)
     }
-    guard let i = state.castTargets(on:field).first else {continue}
-    castKinds.insert(skill)
-    let cast = Action.cast(i)
-    let moment = state.preview(cast,on:field)!
-    assert(moment.frames[1].action == .trigger(i,skill))
-    let end = moment.frames.last!.after
-    assert(end.nextSkill == shifted.nextSkill)
-    var record = Record(.local,seed:UInt64(seed))
-    record.moves = [cast]
-    let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(record))
-    assert(restored.timeline().last!.frames.last!.after == end)
-    var album = Archive()
-    assert(album.registerSpawns(moment.frames) == skill)
-    assert(album.registerSpawns(moment.frames) == nil)
-    _ = state.finish(cast,on:end)
-    assert(state.streak == 0)
+    for key in [Item.knight,.leap,.mirror] {
+        var origin = field
+        origin.stones[35] = -1; origin.stones[0] = -1
+        origin.items[8] = key
+        let landing = origin.linkedLanding(8,player:1)
+        if skill == .rainbow { assert(landing == nil); continue }
+        let landed = landing!.last!.after
+        let targets = landed.ownStones(1)
+        assert(targets.contains(8) && targets.contains(14))
+        assert(!state.accepts(.link(8,35),on:origin))
+        for target in targets {
+            let action = Action.link(8,target)
+            let result = state.preview(action,on:origin)!
+            let trigger = result.frames[landing!.count]
+            assert(trigger.action == .cast(target) && trigger.before == landed)
+            assert(result.frames.last!.after.nextSkill == shifted.nextSkill)
+            var album = Archive()
+            assert(album.registerSpawns(result.frames) == skill)
+            linkedSkills.insert(key)
+        }
+    }
 }
-assert(castKinds.count == 7)
+assert(linkedSkills.count == 3)
 var chain15 = Board(seed:5)
 chain15.stones = Array(repeating:0,count:36)
 chain15.items = [13:.right,15:.pairY]
 let chainFrames = chain15.resolve(.trigger(14,.twin),player:1)
 assert(chainFrames.contains { $0.action == .trigger(16,.pairY) })
-print("NEXT parity, random removal isolation, seven casts, replay, unlocks and moving combos OK")
+print("NEXT parity, random removal isolation, placement links, replay, unlocks and moving combos OK")
 
 
 for n in 1...40 {
@@ -520,3 +525,28 @@ for invalid in [Action.slide(Slide(edge:-1,line:2)),.land(100),.cast(-1),.trigge
 let cleanData = try JSONEncoder().encode(persistedRare)
 assert(Archive.restore(cleanData)?.collection == [.secret])
 print("Archive validation OK")
+var linkedGames = 0
+for seed in 1...10000 {
+    var album = Archive()
+    album.active = Record(.local,seed:UInt64(seed))
+    var b = Board(seed:UInt64(seed))
+    var state = TurnState()
+    _ = b.resolve(first,player:1)
+    _ = state.finish(first,on:b)
+    album.active.moves = [first]
+    guard let cell = b.items.keys.first, let landed = b.linkedLanding(cell,player:state.player)?.last?.after else {continue}
+    album.active.pendingLanding = cell
+    let data = try JSONEncoder().encode(album)
+    let loaded = Archive.restore(data)!
+    assert(loaded.active.pendingLanding == cell)
+    let move = Action.link(cell,landed.ownStones(state.player)[0])
+    let result = state.preview(move,on:b)!
+    album.active.pendingLanding = nil
+    album.active.moves.append(move)
+    let history = album.active.timeline()
+    assert(history.count == 2 && history.last!.frames.last!.after == result.frames.last!.after)
+    linkedGames += 1
+    if linkedGames >= 10 { break }
+}
+assert(linkedGames > 0)
+print("Saved target selection and linked replay OK")

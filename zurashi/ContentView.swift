@@ -55,7 +55,8 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.recovery") private var recovery = Data()
     @State private var choosingMode = false
     @State private var showSkills = false
-    @State private var casting = false
+    @State private var linkOrigin: Board?
+    private var casting: Bool { archive.active.pendingLanding != nil && !busy }
     @State private var animatingNext: Item?
     @State private var notice = ""
     @AppStorage("sound") private var sound = true
@@ -76,8 +77,11 @@ private struct MatchScreen: View {
             if !playback.label.isEmpty { return playback.label }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
-        if casting { return "光る自分の石をタップして発動（1手）" }
+        if casting { return "NEXT発動！ 光る自分の石を1つ選択" }
         if !note.isEmpty { return "自動パス" }
+        if board.nextSkill != .rainbow && moves.contains(where:{ board.items[$0]?.linksNext == true }) {
+            return "稲妻マークに置くと、自分の石でNEXT発動"
+        }
         if turns.streak == 2 { return "石を置くと、また2回ズラせます" }
         let wild = board.stones.filter { $0 == Board.wild }.count
         if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
@@ -145,11 +149,16 @@ private struct MatchScreen: View {
                 archive.complete(board, best: best)
                 save()
             }
+            if let cell = archive.active.pendingLanding,
+               let landed = board.linkedLanding(cell,player:turn)?.last?.after {
+                linkOrigin = board
+                playback.board = landed
+            }
             if canResume { resumeMatch() }
             ready = true
         }
     }
-    private var canResume: Bool { !turns.finished && !archive.active.moves.isEmpty }
+    private var canResume: Bool { !turns.finished && (!archive.active.moves.isEmpty || archive.active.pendingLanding != nil) }
 
     private var titleScreen: some View {
         GeometryReader { geo in
@@ -269,12 +278,12 @@ private struct MatchScreen: View {
         playback.explain(nil)
         choosingCPU = false
         choosingMode = false
-        casting = false
         menu = false
         atTitle = true
     }
     private func refreshMatch() {
         guard canResume, !playback.busy else { return }
+        linkOrigin = nil
         archive.active = Record(.normal)
         playback.board = Board(seed:archive.active.seed)
         turns = TurnState()
@@ -346,7 +355,7 @@ private struct MatchScreen: View {
                 }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:guides && !casting,castCells:casting ? turns.castTargets(on:board) : [],play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:guides && !casting,castCells:casting ? board.ownStones(turn) : [],play:play)
                 .frame(width:w,height:w)
             HStack(spacing:w*0.03) {
                 VStack(spacing:0) {
@@ -396,19 +405,8 @@ private struct MatchScreen: View {
     private func nextBox(_ w:CGFloat) -> some View {
         let skill = animatingNext ?? board.nextSkill
         let hidden = skill == .secret && (!archive.collection.contains(skill) || animatingNext != nil)
-        let usable = !busy && !turns.castTargets(on:board).isEmpty
-        let prompt = casting ? "キャンセル" : usable ? "石に使う" : "シフトで出現"
-        return Button {
-            if usable {
-                playback.explain(nil)
-                casting.toggle()
-                if sound { playback.effects.pop() }
-                if haptic { playback.effects.tipImpact() }
-            } else if !hidden {
-                playback.explain(nil,next:playback.tip == skill ? nil : skill)
-            }
-        } label: {
-            VStack(spacing:1) {
+        let prompt = casting ? "発動先を選択" : "次のシフト"
+        return VStack(spacing:1) {
                 Text("NEXT").tracking(1.6).font(.lubri(w*0.033))
                 if hidden {
                     Text("？").font(.lubri(w*0.08)).frame(height:w*0.102)
@@ -418,14 +416,14 @@ private struct MatchScreen: View {
                 Text(hidden ? "？？？" : skill.rawValue).font(.lubri(w*0.034))
                 Text(prompt).font(.lubri(w*0.029))
             }.lineLimit(1).minimumScaleFactor(0.68)
-                .foregroundStyle(casting ? ink : usable ? neon : ivory)
+                .foregroundStyle(casting ? ink : ivory)
                 .frame(width:w*0.255,height:w*0.235)
                 .background(casting ? neon : cocoa,in:RoundedRectangle(cornerRadius:14))
-                .overlay { RoundedRectangle(cornerRadius:14).stroke(usable ? neon : ivory.opacity(0.35),lineWidth:usable ? 2 : 1) }
-        }.buttonStyle(.plain).disabled(busy)
+                .overlay { RoundedRectangle(cornerRadius:14).stroke(casting ? neon : ivory.opacity(0.35),lineWidth:casting ? 2 : 1) }
+            .allowsHitTesting(false)
+            .accessibilityElement(children:.ignore)
             .accessibilityLabel(Text("NEXT " + (hidden ? "未発見" : skill.rawValue) + " " + prompt))
             .animation(guideFade(reduced),value:casting)
-            .disabled(hidden)
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
         let active = turn == p
@@ -536,7 +534,7 @@ private struct MatchScreen: View {
                     }
                     Section("NEXT・スキル") {
                         Text("NEXTは両者共通。列に空きがないときは次に持ち越します。")
-                        Text("「石に使う」が出たらNEXTを押し、光る自分の石をタップ。1手使って即発動します。もう一度NEXTで取り消せます。ズラしの残り回数は回復しません。")
+                        Text("稲妻マークのスキルに石を置くと、通常の効果のあと、自分の石を1つ選んでNEXTを発動できます。追加の手番は使いません。虹駒は対象外です。")
                         Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
                         Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
                         Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
@@ -577,7 +575,7 @@ private struct MatchScreen: View {
         playback.explain(nil)
         menu = false
         pending = nil
-        casting = false
+        linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
         archive.active = Record(l)
@@ -588,11 +586,31 @@ private struct MatchScreen: View {
         save()
     }
     func play(_ action:Action) {
-        guard !atTitle && !busy && !menu && reel == nil && turns.accepts(action,on:board) else {return}
-        casting = false
+        guard !atTitle && !busy && !menu && reel == nil else { return }
+        let move: Action
+        if let cell = archive.active.pendingLanding {
+            guard case .cast(let target) = action, let origin = linkOrigin,
+                  turns.accepts(.link(cell,target),on:origin) else { return }
+            move = .link(cell,target)
+        } else {
+            guard turns.accepts(action,on:board) else { return }
+            if case .land(let cell) = action, let landing = board.linkedLanding(cell,player:turn) {
+                note = ""
+                linkOrigin = board
+                archive.active.pendingLanding = cell
+                save()
+                playback.busy = true
+                Task { @MainActor in
+                    await playback.animate(landing,reduced:reduced,sound:sound,haptic:haptic)
+                    playback.busy = false
+                }
+                return
+            }
+            move = action
+        }
         playback.busy = true
         Task { @MainActor in
-            await apply(action)
+            await apply(move)
             await respond()
         }
     }
@@ -607,8 +625,14 @@ private struct MatchScreen: View {
     }
     func apply(_ action:Action) async {
         note = ""
-        guard let moment = turns.preview(action,on:board), let end = moment.frames.last?.after else {return}
+        guard let moment = turns.preview(action,on:linkOrigin ?? board), let end = moment.frames.last?.after else {return}
         let frames = moment.frames
+        let remaining = linkOrigin == nil ? frames : Array(frames.drop { frame in
+            if case .cast = frame.action { return false }
+            return true
+        })
+        archive.active.pendingLanding = nil
+        linkOrigin = nil
         animatingNext = board.nextSkill
         if level.credits(moment.player) { best = max(best,moment.combo) }
         let discovery = archive.registerSpawns(frames)
@@ -618,7 +642,7 @@ private struct MatchScreen: View {
         let skipped = nextTurn.finish(action,on:end)
         if nextTurn.finished { archive.complete(end,best:best) }
         save()
-        await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
+        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic)
         playback.board = end
         animatingNext = nil
         turns = nextTurn
@@ -1052,20 +1076,21 @@ private struct ItemBook: View {
                     Text("\(known.count) / \(entries.count)").foregroundStyle(neon).monospacedDigit()
                 }
                 ProgressView(value:Double(known.count),total:Double(entries.count)).tint(neon)
-                Text("対局で盤面に出るか、NEXTから直接使うと登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
+                Text("出現率の高い順に並んでいます。盤面に出るか、NEXT連携で発動すると登録されます。虹駒は対象外です。")
                     .font(.lubri(16)).foregroundStyle(ivory)
                 LazyVGrid(columns:columns,spacing:10) {
                     ForEach(entries.indices,id:\.self) { i in
                         let item = entries[i]
+                        let number = Item.catalog.firstIndex(of:item) ?? i
                         if known.contains(item) {
                             NavigationLink {
                                 ItemDemo(item:item)
                             } label: {
-                                tile(i,item)
+                                tile(number,item)
                             }.buttonStyle(.plain)
                         } else {
-                            tile(i,nil).accessibilityElement(children:.ignore)
-                                .accessibilityLabel("番号\(i+1)、未発見")
+                            tile(number,nil).accessibilityElement(children:.ignore)
+                                .accessibilityLabel("番号\(number+1)、未発見")
                         }
                     }
                 }
@@ -1078,12 +1103,13 @@ private struct ItemBook: View {
             if let item {
                 item.badge.frame(width:58,height:58)
                 Text(item.rawValue).foregroundStyle(neon)
+                Text(item.percent).font(.caption.monospacedDigit()).foregroundStyle(ivory)
             } else {
                 Image(systemName:"lock.fill").font(.title2).frame(width:58,height:58)
                 Text("未発見")
             }
         }.font(.lubri(16)).lineLimit(1).minimumScaleFactor(0.75)
-            .frame(maxWidth:.infinity,minHeight:118)
+            .frame(maxWidth:.infinity,minHeight:148)
             .background(item == .secret ? ink : cocoa,in:RoundedRectangle(cornerRadius:16))
             .overlay(RoundedRectangle(cornerRadius:16).stroke(item == nil ? ivory.opacity(0.1) : neon.opacity(item == .secret ? 1 : 0.55),lineWidth:item == .secret ? 2 : 1))
             .opacity(item == nil ? 0.55 : 1)
@@ -1106,7 +1132,7 @@ private struct ItemDemo: View {
                     VStack(alignment:.leading,spacing:6) {
                         Text("出現率  \(item.percent)").foregroundStyle(neon)
                         Text(item.detail).font(.lubri(19))
-                        if item.canCast { Text("NEXTから自分の石にも使えます").font(.caption).foregroundStyle(neon) }
+                        if item.linksNext { Text("⚡ 着手後、自分の石を選んでNEXTも発動（虹駒を除く）").font(.caption).foregroundStyle(neon) }
                     }
                     Spacer()
                 }.padding(.horizontal)
