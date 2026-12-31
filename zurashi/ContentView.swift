@@ -51,7 +51,7 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
-    @AppStorage("seenItemBook") private var seenSwipeUpdate = false
+    @AppStorage("seenItemBook38") private var seenBookUpdate = false
     @State private var showUpdate = false
     @State private var notice = ""
     @AppStorage("learned") private var learned = false
@@ -108,7 +108,7 @@ private struct MatchScreen: View {
             NavigationStack {
                 List {
                     Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
-                    Text("アイテム図鑑は全30種類。対局で出会うと、図鑑で効果を再生できます。")
+                    Text("アイテム図鑑は全\(Item.catalog.count)種類。対局で出会うと、図鑑で効果を再生できます。")
                     Text("虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
                     Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
                 }.navigationTitle("新しい遊び方")
@@ -311,9 +311,9 @@ private struct MatchScreen: View {
                 .animation(guideFade(reduced),value:turn)
             }.itemHelp(playback.tip)
             Spacer(minLength:0)
-            if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !busy {
-                Button("新登場！ アイテム図鑑") {
-                    seenSwipeUpdate = true
+            if learned && !seenBookUpdate && archive.active.moves.isEmpty && !busy {
+                Button("アイテム図鑑に8種類追加！") {
+                    seenBookUpdate = true
                     showUpdate = true
                 }.font(.lubri(15)).foregroundStyle(neon)
             }
@@ -387,7 +387,7 @@ private struct MatchScreen: View {
                         HStack {
                             Label("アイテム図鑑", systemImage:"book.closed.fill")
                             Spacer()
-                            Text("\(archive.collection.count) / 30").foregroundStyle(neon)
+                            Text("\(archive.collection.count) / \(Item.catalog.count)").foregroundStyle(neon)
                         }
                     }
                     NavigationLink("逆転レッスン・3手で体験") {
@@ -481,7 +481,7 @@ private struct MatchScreen: View {
         guard !atTitle && !busy && !menu && reel == nil && turns.actions(on:board).contains(action) else {return}
         playback.busy = true
         Task { @MainActor in
-            seenSwipeUpdate = true
+            seenBookUpdate = true
             await apply(action)
             await respond()
         }
@@ -512,7 +512,7 @@ private struct MatchScreen: View {
         }
         save()
         if let item = discovery, !turns.finished {
-            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/30"
+            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/\(Item.catalog.count)"
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -932,9 +932,9 @@ private struct ItemBook: View {
                 HStack {
                     Text("発見したアイテム").font(.lubri(21))
                     Spacer()
-                    Text("\(known.count) / 30").foregroundStyle(neon).monospacedDigit()
+                    Text("\(known.count) / \(Item.catalog.count)").foregroundStyle(neon).monospacedDigit()
                 }
-                ProgressView(value:Double(known.count),total:30).tint(neon)
+                ProgressView(value:Double(known.count),total:Double(Item.catalog.count)).tint(neon)
                 Text("対局で盤面に出ると登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
                     .font(.lubri(16)).foregroundStyle(ivory)
                 LazyVGrid(columns:columns,spacing:10) {

@@ -339,9 +339,31 @@ let sequence8 = lateral.resolve(.trigger(14,.twin),player:1)
 assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
-assert(Item.catalog.count == 30 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 30 && Item.allCases.count == 31)
-let tickets = (0..<10000).map(Item.ticket)
+assert(Item.catalog.count == 38 && !Item.catalog.contains(.rainbow))
+assert(Set(Item.catalog).count == 38 && Item.allCases.count == 39)
+assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
+assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
+assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
+assert(Item.skipX.area(from:14) == [0,4,24,28])
+assert(Item.knightBlast.area(from:0) == [8,13])
+assert(Item.heart.area(from:0) == [14,15,20,21])
+assert(Item.fortress.area(from:0) == [5,30,35])
+assert(Item.bishop.area(from:14).count == 9 && Item.rook.area(from:14).count == 10)
+assert(Item.nova.area(from:14).count == 19 && Item.nova.area(from:0).count == 15)
+for n in 1...200 {
+    var prior = Record(.local,seed:UInt64(n))
+    prior.previousOddsCount = nil
+    prior.moves = [first]
+    var board12 = Board(seed:prior.seed)
+    _ = board12.resolve(first,player:1,previousOdds:true)
+    var loaded = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(prior))
+    assert(loaded.timeline().last!.frames.last!.after == board12)
+    loaded.migrate()
+    loaded.moves.append(second)
+    _ = board12.resolve(second,player:-1)
+    assert(loaded.timeline().last!.frames.last!.after == board12)
+}
+let tickets = (0..<Item.ticketCount).map(Item.ticket)
 for slot in Item.odds {
     assert(slot.weight > 0 && tickets.filter { $0 == slot.item }.count == slot.weight)
 }
@@ -384,4 +406,4 @@ for seed in seeds {
     let plain = Comeback.playable(seed:seed,known:[])!
     assert(plain.board.items.isEmpty)
 }
-print("30 demos, 10000 tickets, collection persistence and spoiler-free puzzles OK")
+print("38 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")
