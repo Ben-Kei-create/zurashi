@@ -53,13 +53,14 @@ enum Item: String, CaseIterable, Codable {
     case bishop = "双斜一閃"
     case rook = "十字一閃"
     case nova = "八方天翔"
+    case secret = "天衣無縫"
 
     enum Pattern { case grow, claim, clear }
     var pattern: Pattern? {
         switch self {
         case .mirror, .skipX: return .grow
         case .knightBlast: return .clear
-        case .heart, .fortress, .bishop, .rook, .nova: return .claim
+        case .heart, .fortress, .bishop, .rook, .nova, .secret: return .claim
         case .diagonal, .pairX, .pairY, .knight, .corners, .leap, .ring: return .grow
         case .cross, .saltire, .row, .column, .rising, .falling, .border, .halo: return .claim
         case .blast, .xBlast, .rowBlast, .colBlast: return .clear
@@ -76,6 +77,7 @@ enum Item: String, CaseIterable, Codable {
         case .bishop: return "角"
         case .rook: return "車"
         case .nova: return "天"
+        case .secret: return "極"
         case .diagonal: return "斜"
         case .pairX: return "横"
         case .pairY: return "縦"
@@ -112,7 +114,7 @@ enum Item: String, CaseIterable, Codable {
             case .fortress: return (x == 0 || x == 5) && (y == 0 || y == 5)
             case .bishop: return dx == dy
             case .rook: return dx == 0 || dy == 0
-            case .nova: return dx == 0 || dy == 0 || dx == dy
+            case .nova, .secret: return dx == 0 || dy == 0 || dx == dy
             case .diagonal: return dx == 1 && dy == 1
             case .pairX: return dx == 1 && dy == 0
             case .pairY: return dy == 1 && dx == 0
@@ -164,7 +166,7 @@ enum Item: String, CaseIterable, Codable {
     ]
     // One ticket = 0.001% of successful spawns. Preserve existing book numbers.
     static let ticketCount = 100_000
-    static let odds: [(item: Item, weight: Int)] = [
+    private static let odds38: [(item: Item, weight: Int)] = [
         (.twin,12000),(.lift,9500),(.down,9500),(.left,9500),(.right,9500),(.steal,3000),
         (.allUp,500),(.allDown,500),(.allLeft,500),(.allRight,500),(.erase,2300),
         (.diagonal,6500),(.pairX,8000),(.pairY,8000),(.knight,700),(.corners,180),
@@ -175,6 +177,13 @@ enum Item: String, CaseIterable, Codable {
         (.bishop,20),(.rook,10),(.nova,5),
         (.rainbow,4000)
     ]
+    // Transfer one ticket from twin. Keep 1–38 in their original book order.
+    static let odds: [(item: Item, weight: Int)] = odds38.map { slot in
+        (slot.item, slot.weight - (slot.item == .twin ? 1 : 0))
+    } + [(Item.secret, 1)]
+    static func visibleCatalog(known:Set<Item>) -> [Item] {
+        known.contains(.secret) ? catalog : catalog.filter { $0 != .secret }
+    }
     static let catalog = odds.map { $0.item }.filter { $0 != .rainbow }
     static func ticket(_ number: Int) -> Item {
         ticket(number, in:odds)
@@ -198,11 +207,11 @@ enum Item: String, CaseIterable, Codable {
         }
     }
 
-    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false) -> Item {
+    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false) -> Item {
         let value = rng.next()
         if !classic && !legacy {
             if previous { return ticket(Int(value % 10000), in:previousOdds) }
-            return ticket(Int(value % UInt64(ticketCount)))
+            return ticket(Int(value % UInt64(ticketCount)), in:beforeSecret ? odds38 : odds)
         }
         if !classic {
             switch value % 100 {
@@ -232,6 +241,7 @@ enum Item: String, CaseIterable, Codable {
         case .fortress: return "盤の四隅を自分の石にする"
         case .bishop: return "斜め4方向を盤の端まで自分の石にする"
         case .rook: return "上下左右を盤の端まで自分の石にする"
+        case .secret: return "縦横斜めの端まで相手の石を奪い、空きにも自分の石を置く"
         case .nova: return "縦・横・斜めの8方向を盤の端まで自分の石にする"
         case .diagonal: return "斜め4方向の隣の空きに自分の石を作る"
         case .pairX: return "左右の隣の空きに自分の石を作る"
@@ -310,7 +320,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, canSpawn:Bool = true) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, canSpawn:Bool = true) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -344,7 +354,7 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret)
                 if token == .rainbow { stones[i] = Self.wild }
                 else { items[i] = token }
             case .trigger(let i,let item):
@@ -587,7 +597,9 @@ struct Record: Codable {
     var legacyTwinCount: Int?
     var oldDrawCount: Int?
     var previousOddsCount: Int?
+    var beforeSecretCount: Int?
     mutating func migrate() {
+        if beforeSecretCount == nil { beforeSecretCount = moves.count }
         if previousOddsCount == nil { previousOddsCount = moves.count }
         if oldDrawCount == nil { oldDrawCount = moves.count }
         if legacyTwinCount == nil { legacyTwinCount = moves.count }
@@ -595,6 +607,7 @@ struct Record: Codable {
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+        beforeSecretCount = 0
         previousOddsCount = 0
         oldDrawCount = 0
         legacyTwinCount = 0
@@ -609,7 +622,8 @@ struct Record: Codable {
         for (index, action) in moves.enumerated() {
             let player = state.player
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
-                                       previousOdds:index < (previousOddsCount ?? moves.count))
+                                       previousOdds:index < (previousOddsCount ?? moves.count),
+                                       beforeSecret:index < (beforeSecretCount ?? moves.count))
             _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }

@@ -281,9 +281,18 @@ struct Arena: View {
         if case .trigger(let j,let kind) = frame?.action,
            kind == .twin || kind.pattern == .grow || kind.pattern == .claim {
             let origin = point(j)
-            let u = 1-pow(max(0,1-t/0.72),2)
             for i in frame?.targets ?? [] {
                 let target = point(i)
+                let distance = max(abs(i%6-j%6),abs(i/6-j/6))
+                let delay = kind == .secret ? Double(distance-1)*0.08 : 0
+                let progress = max(0,(t-delay)/(0.72-delay))
+                let u = 1-pow(max(0,1-progress),2)
+                if kind == .secret {
+                    let pulse = min(1,max(0,(t-delay-0.32)/0.36))
+                    let size = 60+36*pulse
+                    g.stroke(box(target,size,size,size/2),with:.color(ivory.opacity(sin(.pi*pulse))),lineWidth:6)
+                    if t < delay { continue }
+                }
                 let x = origin.x+(target.x-origin.x)*u
                 let y = origin.y+(target.y-origin.y)*u
                 var trail = Path()
@@ -404,6 +413,17 @@ extension Item {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
         let box = CGRect(x:-41,y:-41,width:82,height:82)
+        if self == .secret {
+            c.fill(Path(ellipseIn:box),with:.color(ink))
+            c.stroke(Path(ellipseIn:box),with:.color(neon),lineWidth:4)
+            var rays = c
+            for _ in 0..<8 {
+                rays.fill(Path(roundedRect:CGRect(x:-2,y:-38,width:4,height:10),cornerRadius:2),with:.color(vermilion))
+                rays.rotate(by:.degrees(45))
+            }
+            c.draw(Text(glyph).font(.system(size:40,weight:.black)).foregroundColor(ivory),at:.zero)
+            return
+        }
         if let pattern {
             let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:71),cornerRadius:16)
             c.fill(Path(roundedRect:box,cornerRadius:16),with:.color(ink))

@@ -339,8 +339,8 @@ let sequence8 = lateral.resolve(.trigger(14,.twin),player:1)
 assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
-assert(Item.catalog.count == 38 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 38 && Item.allCases.count == 39)
+assert(Item.catalog.count == 39 && !Item.catalog.contains(.rainbow))
+assert(Set(Item.catalog).count == 39 && Item.allCases.count == 40)
 assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
 assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
 assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
@@ -363,6 +363,44 @@ for n in 1...200 {
     _ = board12.resolve(second,player:-1)
     assert(loaded.timeline().last!.frames.last!.after == board12)
 }
+let visible = Item.visibleCatalog(known:[])
+assert(visible.count == 38 && visible.last == .nova && !visible.contains(.secret))
+assert(Item.visibleCatalog(known:Set(visible)) == visible)
+assert(Item.visibleCatalog(known:[.secret]) == visible + [.secret])
+assert(Item.secret.percent == "0.001%")
+for player in [1,-1] {
+    for origin in 0..<36 {
+        var test = Board(seed:1)
+        test.stones = (0..<36).map { $0 % 2 == 0 ? -player : 0 }
+        test.stones[origin] = player
+        test.stones[(origin + 6) % 36] = Board.wild
+        let before = test.stones
+        let event = test.resolve(.trigger(origin,.secret),player:player)[0]
+        for i in 0..<36 {
+            let dx = abs(origin % 6 - i % 6), dy = abs(origin / 6 - i / 6)
+            let hit = (dx == 0 || dy == 0 || dx == dy) && before[i] != Board.wild
+            assert(event.after.stones[i] == (hit ? player : before[i]))
+        }
+    }
+}
+let hiddenSeed:UInt64 = 106911
+var rareBoard = Board(seed:hiddenSeed)
+var rareArchive = Archive()
+rareArchive.prepare()
+let firstRare = rareBoard.resolve(first,player:1)
+assert(rareArchive.registerSpawns(firstRare) == .secret)
+assert(rareArchive.registerSpawns(firstRare) == nil)
+let persistedRare = try JSONDecoder().decode(Archive.self,from:JSONEncoder().encode(rareArchive))
+assert(persistedRare.collection == [.secret])
+var old38 = Record(.local, seed:hiddenSeed)
+old38.beforeSecretCount = nil
+old38.moves = [first]
+old38.migrate()
+let replay38 = old38.timeline()[0].frames.last!.after
+assert(replay38.stones.contains(Board.wild) && replay38.items.isEmpty)
+var new39 = Record(.local, seed:hiddenSeed)
+new39.moves = [first]
+assert(new39.timeline()[0].frames.last!.after == rareBoard)
 let tickets = (0..<Item.ticketCount).map(Item.ticket)
 for slot in Item.odds {
     assert(slot.weight > 0 && tickets.filter { $0 == slot.item }.count == slot.weight)
@@ -406,4 +444,4 @@ for seed in seeds {
     let plain = Comeback.playable(seed:seed,known:[])!
     assert(plain.board.items.isEmpty)
 }
-print("38 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")
+print("39 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")

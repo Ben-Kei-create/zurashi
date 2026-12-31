@@ -43,6 +43,7 @@ import SwiftUI
                 chain += 1
                 label = item.detail
                 duration = item.sweep != nil ? 0.78 : (item == .steal || item == .erase ? 0.54 : 0.39)
+                if item == .secret { duration = 0.96; label = item.rawValue + "！" }
                 impact = item == .steal ? 0.12 : 0.68
             case .slide(let s):
                 label = "\(["右","左","下","上"][s.edge])にズラす"

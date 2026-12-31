@@ -76,7 +76,7 @@ private struct MatchScreen: View {
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
         if !note.isEmpty { return "自動パス" }
-        if turns.streak == 2 { return "石を置いて共有SHIFTを回復" }
+        if turns.streak == 2 { return "石を置くと、また2回ズラせます" }
         let wild = board.stones.filter { $0 == Board.wild }.count
         if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
         if !board.items.isEmpty { return "置けないアイテムはタップ、置けるものは長押し" }
@@ -111,7 +111,7 @@ private struct MatchScreen: View {
             NavigationStack {
                 List {
                     Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
-                    Text("アイテム図鑑は全\(Item.catalog.count)種類。対局で出会うと、図鑑で効果を再生できます。")
+                    Text("アイテム図鑑は全\(Item.visibleCatalog(known:archive.collection).count)種類。対局で出会うと、図鑑で効果を再生できます。")
                     Text("虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
                     Text("置けないアイテムはタップ、置けるものは長押しで下に説明が出ます。")
                 }.navigationTitle("新しい遊び方")
@@ -290,6 +290,13 @@ private struct MatchScreen: View {
         GeometryReader { geo in
             let w = min(geo.size.width*0.98,(geo.size.height-52)*0.57,680)
             ZStack {
+                if level == .local && !turns.finished {
+                    // Tint only the paper. Keep the board and score contrast unchanged.
+                    (turn == 1 ? Color.black.opacity(0.24) : ivory.opacity(0.105))
+                        .ignoresSafeArea()
+                        .animation(reduced ? nil : .easeInOut(duration:0.36),value:turn)
+                        .allowsHitTesting(false)
+                }
                 game(w).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
@@ -323,7 +330,10 @@ private struct MatchScreen: View {
             HStack(spacing:w*0.036) {
                 score(1,w)
                 VStack(spacing:5) {
-                    Text("共有 SHIFT").tracking(1.3).font(.lubri(w*0.034))
+                    Text("ズラし 残り\(TurnState.limit - turns.streak)")
+                        .font(.lubri(w*0.031)).lineLimit(1).minimumScaleFactor(0.8)
+                        .contentTransition(.opacity)
+                        .animation(guideFade(reduced),value:turns.streak)
                     HStack(spacing:4) {
                         ForEach(0..<2,id:\.self) { i in
                             Capsule().fill(i < 2-turns.streak ? neon : Color(white:0.25))
@@ -446,7 +456,7 @@ private struct MatchScreen: View {
                         HStack {
                             Label("アイテム図鑑", systemImage:"book.closed.fill")
                             Spacer()
-                            Text("\(archive.collection.count) / \(Item.catalog.count)").foregroundStyle(neon)
+                            Text("\(archive.collection.count) / \(Item.visibleCatalog(known:archive.collection).count)").foregroundStyle(neon)
                         }
                     }
                     NavigationLink("逆転レッスン・3手で体験") {
@@ -571,7 +581,7 @@ private struct MatchScreen: View {
         }
         save()
         if let item = discovery, !turns.finished {
-            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/\(Item.catalog.count)"
+            playback.label = "図鑑登録！ \(item.rawValue)  ·  \(archive.collection.count)/\(Item.visibleCatalog(known:archive.collection).count)"
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -983,6 +993,7 @@ private struct PieceSettings: View {
 }
 
 private struct ItemBook: View {
+    private var entries: [Item] { Item.visibleCatalog(known:known) }
     let known: Set<Item>
     private let columns = [GridItem(.adaptive(minimum:96),spacing:10)]
     var body: some View {
@@ -991,14 +1002,14 @@ private struct ItemBook: View {
                 HStack {
                     Text("発見したアイテム").font(.lubri(21))
                     Spacer()
-                    Text("\(known.count) / \(Item.catalog.count)").foregroundStyle(neon).monospacedDigit()
+                    Text("\(known.count) / \(entries.count)").foregroundStyle(neon).monospacedDigit()
                 }
-                ProgressView(value:Double(known.count),total:Double(Item.catalog.count)).tint(neon)
+                ProgressView(value:Double(known.count),total:Double(entries.count)).tint(neon)
                 Text("対局で盤面に出ると登録されます。発見したカードをタップして動きを確認しよう。虹駒は図鑑の対象外です。")
                     .font(.lubri(16)).foregroundStyle(ivory)
                 LazyVGrid(columns:columns,spacing:10) {
-                    ForEach(Item.catalog.indices,id:\.self) { i in
-                        let item = Item.catalog[i]
+                    ForEach(entries.indices,id:\.self) { i in
+                        let item = entries[i]
                         if known.contains(item) {
                             NavigationLink {
                                 ItemDemo(item:item)
@@ -1026,8 +1037,8 @@ private struct ItemBook: View {
             }
         }.font(.lubri(16)).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxWidth:.infinity,minHeight:118)
-            .background(cocoa,in:RoundedRectangle(cornerRadius:16))
-            .overlay(RoundedRectangle(cornerRadius:16).stroke(item == nil ? ivory.opacity(0.1) : neon.opacity(0.55)))
+            .background(item == .secret ? ink : cocoa,in:RoundedRectangle(cornerRadius:16))
+            .overlay(RoundedRectangle(cornerRadius:16).stroke(item == nil ? ivory.opacity(0.1) : neon.opacity(item == .secret ? 1 : 0.55),lineWidth:item == .secret ? 2 : 1))
             .opacity(item == nil ? 0.55 : 1)
     }
 }
