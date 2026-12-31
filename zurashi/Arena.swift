@@ -8,9 +8,12 @@ struct Arena: View {
     let slides:[Slide]
     var blocked:Slide? = nil
     var guided = false
+    var guides = true
     let play:(Action)->Void
     @State private var info: Int?
-    @State private var request = 0
+    @GestureState private var touch: Int? = nil
+    @State private var moved = false
+    @State private var candidate: Slide?
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body:some View {
@@ -26,29 +29,16 @@ struct Arena: View {
                     let x = n%8, y = n/8
                     let i = (y-1)*6+x-1
                     if x>0 && x<7 && y>0 && y<7 {
-                        if let token = board.token(at:i), frame == nil {
-                            Color.clear.contentShape(Rectangle())
-                                .gesture(LongPressGesture(minimumDuration:0.32)
-                                    .exclusively(before:TapGesture())
-                                    .onEnded { gesture in
-                                        switch gesture {
-                                        case .first: reveal(i)
-                                        case .second:
-                                            if moves.contains(i) { play(.land(i)) }
-                                            else { reveal(i) }
-                                        }
-                                    })
-                                .accessibilityElement()
-                                .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token.rawValue)、\(token.detail)")
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { if moves.contains(i) { play(.land(i)) } else { reveal(i) } }
-                                .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
-                        } else if moves.contains(i) {
-                            Button { play(.land(i)) } label: { Color.clear.contentShape(Rectangle()) }
-                                .accessibilityLabel("\(y)行\(x)列に置く、\(board.items[i]?.detail ?? "通常")")
-                                .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
-                        }
-                    } else if (x>0 && x<7) || (y>0 && y<7) {
+                        let token = board.token(at:i)
+                        Color.clear.contentShape(Rectangle())
+                            .gesture(input(i, unit:u))
+                            .accessibilityElement()
+                            .accessibilityLabel("\(y)行\(x)列\(moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityHidden(!moves.contains(i) && token == nil)
+                            .accessibilityAction { if moves.contains(i) { play(.land(i)) } }
+                            .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
+                    } else if guides && ((x>0 && x<7) || (y>0 && y<7)) {
                         let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
                         let s = Slide(edge:edge,line:(edge<2 ? y : x)-1)
                         Button { play(.slide(s)) } label: { Color.clear.contentShape(Rectangle()) }
@@ -58,7 +48,7 @@ struct Arena: View {
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
                 }
-                if let i = info, let token = board.token(at:i), frame == nil {
+                if let i = info, touch == i, let token = board.token(at:i), frame == nil {
                     HStack(spacing:8) {
                         token.badge.frame(width:u*0.79,height:u*0.79)
                         VStack(alignment:.leading,spacing:3) {
@@ -70,24 +60,46 @@ struct Arena: View {
                         .overlay(RoundedRectangle(cornerRadius:15).stroke(neon,lineWidth:1.5))
                         .shadow(radius:8)
                         .position(x:u*4,y:u*(i/6 < 3 ? 5.65 : 2.35))
-                        .transition(reduced ? .opacity : .scale(scale:0.7).combined(with:.opacity))
+                        .transition(.identity)
                         .allowsHitTesting(false)
                 }
             }.buttonStyle(.plain)
         }
-        .onChange(of:board) { info = nil }
-        .task(id:request) {
-            guard info != nil else {return}
-            do { try await Task.sleep(for:.seconds(2.3)) } catch { return }
-            withAnimation(.easeOut(duration:0.15)) { info = nil }
+        .task(id: touch) {
+            guard let i = touch, frame == nil, board.token(at:i) != nil else { return }
+            do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
+            if touch == i && !moved && !Task.isCancelled { info = i }
         }
-    }
-    private func reveal(_ i:Int) {
-        withAnimation(reduced ? nil : .spring(duration:0.28,bounce:0.28)) {
-            info = i
-            request += 1
+        .onChange(of: touch) { _, value in
+            if value == nil { info = nil; moved = false; candidate = nil }
         }
+        .onChange(of: board) { info = nil; candidate = nil }
     }
+
+    private func input(_ i: Int, unit: CGFloat) -> some Gesture {
+        func direction(_ d: CGSize) -> Slide? {
+            Slide.swipe(cell:i, dx:Double(d.width), dy:Double(d.height), unit:Double(unit))
+        }
+        return DragGesture(minimumDistance:0)
+            .updating($touch) { _, state, _ in state = i }
+            .onChanged { value in
+                guard frame == nil, info == nil else { return }
+                let d = value.translation
+                if max(abs(d.width),abs(d.height)) > 9 { moved = true }
+                candidate = direction(d).flatMap { slides.contains($0) ? $0 : nil }
+            }
+            .onEnded { value in
+                defer { info = nil; moved = false; candidate = nil }
+                guard info == nil, frame == nil else { return }
+                let d = value.translation
+                if let slide = direction(d), slides.contains(slide) {
+                    play(.slide(slide))
+                } else if !moved && max(abs(d.width),abs(d.height)) <= 9 && moves.contains(i) {
+                    play(.land(i))
+                }
+            }
+    }
+
     func paint(_ g:inout GraphicsContext) {
         let t = progress
         let b = frame?.before ?? board
@@ -111,7 +123,7 @@ struct Arena: View {
             let cell = box(p,96,96,11)
             g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
             g.stroke(cell,with:.color(ivory.opacity(0.1)),lineWidth:1.5)
-            if moves.contains(i) {
+            if guides && moves.contains(i) {
                 if b.items[i] != nil {
                     g.stroke(box(p,87,87,14),with:.color(neon),lineWidth:5)
                 } else {
@@ -120,7 +132,14 @@ struct Arena: View {
                 }
             }
         }
-        for edge in 0..<4 {
+        if let s = candidate, touch != nil, frame == nil {
+            let row = s.dx != 0
+            let center = point(s.cells[2])
+            let lane = box(CGPoint(x:row ? 400:center.x,y:row ? center.y:400),row ? 600:98,row ? 98:600,12)
+            g.fill(lane,with:.color(neon.opacity(0.20)))
+            g.stroke(lane,with:.color(neon),lineWidth:4)
+        }
+        for edge in 0..<4 where guides {
             for line in 0..<6 {
                 let s = Slide(edge:edge,line:line)
                 var p = point(s.cells[0])
@@ -300,9 +319,17 @@ extension Item {
         if self == .rainbow {
             c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
             let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))
-            let colors = [Color.pink,.orange,.yellow,.mint,.cyan,.indigo,.purple]
-            c.fill(face,with:.linearGradient(Gradient(colors:colors),startPoint:CGPoint(x:-30,y:-24),endPoint:CGPoint(x:30,y:6)))
-            c.fill(face,with:.linearGradient(Gradient(colors:[.white.opacity(0.42),.clear]),startPoint:CGPoint(x:0,y:-30),endPoint:.zero))
+            c.fill(face,with:.color(.white))
+            c.clip(to:face)
+            var wave = Path()
+            wave.move(to:CGPoint(x:0,y:-30))
+            wave.addCurve(to:CGPoint(x:0,y:10),control1:CGPoint(x:52,y:-18),control2:CGPoint(x:-52,y:-2))
+            wave.addLine(to:CGPoint(x:-40,y:10))
+            wave.addLine(to:CGPoint(x:-40,y:-30))
+            wave.closeSubpath()
+            c.fill(wave,with:.color(.black))
+            c.fill(Path(ellipseIn:CGRect(x:-6,y:-24,width:12,height:8)),with:.color(.white))
+            c.fill(Path(ellipseIn:CGRect(x:-6,y:-4,width:12,height:8)),with:.color(.black))
             return
         }
         if sweep != nil {

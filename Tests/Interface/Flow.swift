@@ -2,7 +2,7 @@ import XCTest
 final class Flow:XCTestCase {
     @MainActor func testFlow() {
         let app = XCUIApplication()
-        app.launchArguments = ["-learned","NO","-zurashi.v1","invalid"]
+        app.launchArguments = ["-showMoveGuides","NO","-learned","NO","-zurashi.v1","invalid"]
         app.launch()
         func press(_ label:String) {
             let b = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@",label)).firstMatch
@@ -13,6 +13,10 @@ final class Flow:XCTestCase {
         press("3番を右")
         press("3行3列")
         press("対局へ")
+        XCTAssertFalse(app.buttons["3番を右へ"].exists)
+        press("操作ガイド")
+        XCTAssertTrue(app.buttons["3番を右へ"].waitForExistence(timeout:2))
+        press("操作ガイド")
         press("一手の予告")
         press("2行3列")
         press("戻す")
@@ -20,7 +24,7 @@ final class Flow:XCTestCase {
         press("この手で決定")
         sleep(3)
         app.terminate()
-        app.launchArguments = ["-learned", "YES"]
+        app.launchArguments = ["-learned", "YES", "-showMoveGuides", "NO"]
         app.launch()
         press("直前の一手を再生")
         press("次の手")
@@ -30,6 +34,7 @@ final class Flow:XCTestCase {
         press("ふたり対戦")
         press("新しい対局を始める")
         sleep(1)
+        press("操作ガイド")
         for _ in 0..<45 {
             if app.buttons["もう一局"].exists {break}
             let legal = app.buttons.matching(NSPredicate(format:"label CONTAINS '列に置く' AND enabled == true")).firstMatch

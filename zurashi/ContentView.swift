@@ -10,13 +10,14 @@ struct ContentView: View {
     @State private var ready = false
     @State private var best = 0
     @State private var note = ""
+    @AppStorage("showMoveGuides") private var guides = false
     @State private var inspecting = false
     @State private var forecast: Moment?
     @State private var pending:Level?
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
-    @AppStorage("seenRareUpdate") private var seenRareUpdate = false
+    @AppStorage("seenSwipeUpdate") private var seenSwipeUpdate = false
     @State private var showUpdate = false
     @State private var notice = ""
     @AppStorage("learned") private var learned = false
@@ -49,9 +50,9 @@ struct ContentView: View {
         if !note.isEmpty { return "自動パス" }
         if turns.streak == 2 { return "石を置いて共有SHIFTを回復" }
         let wild = board.stones.filter { $0 == Board.wild }.count
-        if wild > 0 { return "虹駒\(wild)枚は黒・白の両方に加算済み" }
+        if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
         if !board.items.isEmpty { return "アイテムを長押しで効果を確認" }
-        return "黄色に置くか、矢印でズラす"
+        return guides ? "黄色に置くか、矢印でズラす" : "タップで置く・スワイプでズラす・目でガイド"
     }
     var body:some View {
         GeometryReader { geo in
@@ -80,11 +81,12 @@ struct ContentView: View {
         .sheet(isPresented: $showUpdate) {
             NavigationStack {
                 List {
+                    Text("タップで置く、上下左右にスワイプでズラす。左上の目で矢印と着手ガイドを切り替えます。")
                     Text("金色の矢印で、石とアイテムが盤面ごと1マス移動します。")
-                    Text("虹駒は両者に1点。どちらも挟む端に使え、通常の石がなくなっても虹駒があれば全滅しません。")
+                    Text("白黒の虹駒は両者が挟む端に使えるアイテム。得点には含まず、通常の石が0枚になると負けです。")
                     Text("−3 は相手の通常の石をランダムに最大3枚消します。")
                     Text("盤上のアイテムを長押しすると効果を確認できます。")
-                }.navigationTitle("新しいアイテム")
+                }.navigationTitle("新しい遊び方")
                     .toolbar { Button("閉じる") { showUpdate = false } }
             }.presentationDetents([.medium, .large])
         }
@@ -111,6 +113,12 @@ struct ContentView: View {
             best = level.highlight(in: history)?.combo ?? 0
             turns = history.last?.after ?? TurnState()
             playback.board = history.last?.frames.last?.after ?? Board(seed:archive.active.seed)
+            // A pre-update save may now end immediately with only a wild item left.
+            if turns.finished && !board.hasBothColors && board.stones.contains(Board.wild)
+                && archive.recent.first?.seed != archive.active.seed {
+                archive.complete(board, best: best)
+                save()
+            }
             ready = true
             if notice.isEmpty && !learned && history.isEmpty { reel = Reel(moments:Lesson.moments,tutorial:true) }
             if turn == -1 && level != .local && !turns.finished { await respond() }
@@ -127,12 +135,13 @@ struct ContentView: View {
                 }
                 .overlay(alignment:.leading) {
                     Button {
-                        inspecting.toggle()
+                        guides = !(guides || inspecting)
+                        inspecting = false
                         forecast = nil
                     } label: {
-                        Image(systemName:inspecting ? "eye.fill" : "eye")
-                            .foregroundStyle(inspecting ? neon:ivory).frame(width:44,height:44)
-                    }.disabled(busy).accessibilityLabel("一手の予告")
+                        Image(systemName:(guides || inspecting) ? "eye.fill" : "eye.slash")
+                            .foregroundStyle((guides || inspecting) ? neon:ivory).frame(width:44,height:44)
+                    }.disabled(busy).accessibilityLabel("操作ガイド").accessibilityValue((guides || inspecting) ? "表示" : "非表示")
                 }
             HStack(spacing:w*0.036) {
                 score(1,w)
@@ -151,7 +160,7 @@ struct ContentView: View {
                 if let end = forecast?.forecast {
                     Arena(board:end,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
                 } else {
-                    Stage(playback:playback,moves:moves,slides:slides,blocked:blocked,play:play)
+                    Stage(playback:playback,moves:moves,slides:slides,blocked:blocked,guides:guides || inspecting,play:play)
                 }
             }
                 .frame(width:w,height:w)
@@ -167,7 +176,11 @@ struct ContentView: View {
                     }
                 } else if playback.chain > 0 {
                     Text("\(playback.chain) COMBO")
-                        .font(.lubri(w*0.078)).italic().foregroundStyle(neon)
+                        .font(.lubri(w*0.078)).italic()
+                        .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
+                        .shadow(color:neon.opacity(0.6),radius:CGFloat(min(8,playback.chain*2)))
+                        .id(playback.chain)
+                        .transition(reduced ? .identity : .scale(scale:0.52).combined(with:.opacity))
                 } else {
                     HStack(spacing:10) {
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
@@ -176,27 +189,32 @@ struct ContentView: View {
                         Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
                     }.foregroundStyle(vermilion)
                 }
-            }.frame(height:w*0.115)
+            }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
             Text(note+hint).font(.lubri(w*0.041)).lineLimit(1)
                 .minimumScaleFactor(0.7).frame(width:w,height:w*0.055)
             Spacer(minLength:0)
-            if learned && !seenRareUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
-                Button("新登場！ 全体移動・虹駒・−3 の遊び方") {
-                    seenRareUpdate = true
+            if learned && !seenSwipeUpdate && archive.active.moves.isEmpty && !inspecting && !busy {
+                Button("新操作！ スワイプと白黒の虹駒") {
+                    seenSwipeUpdate = true
                     showUpdate = true
                 }.font(.lubri(15)).foregroundStyle(neon)
             }
             HStack {
                 Button {menu = true} label: {
-                    Label(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)",systemImage:level == .local ? "person.2.fill":"cpu")
+                    Text(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)").lineLimit(1).minimumScaleFactor(0.65)
                 }
+                Spacer()
+                Button(inspecting ? "予告中" : "予告") {
+                    inspecting.toggle()
+                    forecast = nil
+                }.accessibilityLabel("一手の予告").frame(minWidth:44,minHeight:44)
                 Spacer()
                 if !archive.active.moves.isEmpty {
                     Button { show(archive.active,highlight:false,last:true) } label: {
                         Image(systemName:"gobackward").frame(width:44,height:44)
                     }.accessibilityLabel("直前の一手を再生")
                 }
-                Button("遊び方・戦績"){ menu = true }
+                Button("遊び方・戦績"){ menu = true }.lineLimit(1).minimumScaleFactor(0.7)
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
@@ -275,14 +293,14 @@ struct ContentView: View {
     var rules:some View {
         List {
                     Section("遊び方") {
-                        Text("左上の目を押すと、選んだ手の結果を決定前に確認できます。新しく出るアイテムは決定するまで伏せられます。")
+                        Text("左上の目で着手位置と矢印を表示・非表示にできます。下の「予告」を押すと、選んだ手の結果を決定前に確認できます。新しく出るアイテムは決定するまで伏せられます。")
                         Text("黒が先手。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
-                        Text("毎ターン、石を置くか、矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
+                        Text("毎ターン、石を置くか、上下左右のスワイプか矢印で一列をズラすかを選びます。ズラした自分の石を起点に挟むと裏返ります。")
                         Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
-                        Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。矢印を押すと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
+                        Text("石もアイテムも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでアイテムが出現します。空きがなければ出現しません。")
                         Text("アイテムにも、相手の石を挟めるときだけ置けます。分身がアイテムに乗っても発動し、連鎖します。")
-                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。盤上のアイテムを長押しすると効果がわかります。")
-                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。虹駒は出現した瞬間から両者の石です。挟む端に使え、分身や消去、反転では変わりません。")
+                        Text("最初はアイテムなし。出現する種類は毎回ランダムです。白い棒が寄った方向に、石を置いて裏返した後で列が自動で動きます。盤上のアイテムを長押ししている間だけ効果が表示されます。")
+                        Text("金色の縁の全体移動は各2％、−3は8％、虹駒は4％で出現します。白黒の虹駒は得点外で、虹駒だけ残っても負けです。挟む端に使え、分身や消去、反転では変わりません。")
                         ForEach(Item.allCases,id: \.self) { item in
                             HStack {
                                 item.badge.frame(width:34,height:34)
@@ -343,7 +361,7 @@ struct ContentView: View {
         }
         playback.busy = true
         Task { @MainActor in
-            seenRareUpdate = true
+            seenSwipeUpdate = true
             await apply(action)
             await respond()
         }

@@ -199,7 +199,7 @@ wild.stones = Array(repeating:0,count:36)
 wild.stones[2] = Board.wild
 wild.stones[1] = -1
 wild.stones[3] = 1
-assert(wild.count(1) == 2 && wild.count(-1) == 2)
+assert(wild.count(1) == 1 && wild.count(-1) == 1)
 assert(wild.captures(0,1) == [1] && wild.captures(4,-1) == [3])
 var choices = Set<[Int]>()
 for seed in 0..<50 {
@@ -234,3 +234,21 @@ restored.stats[Level.normal.rawValue]?.best = 4
 restored.prepare()
 assert(restored.stats[Level.normal.rawValue]?.best == 4)
 print("Personal highlights and archive migration OK")
+
+for color in [1, -1] {
+    var last = wild
+    last.stones = last.stones.map { $0 == color ? 0 : $0 }
+    var state = TurnState()
+    _ = state.finish(.land(0), on: last)
+    assert(state.finished && last.count(color) == 0 && state.actions(on: last).isEmpty)
+    var legacy = TurnState()
+    _ = legacy.finish(.land(0), on: last, hasRecordedNext: true)
+    assert(!legacy.finished)
+}
+for edge in 0..<4 {
+    let expected = Slide(edge: edge, line: edge < 2 ? 1 : 4)
+    assert(Slide.swipe(cell: 10, dx: Double(expected.dx * 30), dy: Double(expected.dy * 30), unit: 50) == expected)
+}
+assert(Slide.swipe(cell: 10, dx: 30, dy: 29, unit: 50) == nil)
+assert(Slide.swipe(cell: 10, dx: 10, dy: 0, unit: 50) == nil)
+print("Swipe directions, thresholds and wild elimination OK")

@@ -65,6 +65,7 @@ struct Stage: View {
     let slides:[Slide]
     var blocked:Slide? = nil
     var guided = false
+    var guides = true
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -72,7 +73,7 @@ struct Stage: View {
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
-                  blocked:blocked,guided:guided,play:play)
+                  blocked:blocked,guided:guided,guides:guides,play:play)
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
         }
     }
@@ -98,8 +99,8 @@ struct FeatureView: View {
     var prompt:String {
         if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.label }
         if tutorial {
-            if done { return "分身が上下のアイテムを発動。逆転成功！" }
-            return index == 0 ? "光る矢印で3行目を右にズラそう" : "黄色い枠の分身に黒を置こう"
+            if done { return "逆転成功！ 本番は左上の目でガイド表示" }
+            return index == 0 ? "3行目を右にスワイプしよう" : "黄色い枠の分身に黒を置こう"
         }
         return done ? "再生終了" : "次は\(actor == 1 ? "黒" : "白")の手番"
     }

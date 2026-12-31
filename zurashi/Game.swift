@@ -2,6 +2,13 @@ import Foundation
 
 struct Slide: Equatable, Codable {
     let edge: Int, line: Int
+    static func swipe(cell: Int, dx: Double, dy: Double, unit: Double) -> Slide? {
+        let x = abs(dx), y = abs(dy)
+        guard (0..<36).contains(cell), max(x,y) >= max(16, unit * 0.42) else { return nil }
+        if x > y * 1.25 { return Slide(edge: dx > 0 ? 0 : 1, line: cell / 6) }
+        if y > x * 1.25 { return Slide(edge: dy > 0 ? 2 : 3, line: cell % 6) }
+        return nil
+    }
     var dx: Int { [1,-1,0,0][edge] }
     var dy: Int { [0,0,1,-1][edge] }
     var cells: [Int] {
@@ -45,7 +52,7 @@ enum Item: String, CaseIterable, Codable {
         switch self {
         case .allUp,.allDown,.allLeft,.allRight: return "盤面全体を" + String(rawValue.suffix(1)) + "に1マス動かす"
         case .erase: return "相手の石をランダムに最大3枚消す"
-        case .rainbow: return "黒にも白にも使える。両者に1点ずつ"
+        case .rainbow: return "両色の挟む端に使える。得点・生存には含まない"
         case .twin: return "上下に自分の石を作る"
         case .down: return "縦一列を下に1マス動かす"
         case .left: return "横一列を左に1マス動かす"
@@ -75,8 +82,8 @@ struct Board: Codable, Equatable {
     }
     static let wild = 2
     func token(at i:Int) -> Item? { stones[i] == Self.wild ? .rainbow : items[i] }
-    var hasBothColors: Bool { stones.contains(Self.wild) || (stones.contains(1) && stones.contains(-1)) }
-    func count(_ player:Int) -> Int { stones.filter{$0 == player || $0 == Self.wild}.count }
+    var hasBothColors: Bool { stones.contains(1) && stones.contains(-1) }
+    func count(_ player:Int) -> Int { stones.filter{$0 == player}.count }
     func captures(_ i:Int,_ player:Int) -> [Int] {
         var result = [Int]()
         for dx in -1...1 {
@@ -220,7 +227,7 @@ struct TurnState: Codable {
     static let limit = 2
 
     func slides(on board: Board) -> [Slide] {
-        guard !finished, board.hasBothColors, streak < Self.limit, board.stones.contains(0) else { return [] }
+        guard !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
         return (0..<24).map { Slide(edge: $0/6, line: $0%6) }.filter { slide in
             let inverse = Slide(edge: slide.edge ^ 1, line: slide.line)
             return last != inverse && board.allows(slide)
@@ -241,7 +248,11 @@ struct TurnState: Codable {
     }
 
     // Only the chosen action counts. Automatic item effects belong to that turn.
-    mutating func finish(_ action: Action, on board: Board) -> Int? {
+    // A recorded continuation proves this historical turn used the old survival rule.
+    private var replayLegacyTurn = false
+    mutating func finish(_ action: Action, on board: Board, hasRecordedNext: Bool = false) -> Int? {
+        replayLegacyTurn = hasRecordedNext && board.stones.contains(Board.wild)
+        defer { replayLegacyTurn = false }
         switch action {
         case .slide(let s):
             last = s
@@ -252,7 +263,7 @@ struct TurnState: Codable {
         default: preconditionFailure("Expected a player action")
         }
         // Elimination takes priority over passes and any remaining shifts.
-        guard board.hasBothColors else {
+        guard board.hasBothColors || replayLegacyTurn else {
             finished = true
             return nil
         }
@@ -327,6 +338,19 @@ extension Board {
     }
 }
 
+extension Record {
+    func victoryTitle() -> String? {
+        let history = timeline()
+        guard let end = history.last?.frames.last?.after else { return nil }
+        let winner = (end.count(1) - end.count(-1)).signum()
+        guard winner != 0, level.credits(winner) else { return nil }
+        let gap = history.compactMap { $0.frames.last?.after }.map { $0.count(-winner) - $0.count(winner) }.max() ?? 0
+        if gap >= 10 { return "大逆転勝利！  \(gap)点差から逆転" }
+        if end.count(-winner) == 0 { return "完全勝利！" }
+        return gap > 0 ? "逆転勝利！" : "勝利！"
+    }
+}
+
 enum Lesson {
     static var board: Board {
         // Fixed demonstration: the first shift draws a twin at row 3, column 3.
@@ -363,7 +387,7 @@ struct Record: Codable {
         for (index, action) in moves.enumerated() {
             let player = state.player
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count))
-            _ = state.finish(action,on:board)
+            _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }
         return result

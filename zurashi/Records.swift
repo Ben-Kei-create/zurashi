@@ -32,12 +32,30 @@ struct FinishPanel: View {
     @State private var image:Image?
     @Environment(\.accessibilityReduceMotion) var reduced
     @State private var appeared = false
+    @State private var award: String?
     var body:some View {
         let diff = board.count(1)-board.count(-1)
         let outcome = diff == 0 ? "DRAW" : record.level == .local ? (diff > 0 ? "BLACK WINS" : "WHITE WINS") : (diff > 0 ? "YOU WIN" : "YOU LOSE")
         VStack(spacing:14) {
+            if let award {
+                Text(award).font(.lubri(22)).foregroundStyle(.yellow)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .transition(reduced ? .identity : .scale.combined(with:.opacity))
+            }
             Text(outcome).font(.lubri(43)).italic().foregroundStyle(neon)
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
+                .background {
+                    if award != nil && !reduced {
+                        ForEach(0..<16, id: \.self) { index in
+                            Capsule().fill(index.isMultiple(of:2) ? neon : ivory)
+                                .frame(width:3,height:14)
+                                .offset(y:appeared ? -120 : -24)
+                                .rotationEffect(.degrees(Double(index)*22.5))
+                                .opacity(appeared ? 0 : 1)
+                                .animation(.easeOut(duration:0.8),value:appeared)
+                        }
+                    }
+                }
             Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
             Text("\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if best > 0 {
@@ -61,7 +79,10 @@ struct FinishPanel: View {
         }.padding(20).background(cocoa,in:RoundedRectangle(cornerRadius:24))
             .overlay(RoundedRectangle(cornerRadius:24).stroke(neon.opacity(0.7),lineWidth:2))
             .onAppear {
-                withAnimation(.spring(duration:0.44)){ appeared = true }
+                award = record.victoryTitle()
+                DispatchQueue.main.async {
+                    withAnimation(reduced ? nil : .spring(duration:0.44)){ appeared = true }
+                }
                 let renderer = ImageRenderer(content:ScoreCard(board:board,best:best,level:record.level))
                 renderer.scale = 3
                 if let cg = renderer.cgImage { image = Image(decorative:cg,scale:3) }
