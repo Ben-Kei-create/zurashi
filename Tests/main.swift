@@ -252,3 +252,26 @@ for edge in 0..<4 {
 assert(Slide.swipe(cell: 10, dx: 30, dy: 29, unit: 50) == nil)
 assert(Slide.swipe(cell: 10, dx: 10, dy: 0, unit: 50) == nil)
 print("Swipe directions, thresholds and wild elimination OK")
+
+let seeds = Comeback.daily + Comeback.stages
+assert(Set(seeds).count == 1107)
+for seed in seeds {
+    let problem = Comeback.build(seed: seed)!
+    let start = problem.board
+    assert(start.count(1) < start.count(-1))
+    let wins = TurnState().actions(on:start).filter { move in
+        let end = TurnState().preview(move, on:start)!.frames.last!.after
+        return end.count(1) > end.count(-1)
+    }
+    assert(wins == [problem.solution])
+}
+let midnight = Date(timeIntervalSince1970: 1709164800)
+let utc = TimeZone(secondsFromGMT:0)!
+assert(Comeback.day(midnight, zone:utc) == Comeback.day(midnight.addingTimeInterval(-1), zone:utc) + 1)
+var progress = ChallengeProgress()
+for day in [5,5,6] { progress.record(day:day, stage:nil) }
+assert(progress.streak == 2)
+progress.record(day:9, stage:nil)
+progress.record(day:nil, stage:11)
+assert(progress.streak == 1 && progress.cleared == 2048)
+print("1107 unique one-move puzzles, local date rollover and progress OK")

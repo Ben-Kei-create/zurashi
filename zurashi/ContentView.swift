@@ -214,7 +214,7 @@ struct ContentView: View {
                         Image(systemName:"gobackward").frame(width:44,height:44)
                     }.accessibilityLabel("直前の一手を再生")
                 }
-                Button("遊び方・戦績"){ menu = true }.lineLimit(1).minimumScaleFactor(0.7)
+                Button("挑戦・戦績"){ menu = true }.accessibilityLabel("遊び方・戦績・挑戦").lineLimit(1).minimumScaleFactor(0.7)
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
@@ -249,6 +249,7 @@ struct ContentView: View {
                     }
                     NavigationLink("遊び方とアイテム") { rules }
                 }
+                ChallengeLinks()
                 Section("新しい対局") {
                     ForEach(Level.allCases,id:\.self) { l in
                         Button {
@@ -386,5 +387,170 @@ struct ContentView: View {
         if let skipped = turns.finish(action,on:end) { note = skipped == 1 ? "黒パス　":"白パス　" }
         if turns.finished {archive.complete(end,best:best)}
         save()
+    }
+}
+
+private extension ChallengeProgress {
+    static func load(_ data: Data) -> Self {
+        (try? JSONDecoder().decode(Self.self, from:data)) ?? Self()
+    }
+}
+
+private struct ChallengeLinks: View {
+    @AppStorage("challenge.v1") private var data = Data()
+    @State private var day = Comeback.day(Date())
+    private var stats: ChallengeProgress { .load(data) }
+
+    var body: some View {
+        Section("黒で一手逆転") {
+            NavigationLink {
+                PuzzleScreen(day:day, stage:nil)
+            } label: {
+                HStack {
+                    Label("今日の一手",systemImage:"calendar")
+                    Spacer()
+                    if stats.lastDay == day {
+                        Text("達成・\(stats.streak)日連続").foregroundStyle(neon)
+                    } else {
+                        Text(stats.lastDay == day - 1 ? "昨日まで\(stats.streak)日連続" : "未クリア").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            NavigationLink {
+                List(Comeback.stages.indices, id: \.self) { index in
+                    NavigationLink {
+                        PuzzleScreen(day:nil, stage:index)
+                    } label: {
+                        HStack {
+                            Text("第\(index+1)問")
+                            Spacer()
+                            if stats.cleared & (1 << index) != 0 {
+                                Label("クリア",systemImage:"checkmark.circle.fill").foregroundStyle(neon)
+                            }
+                        }
+                    }
+                }.navigationTitle("逆転チャレンジ")
+            } label: {
+                HStack {
+                    Label("逆転チャレンジ",systemImage:"flag.checkered")
+                    Spacer()
+                    Text("\(stats.cleared.nonzeroBitCount) / \(Comeback.stages.count)")
+                }
+            }
+        }.onAppear { day = Comeback.day(Date()) }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            day = Comeback.day(Date())
+        }
+    }
+}
+
+private struct PuzzleScreen: View {
+    @State private var day: Int?
+    @State private var index: Int
+    @AppStorage("challenge.v1") private var data = Data()
+    @AppStorage("sound") private var sound = true
+    @AppStorage("haptic") private var haptic = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var playback = Playback()
+    @State private var puzzle: Comeback?
+    @State private var won: Bool?
+    @State private var hinted = false
+    @State private var attempts = 0
+    @State private var pending: Action?
+    @State private var guides = true
+
+    init(day: Int?, stage: Int?) {
+        _day = State(initialValue:day)
+        _index = State(initialValue:stage ?? 0)
+    }
+    private var title: String {
+        if let day { return "今日の一手 #\(day % Comeback.daily.count + 1)" }
+        return "逆転チャレンジ 第\(index+1)問"
+    }
+    private var shareResult: String {
+        let score = "黒 \(playback.board.count(1)) 対 白 \(playback.board.count(-1))"
+        let clue = hinted ? "ヒントあり" : "ヒントなし"
+        return "ズラーシ｜\(title)\n\(score) で逆転！ \(attempts)回目・\(clue)\nあなたは1手で解ける？ #ズラーシ"
+    }
+    private var available: Bool { pending == nil && won == nil && puzzle != nil }
+    private var message: String {
+        if let won {
+            return won ? "逆転成功！  \(attempts)回目でクリア" : "黒が白を上回れば成功。もう一度！"
+        }
+        if pending != nil { return playback.label }
+        return hinted ? puzzle?.hint ?? "" : "黒で1手。白より多くしよう"
+    }
+    var body: some View {
+        GeometryReader { geo in
+            let width = min(geo.size.width, max(220, geo.size.height - 206), 580)
+            ScrollView {
+                VStack(spacing:12) {
+                    HStack {
+                        Text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白")
+                            .font(.lubri(26)).monospacedDigit()
+                        Button { guides.toggle() } label: {
+                            Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
+                        }.accessibilityLabel("操作ガイド")
+                    }
+                    Text(message).foregroundStyle(won == false ? ivory : neon)
+                        .lineLimit(1).minimumScaleFactor(0.7).frame(height:28)
+                    Stage(playback:playback,
+                          moves:available ? playback.board.moves(1) : [],
+                          slides:available ? TurnState().slides(on:playback.board) : [],
+                          guides:guides) { action in
+                        if available { pending = action }
+                    }.frame(width:width,height:width)
+                    controls
+                    Text(won == true && day != nil ? "\(ChallengeProgress.load(data).streak)日連続クリア" : "通常対局の戦績には影響しません").font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity,minHeight:geo.size.height)
+            }
+        }.background { Paper() }.foregroundStyle(ivory)
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .onAppear { if puzzle == nil { loadPuzzle() } }
+            .task(id:pending) {
+                guard let action = pending, let puzzle else { return }
+                var end = puzzle.board
+                let frames = end.resolve(action,player:1)
+                await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic)
+                guard !Task.isCancelled else { return }
+                attempts += 1
+                playback.board = end
+                let success = end.count(1) > end.count(-1)
+                if success {
+                    var stats = ChallengeProgress.load(data)
+                    stats.record(day:day,stage:day == nil ? index : nil)
+                    if let encoded = try? JSONEncoder().encode(stats) { data = encoded }
+                }
+                won = success
+                pending = nil
+            }
+    }
+    @ViewBuilder private var controls: some View {
+        HStack {
+            if won == nil {
+                Button("ヒント") { hinted = true }.disabled(hinted || !available)
+            } else {
+                Button("もう一度") {
+                    if let puzzle { playback.board = puzzle.board }
+                    won = nil
+                }
+                if won == true {
+                    ShareLink(item:shareResult) {
+                        Label("共有",systemImage:"square.and.arrow.up")
+                    }
+                    if day == nil && index + 1 < Comeback.stages.count {
+                        Button("次の問題") { index += 1; loadPuzzle() }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+        }.buttonStyle(.bordered).frame(minHeight:44)
+    }
+    private func loadPuzzle() {
+        let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
+        puzzle = Comeback.build(seed:seed)
+        if let puzzle { playback.board = puzzle.board }
+        attempts = 0
+        hinted = false
+        won = nil
     }
 }
