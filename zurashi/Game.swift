@@ -1855,6 +1855,10 @@ struct MissionReward: Identifiable, Equatable {
     let category: MissionCategory
     let name: String
     let required: Int
+    var isSecret: Bool { id.hasPrefix("piece.secret.") }
+    func displayName(unlocked:Bool) -> String {
+        isSecret && !unlocked ? "シークレット駒" : name
+    }
     static let catalog: [Self] = [
         .init(id:"color.original",category:.color,name:"朱金",required:0),
         .init(id:"piece.original",category:.piece,name:"版画駒",required:0),
@@ -1870,14 +1874,17 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"piece.ceramic",category:.piece,name:"陶器",required:12),
         .init(id:"board.indigo",category:.board,name:"藍",required:16),
         .init(id:"arrow.line",category:.arrow,name:"ライン",required:20),
+        .init(id:"piece.secret.raijin",category:.piece,name:"雷神",required:25),
         .init(id:"color.jade",category:.color,name:"翡翠",required:30),
         .init(id:"piece.metal",category:.piece,name:"金属",required:40),
         .init(id:"board.slate",category:.board,name:"石畳",required:50),
         .init(id:"arrow.neon",category:.arrow,name:"ネオン",required:60),
+        .init(id:"piece.secret.ryurin",category:.piece,name:"龍鱗",required:75),
         .init(id:"color.amethyst",category:.color,name:"紫水晶",required:100),
         .init(id:"piece.wood",category:.piece,name:"寄木",required:150),
         .init(id:"board.sand",category:.board,name:"砂岩",required:200),
         .init(id:"arrow.diamond",category:.arrow,name:"ダイヤ",required:250),
+        .init(id:"piece.secret.gesshoku",category:.piece,name:"月蝕",required:300),
         .init(id:"color.sunset",category:.color,name:"夕映え",required:400),
         .init(id:"piece.crystal",category:.piece,name:"水晶",required:600),
         .init(id:"board.midnight",category:.board,name:"深夜",required:800),

@@ -1194,6 +1194,25 @@ for index in 6..<1000 {
     _ = mp.recordClear(index)
 }
 assert(MissionReward.catalog.allSatisfy(mp.isUnlocked))
+// All three secret textures are genuinely locked and undisclosed until their
+// designated consecutive-clear milestone, then can be selected and saved.
+let secrets = MissionReward.catalog.filter(\.isSecret)
+assert(secrets.count == 3 && secrets.map(\.required) == [25,75,300])
+var secretProgress = MissionProgress()
+for reward in secrets {
+    assert(reward.displayName(unlocked:false) == "シークレット駒")
+    while secretProgress.count < reward.required-1 {
+        _ = secretProgress.recordClear(secretProgress.count)
+    }
+    assert(!secretProgress.isUnlocked(reward) && !secretProgress.select(reward))
+    let gained = secretProgress.recordClear(reward.required-1)
+    assert(gained.contains(reward) && secretProgress.isUnlocked(reward))
+    assert(reward.displayName(unlocked:true) == reward.name)
+    assert(secretProgress.select(reward) && secretProgress.appearance.piece == reward.id)
+    let encoded = try JSONEncoder().encode(secretProgress)
+    assert(MissionProgress.load(encoded).appearance.piece == reward.id)
+}
+print("Secret stone rewards: hidden until clear, three unlocks and persisted selection OK")
 for category in MissionCategory.allCases {
     let reward = MissionReward.catalog.last { $0.category == category }!
     assert(mp.select(reward) && mp.appearance.value(category) == reward.id)
