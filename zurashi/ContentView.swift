@@ -325,7 +325,7 @@ private struct MatchScreen: View {
             ScrollView {
                 VStack(spacing:14) {
                     if setup {
-                        Wordmark().frame(maxWidth:250)
+                        Wordmark().frame(maxWidth:250*scale)
                     } else {
                         Wordmark().frame(maxWidth:370*scale).padding(.bottom,21)
                     }
@@ -2347,6 +2347,16 @@ struct MiniArcadeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
+                Text("ENDLESS").font(.lubri(30)).foregroundStyle(neon)
+                Text(GameText.text("黒を操作。反転1枚で＋2回復、連続反転で最大8倍。12手ごとに消費が増え、残量ゼロで終了。詰まったら得点を引き継いで次の盤へ。"))
+                    .font(.lubri(18)).foregroundStyle(ivory)
+                ForEach([MiniMatch.Mode.auto,.shift,.rhythm],id:\.self) { mode in
+                    NavigationLink { MiniMatchScreen(mode:mode) } label: {
+                        arcadeCard(title:mode.title,subtitle:mode.rule,
+                                   symbol:mode == .auto ? "hand.tap.fill" : mode == .shift ? "arrow.left.arrow.right" : "repeat",
+                                   color:mode == .rhythm ? vermilion : neon)
+                    }.buttonStyle(.plain)
+                }
                 Text(GameText.text("黒でCPUに挑戦")).font(.lubri(26)).foregroundStyle(neon)
                 Text(GameText.text("通常の6×6盤。黒の手だけに制限があります。")).font(.lubri(16)).foregroundStyle(ivory)
                 NavigationLink { MiniMatchScreen(mode:.survival) } label: {
@@ -2410,7 +2420,7 @@ private struct MiniMatchScreen:View {
     init(mode:MiniMatch.Mode) {
         self.mode = mode
         _game = State(initialValue:MiniMatch(mode))
-        _best = AppStorage(wrappedValue:0,mode == .tap ? "mini.board.tap.best" : "mini.board.survival.best")
+        _best = AppStorage(wrappedValue:0,"mini.board.\(mode.rawValue).best")
     }
     private var ready:Bool { started && phase == .active && pending == nil && !game.over }
     private var ticking:Bool { ready && mode == .tap && origin == nil && game.turn.player == 1 }
@@ -2420,6 +2430,12 @@ private struct MiniMatchScreen:View {
     }
     private var message:String {
         if pending != nil { return playback.label.isEmpty ? "手番交代" : playback.feedback }
+        if mode.solo {
+            if !started { return mode.rule }
+            if game.over { return GameText.text("終了") + "  ·  \(game.steps)  ·  SCORE \(game.score)" }
+            if origin != nil { return "発動先を選択" }
+            return game.shifting ? "列をズラす" : mode == .auto ? "黒を置く → 自動ズラし" : "黒を置く"
+        }
         if game.remaining <= 0 { return "時間切れ" }
         if game.turn.finished { return game.board.endReason }
         if game.over { return "制限内で打てる手がありません" }
@@ -2459,7 +2475,7 @@ private struct MiniMatchScreen:View {
                 }.frame(maxWidth:width).frame(maxWidth:.infinity,minHeight:geo.size.height)
             }.scrollBounceBehavior(.basedOnSize)
         }.background { Paper() }.foregroundStyle(ivory)
-        .navigationTitle(GameText.text(mode == .tap ? "ズラしタップ":"ズラしサバイバル"))
+        .navigationTitle(GameText.text(mode.title))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             let storage = UserDefaults.standard
@@ -2486,7 +2502,18 @@ private struct MiniMatchScreen:View {
     }
     private var limits:some View {
         HStack {
-            if mode == .tap {
+            if mode.solo {
+                VStack(spacing:4) {
+                    HStack {
+                        Text("ROUND \(game.round)")
+                        Spacer()
+                        Text("⚡︎ \(game.energy) / 20   −\(game.cost)")
+                        Spacer()
+                        Text("×\(game.combo)").foregroundStyle(neon)
+                    }
+                    ProgressView(value:Double(game.energy),total:20).tint(game.energy <= game.cost ? vermilion : neon)
+                }
+            } else if mode == .tap {
                 Label(GameText.text("残り時間"),systemImage:"timer")
                 ProgressView(value:game.remaining,total:MiniMatch.window).tint(neon)
                 Text(String(format:"%.1f",game.remaining)).monospacedDigit()
@@ -2530,6 +2557,12 @@ private struct MiniMatchScreen:View {
             origin = nil
             landingCount = 0
             await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic,move:move)
+            if mode.solo {
+                if !Task.isCancelled {
+                    withAnimation(reduced ? nil : .easeInOut(duration:0.32)) { playback.board = game.board }
+                }
+                return
+            }
             guard !Task.isCancelled, !game.over, game.turn.player == -1 else { return }
             do { try await Task.sleep(for:.milliseconds(350)) } catch { return }
             next = game.turn.computer(on:game.board,level:.easy,useSkills:true)

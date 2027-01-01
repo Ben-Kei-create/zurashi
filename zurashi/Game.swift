@@ -2449,7 +2449,100 @@ struct MissionProgress: Codable, Equatable {
 // Mini-games own their position, but use the same legal moves, CPU, skill
 // resolution, passes and terminal conditions as a standard 6x6 match.
 struct MiniMatch {
-    enum Mode { case survival, tap }
+    enum Mode:String,CaseIterable {
+        case auto, shift, rhythm, survival, tap
+        var solo:Bool { self != .survival && self != .tap }
+        var title:String {
+            switch self {
+            case .auto: return "オートズラし"
+            case .shift: return "ズラし無限"
+            case .rhythm: return "交互ズラし"
+            case .survival: return "ズラしサバイバル"
+            case .tap: return "ズラしタップ"
+            }
+        }
+        var rule:String {
+            switch self {
+            case .auto: return "タップで黒を置くと、自動で列がズレる"
+            case .shift: return "ズラしだけ。黒は自動でスキルを優先して置く"
+            case .rhythm: return "黒を置く → ズラす、を交互に繰り返す"
+            case .survival: return "石を置けるのは3回。ズラした回数が得点"
+            case .tap: return "毎手5秒。石を置いた回数が得点。ズラし禁止"
+            }
+        }
+    }
+    private(set) var energy = 16
+    private(set) var steps = 0
+    private(set) var combo = 0
+    private(set) var round = 1
+    private var previous:Slide?
+    var cost:Int { min(4,1+steps/12) }
+    var shifting:Bool { mode == .shift || (mode == .rhythm && steps%2 == 1) }
+
+    private mutating func soloMove(_ action:Action) -> Moment? {
+        switch action {
+        case .slide(let slide):
+            guard slides.contains(slide) else { return nil }
+            previous = slide
+        case .land(let i):
+            guard moves.contains(i), board.linkedLanding(i,player:1) == nil else { return nil }
+        case .link(let i,_):
+            guard moves.contains(i), turn.accepts(action,on:board) else { return nil }
+        default: return nil
+        }
+        var frames = board.resolve(action,player:1)
+        if mode == .auto {
+            let options = board.movableSlides(excludingInverseOf:previous)
+            if !options.isEmpty {
+                let slide = options[Int(board.rng.value % UInt64(options.count))]
+                previous = slide
+                frames += board.resolve(.slide(slide),player:1)
+            }
+        }
+        // A solo shift also deals a white stone. Prefer a position that
+        // creates a legal black placement, so the next tap has a target.
+        if previous != nil && (shifting || mode == .auto) {
+            let empty = board.stones.indices.filter { board.token(at:$0) == nil && board.stones[$0] == 0 }
+            let useful = empty.filter { cell in
+                var copy = board
+                copy.stones[cell] = -1
+                return !copy.moves(1).isEmpty
+            }
+            let pool = useful.isEmpty ? empty : useful
+            if !pool.isEmpty {
+                let before = board
+                let cell = pool[Int(board.rng.value % UInt64(pool.count))]
+                board.stones[cell] = -1
+                frames.append(Frame(before:before,after:board,action:.spawn(cell),targets:[]))
+            }
+        }
+        if mode == .shift {
+            let cells = board.moves(1)
+            if let cell = cells.first(where:{ board.items[$0] != nil }) ?? cells.first {
+                var move = Action.land(cell)
+                if let end = board.linkedLanding(cell,player:1)?.last?.after,
+                   let target = board.nextTargets(at:cell,landed:end,player:1).first {
+                    move = .link(cell,target)
+                }
+                frames += board.resolve(move,player:1)
+            }
+        }
+        var flips = 0
+        for frame in frames {
+            if case .flip(let cells) = frame.action { flips += cells.count }
+        }
+        combo = flips == 0 ? 0 : min(8,combo+1)
+        score += flips*10*combo
+        energy = min(20,max(0,energy-cost+2*flips))
+        steps += 1
+        if energy > 0 && (!board.hasBothColors || !board.stones.contains(0) || (moves.isEmpty && slides.isEmpty)) {
+            round += 1
+            board = Board(seed:board.rng.next())
+            previous = nil
+        }
+        return Moment(player:1,frames:frames,after:turn)
+    }
+
     let mode:Mode
     private(set) var board:Board
     private(set) var turn = TurnState()
@@ -2464,15 +2557,18 @@ struct MiniMatch {
     }
 
     var moves:[Int] {
+        if mode.solo { return !shifting && energy > 0 ? board.moves(1) : [] }
         guard !turn.finished, remaining > 0, turn.player == 1,
               mode == .tap || placements > 0 else { return [] }
         return board.moves(1)
     }
     var slides:[Slide] {
-        mode == .survival && turn.player == 1 ? turn.slides(on:board) : []
+        if mode.solo { return shifting && energy > 0 ? board.movableSlides(excludingInverseOf:previous) : [] }
+        return mode == .survival && turn.player == 1 ? turn.slides(on:board) : []
     }
     var over:Bool {
-        turn.finished || remaining <= 0 || (turn.player == 1 && moves.isEmpty && slides.isEmpty)
+        if mode.solo { return energy <= 0 }
+        return turn.finished || remaining <= 0 || (turn.player == 1 && moves.isEmpty && slides.isEmpty)
     }
     mutating func advance(_ seconds:Double) {
         guard mode == .tap, turn.player == 1, !turn.finished else { return }
@@ -2480,6 +2576,7 @@ struct MiniMatch {
     }
     mutating func play(_ action:Action) -> Moment? {
         guard !over else { return nil }
+        if mode.solo { return soloMove(action) }
         let human = turn.player == 1
         if human {
             switch action {
@@ -3049,6 +3146,16 @@ CPU同士の対局を観戦中|Watching a CPU match|正在观看电脑对决|CPU
 NEXT版に切り替え|Switch to NEXT|切换NEXT版|NEXT판으로 전환|Passer à NEXT|Cambiar a NEXT|Zu NEXT wechseln
 左右にスワイプしてページを切り替え|Swipe left or right to change pages|左右滑动切换页面|좌우 스와이프로 페이지 전환|Balayez pour changer de page|Desliza para cambiar de página|Wischen zum Seitenwechsel
 クラシックはスキルなしで、ズラしあり／なしの2種類。|Classic has no skills and two variants: with or without shifts.|经典模式无技能，有移动与无移动两种。|클래식은 스킬 없이 밀기 있음·없음 두 종류입니다.|Classique sans compétences, avec ou sans décalage.|Clásico sin habilidades, con o sin desplazamientos.|Klassisch ohne Fähigkeiten, mit oder ohne Verschiebungen.
+オートズラし|Auto Shift|自动移动|자동 밀기|Décalage auto|Desplazamiento automático|Auto-Schub
+ズラし無限|Infinite Shift|无限移动|무한 밀기|Décalage infini|Desplazamiento infinito|Endlos schieben
+交互ズラし|Alternate Shift|交替移动|교대 밀기|Alternance|Alternancia|Im Wechsel
+タップで黒を置くと、自動で列がズレる|Tap to place black. A line shifts automatically.|点击放黑子后自动移动一行或一列|흑을 놓으면 줄이 자동으로 이동|Posez un noir, une ligne bouge automatiquement|Coloca una negra y una línea se mueve sola|Schwarz setzen, dann verschiebt sich eine Linie
+ズラしだけ。黒は自動でスキルを優先して置く|Only shift. Black auto-plays, favoring skills.|只需移动，黑子自动优先落在技能上|밀기만 하세요. 흑은 스킬 우선 자동 배치|Décalez seulement. Les noirs visent les pouvoirs.|Solo desplaza. Las negras priorizan habilidades.|Nur schieben. Schwarz bevorzugt Fähigkeiten.
+黒を置く → ズラす、を交互に繰り返す|Alternate placing black and shifting|交替放黑子和移动|흑 놓기와 밀기를 번갈아 진행|Alternez pose et décalage|Alterna colocar y desplazar|Abwechselnd setzen und schieben
+黒を置く → 自動ズラし|Place black → auto shift|放黑子 → 自动移动|흑 놓기 → 자동 밀기|Pose → décalage auto|Coloca → movimiento automático|Setzen → Auto-Schub
+列をズラす|Shift a line|移动一列|줄 밀기|Décaler|Desplaza|Schieben
+黒を置く|Place black|放黑子|흑 놓기|Poser un noir|Coloca una negra|Schwarz setzen
+黒を操作。反転1枚で＋2回復、連続反転で最大8倍。12手ごとに消費が増え、残量ゼロで終了。詰まったら得点を引き継いで次の盤へ。|Play black. +2 per flip, up to ×8 for streaks. Cost rises every 12 moves. Keep your score across boards until energy runs out.|执黑。每翻一子恢复2，连击最高8倍。每12手消耗增加，换盘保留分数，能量耗尽结束。|흑으로 플레이. 반전마다 +2, 연속 최대 8배. 12수마다 비용 증가. 점수는 유지되고 에너지가 없으면 종료.|Noirs. +2 par retournement, séries ×8 max. Coût accru tous les 12 coups. Score conservé entre plateaux jusqu’à épuisement.|Negras. +2 por volteo, rachas hasta ×8. El coste sube cada 12 jugadas. Conserva puntos entre tableros hasta agotar la energía.|Schwarz. +2 pro Wendung, Serien bis ×8. Kosten steigen alle 12 Züge. Punkte bleiben bis zum Energieende erhalten.
 黒でCPUに挑戦|Play black vs CPU|执黑对战电脑|흑으로 CPU에 도전|Noirs contre CPU|Negras contra CPU|Schwarz gegen CPU
 通常の6×6盤。黒の手だけに制限があります。|Standard 6×6 board. Only black has limits.|标准6×6棋盘，仅限制黑方。|기본 6×6 보드에서 흑만 제한됩니다.|Plateau 6×6. Seuls les noirs sont limités.|Tablero 6×6. Solo se limitan las negras.|6×6-Brett. Nur Schwarz ist eingeschränkt.
 石を置けるのは3回。ズラした回数が得点|Place up to 3 times. Each shift scores.|最多落子3次，每次移动得1分|놓기는 3번까지. 밀 때마다 득점|3 poses maximum. Chaque décalage rapporte un point.|Máximo 3 fichas. Cada movimiento de fila suma.|Maximal 3 Steine setzen. Jeder Schub zählt.

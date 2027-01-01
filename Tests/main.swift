@@ -1586,3 +1586,27 @@ for size in [6,8] {
     }
 }
 print("Easy placement openings, NEXT, forced shifts and no moves on both board sizes OK")
+
+for mode in MiniMatch.Mode.allCases where mode.solo {
+    for seed in 1...20 {
+        var run = MiniMatch(mode,seed:UInt64(seed))
+        for n in 0..<250 {
+            if run.over { break }
+            let shift = mode == .shift || (mode == .rhythm && n%2 == 1)
+            assert(run.moves.isEmpty == shift && run.slides.isEmpty != shift)
+            var action:Action
+            if shift { action = .slide(run.slides[n%run.slides.count]) }
+            else {
+                let i = run.moves[n%run.moves.count]
+                action = .land(i)
+                if let end = run.board.linkedLanding(i,player:1)?.last?.after {
+                    action = .link(i,run.board.nextTargets(at:i,landed:end,player:1)[0])
+                }
+            }
+            let move = run.play(action)
+            assert(move != nil && run.steps == n+1 && (0...20).contains(run.energy))
+            if mode == .auto { assert(move!.frames.contains { if case .slide = $0.action { return true }; return false }) }
+        }
+        if seed == 1 { print(mode,run.steps,run.round,run.score) }
+    }
+}
