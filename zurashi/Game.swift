@@ -144,6 +144,13 @@ enum Item: String, CaseIterable, Codable {
     }
     var isNext: Bool { baseItem != self }
     var nextVariant: Item { Item(rawValue:rawValue + " NEXT") ?? self }
+    // A detail tap may only open a genuinely discovered counterpart.
+    func availableCounterpart(known: Set<Item>, linked: Set<Item>) -> Item? {
+        let base = baseItem
+        guard base.isPayload else { return nil }
+        if isNext { return known.contains(base) ? base : nil }
+        return linked.contains(base) ? base.nextVariant : nil
+    }
     var number: Int { self == .gameChanger ? 79 : (Item.catalog.firstIndex(of:baseItem) ?? 0) + 1 + (isNext ? Item.catalog.count : 0) }
 
     enum Pattern { case grow, claim, clear }

@@ -1131,3 +1131,12 @@ let shiftedDecoded = try JSONDecoder().decode(Record.self,from:shiftedData)
 assert(shiftedDecoded.classicShift && shiftedDecoded.checkedTimeline()?.last?.frames.last?.after == classicBoard)
 assert(Record(.local,classic:true).initialBoard.allowsShift == false)
 print("Discovery vs human mastery, legacy 7×7 migration and both classic modes OK")
+
+// Detail taps are pure lookups: they never unlock a card or change progress.
+assert(Item.twin.availableCounterpart(known:[.twin],linked:[]) == nil)
+assert(Item.nextTwin.availableCounterpart(known:[],linked:[.twin]) == nil)
+assert(Item.twin.availableCounterpart(known:[.twin],linked:[.twin]) == .nextTwin)
+assert(Item.nextTwin.availableCounterpart(known:[.twin],linked:[.twin]) == .twin)
+assert(Item.gameChanger.availableCounterpart(known:[.gameChanger],linked:[.gameChanger]) == nil)
+assert(Item.secret.availableCounterpart(known:[.secret],linked:[]) == nil)
+print("Detail tap only switches between discovered counterparts OK")
