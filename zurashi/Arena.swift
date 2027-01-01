@@ -395,39 +395,60 @@ extension Item {
         }
     }
 
-    // Draw the top face independently of the base so the printed edge stays below.
+    // The original 288 pt tiles supply the printed rim, paper and ink.
+    // Keep the entire layout fixed except for the position of the central bar.
     private func drawLineShift(_ context: GraphicsContext) {
-        var c = context
         let vertical = self == .lift || self == .down
-        let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:72),cornerRadius:14)
-        let base = Path(roundedRect:CGRect(x:-39,y:-32,width:78,height:72),cornerRadius:14)
-        c.fill(base,with:.color(ink))
-        var rim = c
-        rim.clip(to:base)
-        for x in stride(from:-42,through:42,by:5) {
-            var hatch = Path()
-            hatch.move(to:CGPoint(x:x,y:41))
-            hatch.addLine(to:CGPoint(x:x+12,y:29))
-            rim.stroke(hatch,with:.color(tint),lineWidth:2)
-        }
-        let ground = vertical ? Color(red:0.09,green:0.29,blue:0.51)
-                              : Color(red:0.02,green:0.36,blue:0.29)
-        c.fill(face,with:.linearGradient(Gradient(colors:[ground,ground.opacity(0.85)]),
-            startPoint:CGPoint(x:0,y:-39),endPoint:CGPoint(x:0,y:33)))
-        c.stroke(face,with:.color(ivory),lineWidth:3)
-        c.translateBy(x:0,y:-3)
-        if !vertical { c.rotate(by:.degrees(-90)) }
-        for x in [-22,22] {
-            for y in [-21,0,21] {
-                let circle = Path(ellipseIn:CGRect(x:x-8,y:y-8,width:16,height:16))
-                c.fill(circle,with:.color(ivory))
-                c.stroke(circle,with:.color(ink),lineWidth:2.5)
+        let tile = context.resolve(Image(vertical ? "PowerLift" : "PowerRight"))
+        var c = context
+        c.translateBy(x:-41,y:-41)
+        c.scaleBy(x:82.0/288,y:82.0/288)
+        c.draw(tile,in:CGRect(x:0,y:0,width:288,height:288))
+
+        // Reuse the unprinted band of paper beyond the original symbol.
+        // Overlapping clips prevent seams on small, fractional board cells.
+        if vertical {
+            for y in stride(from:14,through:154,by:35) {
+                var paper = c
+                paper.clip(to:Path(CGRect(x:53,y:y,width:182,height:39)))
+                paper.draw(tile,in:CGRect(x:0,y:y-189,width:288,height:288))
+            }
+        } else {
+            for x in stride(from:87,through:213,by:63) {
+                var paper = c
+                paper.clip(to:Path(roundedRect:CGRect(x:x,y:30,width:65,height:176),cornerRadius:x == 213 ? 27 : 0))
+                paper.draw(tile,in:CGRect(x:x-18,y:0,width:288,height:288))
             }
         }
-        let positive = self == .down || self == .right
-        let bar = Path(roundedRect:CGRect(x:-7,y:positive ? 1 : -31,width:14,height:30),cornerRadius:3)
-        c.fill(bar,with:.color(ivory))
-        c.stroke(bar,with:.color(ink),lineWidth:2.5)
+
+        // Sample each motif with a narrow paper margin around its ink outline.
+        func stamp(_ source: CGRect, at center: CGPoint, width: CGFloat, height: CGFloat) {
+            var layer = c
+            layer.translateBy(x:center.x,y:center.y)
+            layer.scaleBy(x:width/source.width,y:height/source.height)
+            layer.translateBy(x:-source.midX,y:-source.midY)
+            layer.clip(to:Path(roundedRect:source,cornerRadius:min(source.width,source.height)/2))
+            layer.draw(tile,in:CGRect(x:0,y:0,width:288,height:288))
+        }
+        if vertical {
+            for x in [62,226] {
+                for row in 0..<3 {
+                    let sample = CGRect(x:56,y:27+row*49,width:50,height:50)
+                    stamp(sample,at:CGPoint(x:x,y:57+row*68),width:66,height:66)
+                }
+            }
+            stamp(CGRect(x:110,y:14,width:69,height:159),
+                  at:CGPoint(x:144,y:self == .lift ? 78 : 172),width:59,height:122)
+        } else {
+            for y in [54,190] {
+                for col in 0..<3 {
+                    let sample = CGRect(x:100+col*55,y:33,width:51,height:51)
+                    stamp(sample,at:CGPoint(x:64+col*80,y:y),width:71,height:71)
+                }
+            }
+            stamp(CGRect(x:88,y:83,width:190,height:71),
+                  at:CGPoint(x:self == .left ? 90 : 198,y:122),width:144,height:59)
+        }
     }
 
     var artwork: Image {
