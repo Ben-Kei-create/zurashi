@@ -57,7 +57,7 @@ def art(style,black):
     # old gold, indigo, rust, blue-green. No chrome/specular simulation.
     palette={"Obsidian":"F23B19","Metal":"EAA32A","Ceramic":"236B96",
              "Wood":"E96B27","Crystal":"239F9E",
-             "Raijin":"EF3D19","Ryurin":"238754","Gesshoku":"7255A0"}
+             "Raijin":"EF3D19","Ryurin":"238754","Gesshoku":"7255A0","Fuji":"236B96"}
     spot=color(palette[style])
     side=np.broadcast_to(spot,(*xx.shape,3)).copy()
     if style=="Obsidian":
@@ -125,6 +125,32 @@ def art(style,black):
             hatching=(((xx*.69-yy*1.23)%9)<3.0)&inner&(dx<.34)
             side=mix(side,spot,hatching)
         side=mix(side,INK,(v<.045)|(v>.93))
+    elif style=="Fuji":
+        # One panoramic woodblock Fuji: vermilion sun, bold ivory snow line,
+        # dark indigo mountain and flowing water. Broad forms survive at 48px.
+        side=np.broadcast_to(color("78B4C5"),side.shape).copy()
+        side=mix(side,color("153A55"),screen(1.4))
+        sun=((xx-306)/25)**2+((yy-204)/25)**2<1
+        side=mix(side,color("F44425"),sun)
+        # Project the landmark in screen space to keep its iconic triangular
+        # silhouette despite the curvature of the stone's side wall.
+        dv=np.clip((yy-205)/62,0,1)
+        width=3+145*np.power(dv,1.05)
+        offset=np.abs(xx-188)
+        silhouette=(yy>204)&(offset<width)&(yy<280)
+        inside=(yy>207)&(offset<width-3)&(yy<280)
+        side=mix(side,INK,silhouette)
+        side=mix(side,color("214B72"),inside)
+        jag=234+3*np.cos((xx-188)*.21)+2*np.sin((xx-188)*.49)
+        snow=inside&(yy<jag)
+        side=mix(side,PAPER,snow)
+        ridge=(np.abs(xx-188+(yy-205)*.8)<1.4)|(np.abs(xx-188-(yy-205)*.95)<1.4)
+        side=mix(side,INK,inside&~snow&ridge)
+        waves=v*11+.45*np.sin(u*19)+.22*np.sin(u*37+v*4)
+        foam=(yy>264)&(np.abs((waves+.5)%1-.5)<.13)
+        side=mix(side,INK,yy>264)
+        side=mix(side,color("70B2C6"),foam)
+        side=mix(side,PAPER,foam&(yy<273))
     elif style=="Gesshoku":
         # Eclipse medallions and engraved corona, violet two-ink print.
         a=((u*4.35+.5)%1-.5)/.48
@@ -184,7 +210,7 @@ def art(style,black):
     elif style=="Crystal":
         etched=(np.abs(((X+Y)*3+.5)%1-.5)<.014)&(r<.87)
         face+=np.where(etched,3.0 if black else -4.0,0)[...,None]
-    elif style in ("Raijin","Ryurin","Gesshoku"):
+    elif style in ("Raijin","Ryurin","Gesshoku","Fuji"):
         # A faint, printed emblem on the otherwise standard flat face.
         # Dark/white contrast stays dominant instead of adding a shiny effect.
         if style=="Raijin":
@@ -192,6 +218,9 @@ def art(style,black):
             emblem=(np.abs(Y)<.52)&(np.abs(X-axis)<.065)
         elif style=="Ryurin":
             emblem=(np.abs(np.abs(X)*1.5+np.abs(Y)*.72-.42)<.027)
+        elif style=="Fuji":
+            emblem=(np.abs(np.abs(X)-(.06+.62*np.clip(Y+.32,0,.7)))<.022)&(Y>-.32)&(Y<.37)
+            emblem |= (np.abs(Y-.37)<.015)&(np.abs(X)<.49)
         else:
             emblem=(np.abs(np.sqrt(X*X+(Y*.9)**2)-.34)<.025)|(np.abs(np.sqrt((X+.10)**2+((Y+.08)*.9)**2)-.26)<.018)
         face+=np.where(emblem,7.0 if black else -10.0,0)[...,None]
@@ -205,8 +234,9 @@ def art(style,black):
 
 def main():
     target=Path(sys.argv[1]);target.mkdir(parents=True,exist_ok=True)
-    styles=["Obsidian","Metal","Ceramic","Wood","Crystal","Raijin","Ryurin","Gesshoku"]
-    if "--secret-only" in sys.argv: styles=styles[-3:]
+    styles=["Obsidian","Metal","Ceramic","Wood","Crystal","Raijin","Ryurin","Fuji","Gesshoku"]
+    if "--secret-only" in sys.argv: styles=styles[-4:]
+    if "--fuji-only" in sys.argv: styles=["Fuji"]
     for style in styles:
         for black in [True,False]:
             folder=target/f"Mission{style}{'Black' if black else 'White'}.imageset";folder.mkdir(exist_ok=True)

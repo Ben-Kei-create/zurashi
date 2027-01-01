@@ -1194,10 +1194,10 @@ for index in 6..<1000 {
     _ = mp.recordClear(index)
 }
 assert(MissionReward.catalog.allSatisfy(mp.isUnlocked))
-// All three secret textures are genuinely locked and undisclosed until their
+// All four secret textures are genuinely locked and undisclosed until their
 // designated consecutive-clear milestone, then can be selected and saved.
 let secrets = MissionReward.catalog.filter(\.isSecret)
-assert(secrets.count == 3 && secrets.map(\.required) == [25,75,300])
+assert(secrets.count == 4 && secrets.map(\.required) == [25,75,125,300])
 var secretProgress = MissionProgress()
 for reward in secrets {
     assert(reward.displayName(unlocked:false) == "シークレット駒")
@@ -1212,7 +1212,7 @@ for reward in secrets {
     let encoded = try JSONEncoder().encode(secretProgress)
     assert(MissionProgress.load(encoded).appearance.piece == reward.id)
 }
-print("Secret stone rewards: hidden until clear, three unlocks and persisted selection OK")
+print("Secret stone rewards: hidden until clear, four unlocks and persisted selection OK")
 for category in MissionCategory.allCases {
     let reward = MissionReward.catalog.last { $0.category == category }!
     assert(mp.select(reward) && mp.appearance.value(category) == reward.id)

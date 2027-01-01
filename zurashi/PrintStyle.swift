@@ -142,6 +142,7 @@ enum MissionArt {
         case "piece.crystal": material = "Crystal"
         case "piece.secret.raijin": material = "Raijin"
         case "piece.secret.ryurin": material = "Ryurin"
+        case "piece.secret.fuji": material = "Fuji"
         case "piece.secret.gesshoku": material = "Gesshoku"
         default:
             context.draw(piece(player),in:CGRect(x:-46,y:-39,width:92,height:78))
