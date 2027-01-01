@@ -59,7 +59,7 @@ private struct WordmarkLetters:View {
     let activeGlitch: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
-    @State private var glitchPhase = 0
+    @State private var pulse = false
     private var running: Bool { activeGlitch && !reduced && scenePhase == .active }
 
     var body:some View {
@@ -67,23 +67,24 @@ private struct WordmarkLetters:View {
             Image("TitleMark").resizable().scaledToFit()
                 .saturation(0).contrast(2).luminanceToAlpha()
         }
-        .offset(x: glitchPhase == 1 ? 1.8 : glitchPhase == 2 ? -1.2 : 0)
-        .opacity(glitchPhase == 1 ? 0.82 : glitchPhase == 2 ? 0.96 : 1)
+        .keyframeAnimator(initialValue:CGFloat.zero,trigger:pulse) { letters, shift in
+            let dx = running ? shift : 0
+            letters.shadow(color:vermilion.opacity(Double(abs(dx))*0.085),radius:0,x:-dx*1.4)
+                .offset(x:dx)
+        } keyframes: { _ in
+            LinearKeyframe(CGFloat(-1.5),duration:0.065)
+            LinearKeyframe(CGFloat(5),duration:0.075)
+            LinearKeyframe(CGFloat(-2.5),duration:0.065)
+            LinearKeyframe(CGFloat(1),duration:0.065)
+            LinearKeyframe(CGFloat.zero,duration:0.09)
+        }
         .task(id:running) {
-            glitchPhase = 0
             guard running else { return }
-            defer { glitchPhase = 0 }
             do {
+                try await Task.sleep(for:.seconds(2))
                 while !Task.isCancelled {
-                    try await Task.sleep(for:.seconds(Double.random(in:14...26)))
-                    try Task.checkCancellation()
-                    glitchPhase = 1
-                    try await Task.sleep(for:.milliseconds(85))
-                    try Task.checkCancellation()
-                    glitchPhase = 2
-                    try await Task.sleep(for:.milliseconds(85))
-                    try Task.checkCancellation()
-                    glitchPhase = 0
+                    pulse.toggle()
+                    try await Task.sleep(for:.seconds(8))
                 }
             } catch { return }
         }

@@ -72,6 +72,8 @@ final class Flow:XCTestCase {
         let help = app.descendants(matching:.any)["itemHelp"]
         XCTAssertTrue(help.waitForExistence(timeout:2))
         XCTAssertLessThan(help.frame.midX,next.frame.midX)
+        XCTAssertEqual(help.frame.midY,next.frame.midY,accuracy:2)
+        XCTAssertEqual((help.frame.minX+next.frame.maxX)/2,app.frame.midX,accuracy:2)
         next.tap()
         XCTAssertTrue(help.waitForNonExistence(timeout:2))
         XCTAssertEqual(next.label,before)

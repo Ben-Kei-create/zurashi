@@ -552,6 +552,7 @@ private struct MatchScreen: View {
         // Reserve the actual fixed heights first. Keep half of the surplus above
         // the heading and center the status/NEXT row in the remaining lower gap.
         let headerHeight = max(44,w*0.57/4.55)
+        let hintWidth = w * (board.classic ? 0.90 : 0.615)
         let fixedHeight = headerHeight + w*0.229 + w + w*0.24 + 48
         let freeSpace = max(0,height-fixedHeight)
         return VStack(spacing:0) {
@@ -628,12 +629,13 @@ private struct MatchScreen: View {
                 }.frame(height:w*0.115).animation(guideFade(reduced),value:playback.accent != nil).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
                 Text(hint).foregroundStyle(ivory).font(.lubri(w*0.039))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.73)
-                    .frame(width:w*0.64,height:w*0.107)
+                    .frame(width:hintWidth,height:w*0.107)
                     .contentTransition(.opacity)
                     .animation(guideFade(reduced),value:turn)
-                }.itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
+                }.frame(width:hintWidth,height:w*0.235)
+                .itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
                 if !board.classic { nextBox(w) }
-            }.frame(width:w*0.94,height:w*0.24)
+            }.frame(width:w*0.90,height:w*0.24)
             Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack {
                 Button {menu = true} label: {

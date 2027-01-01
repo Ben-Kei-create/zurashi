@@ -10,13 +10,17 @@ for n in 1...10000 {
         if legal.isEmpty {break}
         var action=legal[Int(decisions.next()%UInt64(legal.count))]
         if case .land(let i)=action, let end=b.linkedLanding(i,player:turn.player)?.last?.after {
-            let targets=end.ownStones(turn.player)
+            let targets=b.nextTargets(at:i,landed:end,player:turn.player)
             action = .link(i,targets[Int(decisions.next()%UInt64(targets.count))])
         }
+        var expected = b.nextSkill
         let frames=b.resolve(action,player:turn.player)
+        if frames.isEmpty { fatalError("rejected move seed \(n), \(action)") }
         for f in frames {
             switch f.action {
             case .spawn(let cell):
+                if f.after.token(at:cell) != expected { fatalError("preview mismatch seed \(n), \(action)") }
+                expected = f.after.nextSkill
                 draws+=1
                 if f.after.items[cell]?.isNext == true {
                     dealt=true
@@ -55,3 +59,11 @@ for _ in 0..<100_000 {
 print("NEXT hits per ten fresh deals (0...10)",histogram)
 print("five or more",histogram[5...].reduce(0,+))
 precondition((0..<Item.ticketCount).filter { Item.directTicket(UInt64($0)).isNext }.count == 5000)
+
+var look = MissionAppearance.standard
+look.facePattern = "facePattern.moon"
+precondition(abs(look.skillOdds.probability(.next) - 6.25) < 0.00001)
+look.faceColor = "face.gold"
+look.piece = "piece.secret.ryurin"
+precondition(abs(look.skillOdds.probability(.next) - 10.15) < 0.00001)
+print("Moon 6.25%, Moon + Gold + Ryurin 10.15%")
