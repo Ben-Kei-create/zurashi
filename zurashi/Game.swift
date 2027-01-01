@@ -587,6 +587,10 @@ struct SkillOdds: Codable, Equatable {
 struct Board: Codable, Equatable {
     var rng: DrawStream
     var skillOdds: SkillOdds? = nil
+    var charmOwner:Int? = nil
+    func drawOdds(for player:Int) -> SkillOdds? {
+        !classic && (charmOwner == nil || charmOwner == player) ? skillOdds : nil
+    }
     // Random removal must not reroll the shared NEXT slot.
     private var removalStream: DrawStream?
     var classic = false
@@ -598,13 +602,14 @@ struct Board: Codable, Equatable {
         guard let item = items[cell] else { return false }
         return oldLinks ? item.oldLink : item.linksNext
     }
-    var nextSkill: Item {
+    var nextSkill: Item { nextSkill(for:1) }
+    func nextSkill(for player:Int) -> Item {
         var copy = rng
         _ = copy.next() // position draw, also consumed when casting directly
-        return Item.draw(using:&copy,oldLinks:oldLinks,direct:directNext,skillOdds:classic ? nil : skillOdds)
+        return Item.draw(using:&copy,oldLinks:oldLinks,direct:directNext,skillOdds:drawOdds(for:player))
     }
     private func legacyTargets(_ player:Int) -> [Int] {
-        let skill = nextSkill
+        let skill = nextSkill(for:player)
         guard skill.legacyCast, hasBothColors else { return [] }
         return stones.indices.filter { i in
             guard stones[i] == player else { return false }
@@ -676,7 +681,7 @@ struct Board: Codable, Equatable {
 
     // Only a legal placement can start a link. Clones and chained effects cannot.
     func linkedLanding(_ cell:Int, player:Int) -> [Frame]? {
-        guard isLink(cell), items[cell]?.isNext == true || nextSkill.isPayload,
+        guard isLink(cell), items[cell]?.isNext == true || nextSkill(for:player).isPayload,
               canPlace(cell,player:player) else { return nil }
         var copy = self
         let frames = copy.resolve(.land(cell),player:player)
@@ -762,7 +767,7 @@ struct Board: Codable, Equatable {
                 }
                 guard linked || (historicalCast && legacyTargets(player).contains(i)) else { return [] }
                 _ = rng.next()
-                let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext,skillOdds:classic ? nil : skillOdds)
+                let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext,skillOdds:drawOdds(for:player))
                 queue.append(.trigger(i,skill))
             case .slide(let s):
                 let line = s.cells(size:size)
@@ -798,7 +803,7 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals,skillOdds:skillOdds)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals,skillOdds:drawOdds(for:player))
                 if token == .rainbow { stones[i] = Self.wild }
                 else if let color = token.dropColor { stones[i] = color }
                 else { items[i] = token }
@@ -995,7 +1000,21 @@ struct TurnState: Codable {
 
     func computer(on board: Board, level: Level = .normal, useSkills: Bool = false) -> Action? {
         let choices = useSkills ? matchActions(on:board) : actions(on:board)
-        if level == .easy { return choices.randomElement() }
+        if level == .easy {
+            // Still choose freely most turns; occasionally choose the most
+            // promising of three legal moves using only the public preview.
+            if Int.random(in:0..<3) != 0 { return choices.randomElement() }
+            let candidates = choices.shuffled().prefix(3)
+            return candidates.max { lhs,rhs in
+                func score(_ action:Action) -> Int {
+                    var copy = board.searchCopy(), future = self
+                    _ = copy.resolve(action,player:player,canSpawn:useSkills,search:true)
+                    _ = future.finish(action,on:copy)
+                    return copy.value(for:player,terminal:future.finished,mobility:false)
+                }
+                return score(lhs) < score(rhs)
+            }
+        }
         var top = Int.min
         var choice: Action?
         for action in choices {
@@ -1119,6 +1138,8 @@ struct Record: Codable {
     private var classicMode:Bool?
     private var classicShiftMode:Bool?
     private(set) var skillOdds:SkillOdds?
+    // Legacy odds without an owner remain shared for their historical replay.
+    private(set) var charmOwner:Int?
     private(set) var localStyle:LocalMatchStyle?
     private(set) var spectator:SpectatorMatch?
     var isSpectating:Bool { spectator != nil }
@@ -1132,6 +1153,7 @@ struct Record: Codable {
         var b = Board(seed:seed,size:boardSize)
         b.classic = classic
         b.skillOdds = classic ? nil : skillOdds
+        b.charmOwner = charmOwner
         b.classicShift = classicShift ? true : nil
         b.oldLinks = standaloneNext != true
         b.directNext = b.oldLinks || targetedNext == true
@@ -1188,8 +1210,11 @@ struct Record: Codable {
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil, localStyle:LocalMatchStyle? = nil, spectator:SpectatorMatch? = nil) {
         self.spectator = level == .local ? spectator : nil
         self.localStyle = level == .local && spectator == nil ? localStyle : nil
-        let chosenOdds = self.localStyle?.odds ?? skillOdds
-        self.skillOdds = classic || chosenOdds?.isStandard != false ? nil : chosenOdds
+        // New 2P and spectator matches never apply charms. Historical records
+        // still decode their already-frozen odds for an exact replay.
+        let chosenOdds = classic || level == .local || skillOdds?.isStandard != false ? nil : skillOdds
+        self.skillOdds = chosenOdds
+        self.charmOwner = chosenOdds == nil ? nil : (humanWhite ? -1:1)
         classicMode = classic ? true : nil
         classicShiftMode = classic && classicShift ? true : nil
         chosenSize = classic ? 8 : (size ?? (level == .ultra ? 8 : 6))
@@ -1999,7 +2024,7 @@ struct RuleGuidePage {
             RuleGuidePage(title:"行をズラす",explanation:"左右にスワイプ、または矢印をタップすると横一列が1マス移動。移動した自分の石を起点に相手を挟むと裏返ります。",moments:play(opening,[slideA])),
             RuleGuidePage(title:"列と盤の端",explanation:"上下にもズラせます。石もスキルも端を越えると反対側へ戻ります。ただし、挟む判定は盤の端で止まります。",moments:play(wrap,[.slide(Slide(edge:2,line:2))])),
             RuleGuidePage(title:"残り2回とロック",explanation:"ズラしは両者合わせて連続2回まで。直前の移動を逆に戻す手は禁止。石を置けば残り2回に回復し、双方とも置けない場合は動かせる列があれば1回追加されます。",moments:limitDemo),
-            RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは次に出る種類の予告で、出現まで変わりません。",moments:play(spawn,[slideA],spawn:true)),
+            RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは手番ごとの出現予告。チャーム装備者とCPUでは予告が変わることがあります。",moments:play(spawn,[slideA],spawn:true)),
             RuleGuidePage(title:"スキルを発動",explanation:"合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。",moments:sample(Item.twin.demonstrations.first ?? [])),
             RuleGuidePage(title:"つながる連鎖",explanation:"分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。",moments:play(chain,[.land(8)])),
             RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の基本出現率は全種類合わせて5％。駒の効果によって増減します。",moments:sample(Item.twin.nextDemonstrations.first ?? []) + sample(Item.allRight.nextDemonstrations.first ?? [])),
@@ -2026,7 +2051,7 @@ enum MissionCatalog {
 }
 
 enum MissionCategory: String, CaseIterable, Codable {
-    case color, piece, faceColor, facePattern, board, arrow, rainbow
+    case color, piece, faceColor, facePattern, board, arrow, rainbow, background
     var title: String {
         switch self {
         case .color: return "アクセントカラー"
@@ -2036,6 +2061,7 @@ enum MissionCategory: String, CaseIterable, Codable {
         case .board: return "盤面"
         case .arrow: return "矢印"
         case .rainbow: return "虹駒"
+        case .background: return "背景"
         }
     }
 }
@@ -2044,45 +2070,16 @@ struct MissionReward: Identifiable, Equatable {
     let category: MissionCategory
     let name: String
     let required: Int
-    var bonus: SkillBonus? {
-        switch id {
-        case "piece.obsidian": return SkillBonus(family:.removal,percent:15)
-        case "piece.ceramic": return SkillBonus(family:.growth,percent:20)
-        case "piece.metal": return SkillBonus(family:.sweep,percent:35)
-        case "piece.crystal": return SkillBonus(family:.rare,percent:90)
-        case "piece.secret.raijin": return SkillBonus(family:.claim,percent:35)
-        case "piece.secret.fujin": return SkillBonus(family:.sweep,percent:50)
-        case "piece.secret.ryurin": return SkillBonus(family:.next,percent:60)
-        case "piece.secret.fuji": return SkillBonus(family:.rare,percent:80)
-        case "piece.secret.gesshoku": return SkillBonus(family:.rare,percent:120)
-        case "face.indigo": return SkillBonus(family:.shift,percent:8)
-        case "face.wine": return SkillBonus(family:.removal,percent:10)
-        case "face.jade": return SkillBonus(family:.growth,percent:12)
-        case "face.gold": return SkillBonus(family:.next,percent:18)
-        case "face.plum": return SkillBonus(family:.rare,percent:25)
-        case "facePattern.sun": return SkillBonus(family:.claim,percent:8)
-        case "facePattern.waves": return SkillBonus(family:.sweep,percent:10)
-        case "facePattern.swirl": return SkillBonus(family:.shift,percent:15)
-        case "facePattern.fuji": return SkillBonus(family:.rare,percent:30)
-        case "facePattern.moon": return SkillBonus(family:.next,percent:25)
-        case "rainbow.mono": return SkillBonus(family:.rainbow,percent:20)
-        default: return nil
-        }
-    }
-    var stoneDropPercent:Int {
-        switch id {
-        case "piece.wood": return 8
-        case "facePattern.checker": return 4
-        default: return 0
-        }
-    }
-    var effectLabel:String? { bonus?.label ?? (stoneDropPercent > 0 ? "白黒駒出現 \(stoneDropPercent)%" : nil) }
-    var isSecret: Bool { id.hasPrefix("piece.secret.") }
+    var isSecret: Bool { id.contains(".secret.") }
     func displayName(unlocked:Bool) -> String {
-        isSecret && !unlocked ? "シークレット駒" : name
+        isSecret && !unlocked ? (category == .background ? "シークレット背景" : "シークレット駒") : name
     }
-    static let catalog: [Self] = [
-        .init(id:"color.original",category:.color,name:"朱金",required:0),
+    static func displayCatalog(_ category:MissionCategory) -> [Self] {
+        let group = catalog.filter { $0.category == category }
+        return group.filter { !$0.isSecret } + group.filter(\.isSecret)
+    }
+    static let catalog: [Self] = ([
+        Self(id:"color.original",category:.color,name:"朱金",required:0),
         .init(id:"piece.original",category:.piece,name:"版画駒",required:0),
         .init(id:"face.original",category:.faceColor,name:"墨・生成り",required:0),
         .init(id:"facePattern.none",category:.facePattern,name:"無地",required:0),
@@ -2126,7 +2123,21 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"piece.crystal",category:.piece,name:"水晶",required:600),
         .init(id:"board.midnight",category:.board,name:"深夜",required:800),
         .init(id:"arrow.triangle",category:.arrow,name:"トライアングル",required:1000),
-    ]
+        .init(id:"background.original",category:.background,name:"墨色",required:0),
+        .init(id:"background.inkflow",category:.background,name:"墨流",required:2),
+        .init(id:"background.bluewave",category:.background,name:"藍波",required:6),
+        .init(id:"background.goldrust",category:.background,name:"錆金",required:11),
+        .init(id:"background.bamboo",category:.background,name:"翠竹",required:21),
+        .init(id:"background.sakura",category:.background,name:"夜桜",required:31),
+        .init(id:"background.steel",category:.background,name:"鉄紋",required:51),
+        .init(id:"background.sand",category:.background,name:"砂紋",required:81),
+        .init(id:"background.violet",category:.background,name:"紫霞",required:121),
+        .init(id:"background.flame",category:.background,name:"紅蓮",required:180),
+        .init(id:"background.snow",category:.background,name:"雪夜",required:280),
+        .init(id:"background.secret.thunder",category:.background,name:"雷霆",required:500),
+        .init(id:"background.secret.fuji",category:.background,name:"富嶽",required:750),
+        .init(id:"background.secret.eclipse",category:.background,name:"日蝕",required:1050),
+    ] as [Self]).sorted { ($0.required,$0.id) < ($1.required,$1.id) }
     static func unlocked(after count:Int) -> [Self] { catalog.filter { $0.required <= count } }
 }
 
@@ -2139,10 +2150,9 @@ struct MissionAppearance: Codable, Equatable {
     var arrow = "arrow.original"
     var rainbow = "rainbow.original"
     var monoWild: Bool { rainbow == "rainbow.mono" }
-    var skillOdds: SkillOdds {
-        let selected = MissionReward.catalog.filter { value($0.category) == $0.id }
-        return SkillOdds(selected.compactMap(\.bonus),stoneDrops:selected.reduce(0) { $0 + $1.stoneDropPercent })
-    }
+    // Optional to keep old saved appearances decodable.
+    private var customBackground:String?
+    var background:String { customBackground ?? "background.original" }
     static let standard = Self()
     func value(_ category:MissionCategory) -> String {
         switch category {
@@ -2153,6 +2163,7 @@ struct MissionAppearance: Codable, Equatable {
         case .board: return board
         case .arrow: return arrow
         case .rainbow: return rainbow
+        case .background: return background
         }
     }
     mutating func apply(_ reward: MissionReward) {
@@ -2164,6 +2175,7 @@ struct MissionAppearance: Codable, Equatable {
         case .board: board = reward.id
         case .arrow: arrow = reward.id
         case .rainbow: rainbow = reward.id
+        case .background: customBackground = reward.id == "background.original" ? nil : reward.id
         }
     }
 }
@@ -2182,12 +2194,81 @@ struct LocalMatchStyle: Codable, Equatable {
     let black:MissionAppearance
     let white:MissionAppearance
     func appearance(for player:Int) -> MissionAppearance { player == 1 ? black : white }
-    var odds:SkillOdds { .shared(black.skillOdds,white.skillOdds) }
 }
+// Charms are loadout effects, separate from every cosmetic. A stone charm
+// adds an absolute white/black draw percentage; other charms boost a bucket
+// relative to its original occurrence rate.
+struct CharmReward: Identifiable, Equatable {
+    let id:String
+    let name:String
+    let family:SkillFamily
+    let percent:Int
+    let required:Int
+    let art:Int
+    var isSecret:Bool { id.hasPrefix("charm.secret.") }
+    var effectLabel:String {
+        family == .stone ? "白黒駒出現 +\(percent)pt" : SkillBonus(family:family,percent:percent).label
+    }
+    func displayName(unlocked:Bool) -> String { isSecret && !unlocked ? "シークレットチャーム" : name }
+    static let catalog:[Self] = [
+        .init(id:"charm.leaf",name:"若葉紋",family:.growth,percent:8,required:1,art:0),
+        .init(id:"charm.windmill",name:"風車",family:.shift,percent:8,required:3,art:1),
+        .init(id:"charm.vermilion",name:"朱印",family:.claim,percent:10,required:5,art:2),
+        .init(id:"charm.obsidian",name:"黒曜の欠片",family:.removal,percent:12,required:8,art:3),
+        .init(id:"charm.relay",name:"連札",family:.next,percent:15,required:10,art:4),
+        .init(id:"charm.rainbow",name:"彩珠",family:.rainbow,percent:15,required:12,art:5),
+        .init(id:"charm.wind",name:"風切",family:.sweep,percent:20,required:15,art:6),
+        .init(id:"charm.star",name:"星砂",family:.rare,percent:30,required:18,art:7),
+        .init(id:"charm.bell",name:"白黒鈴",family:.stone,percent:3,required:22,art:8),
+        .init(id:"charm.clone",name:"分身札",family:.growth,percent:14,required:30,art:9),
+        .init(id:"charm.cord",name:"風雷の紐",family:.shift,percent:14,required:38,art:10),
+        .init(id:"charm.blade",name:"墨刃",family:.removal,percent:25,required:48,art:11),
+        .init(id:"charm.seal",name:"印籠",family:.claim,percent:25,required:60,art:12),
+        .init(id:"charm.gate",name:"双門",family:.next,percent:30,required:72,art:13),
+        .init(id:"charm.spiral",name:"渦紋",family:.sweep,percent:35,required:90,art:14),
+        .init(id:"charm.bead",name:"玉響",family:.rainbow,percent:35,required:110,art:15),
+        .init(id:"charm.plover",name:"千鳥",family:.rare,percent:60,required:140,art:16),
+        .init(id:"charm.twin",name:"双珠",family:.stone,percent:6,required:170,art:17),
+        .init(id:"charm.dragon",name:"龍紋",family:.growth,percent:18,required:210,art:18),
+        .init(id:"charm.square",name:"方陣",family:.shift,percent:18,required:260,art:19),
+        .init(id:"charm.secret.thunder",name:"天雷",family:.claim,percent:40,required:350,art:20),
+        .init(id:"charm.secret.wind",name:"神風",family:.sweep,percent:70,required:450,art:21),
+        .init(id:"charm.secret.dragon",name:"龍王",family:.next,percent:60,required:550,art:22),
+        .init(id:"charm.secret.star",name:"星喰",family:.rare,percent:120,required:700,art:23),
+        .init(id:"charm.secret.moon",name:"月の双生",family:.stone,percent:10,required:900,art:24),
+    ]
+    static func odds(_ charms:[Self]) -> SkillOdds {
+        let unique = charms.reduce(into:[Self]()) { list,charm in
+            if catalog.contains(charm), !list.contains(charm), list.count < 3 { list.append(charm) }
+        }
+        return SkillOdds(unique.filter { $0.family != .stone }.map { SkillBonus(family:$0.family,percent:$0.percent) },
+                         stoneDrops:unique.filter { $0.family == .stone }.reduce(0) { $0 + $1.percent })
+    }
+}
+
+struct MissionUnlock: Identifiable {
+    let id:String
+    let name:String
+    let hiddenName:String
+    let category:String
+    let required:Int
+    func displayName(unlocked:Bool) -> String { unlocked ? name:hiddenName }
+    static let catalog:[Self] = {
+        let appearance = MissionReward.catalog.filter { $0.required > 0 }.map {
+            Self(id:$0.id,name:$0.name,hiddenName:$0.displayName(unlocked:false),category:$0.category.title,required:$0.required)
+        }
+        let charms = CharmReward.catalog.map {
+            Self(id:$0.id,name:$0.name,hiddenName:$0.displayName(unlocked:false),category:"チャーム",required:$0.required)
+        }
+        return (appearance+charms).sorted { ($0.required,$0.id) < ($1.required,$1.id) }
+    }()
+}
+
 struct MissionProgress: Codable, Equatable {
     private(set) var clearedCount = 0
     private var selected: [String:String] = [:]
     private var localSelected: [String:[String:String]]?
+    private var equippedCharmIDs:[String]?
     var count: Int { min(MissionCatalog.count,max(0,clearedCount)) }
     var nextIndex: Int? { count < MissionCatalog.count ? count : nil }
     func isCleared(_ index:Int) -> Bool { index >= 0 && index < count }
@@ -2212,6 +2293,27 @@ struct MissionProgress: Codable, Equatable {
             all[side.rawValue] = choices
             localSelected = all
         } else { selected[reward.category.rawValue] = reward.id }
+        return true
+    }
+    var equippedCharms:[CharmReward] {
+        var result = [CharmReward]()
+        for id in equippedCharmIDs ?? [] {
+            if let charm = CharmReward.catalog.first(where:{$0.id==id}), isUnlocked(charm),
+               !result.contains(charm), result.count < 3 { result.append(charm) }
+        }
+        return result
+    }
+    var charmOdds:SkillOdds { CharmReward.odds(equippedCharms) }
+    func isUnlocked(_ charm:CharmReward) -> Bool { CharmReward.catalog.contains(charm) && count >= charm.required }
+    @discardableResult mutating func toggleCharm(_ charm:CharmReward) -> Bool {
+        guard isUnlocked(charm) else { return false }
+        var chosen = equippedCharms
+        if let index = chosen.firstIndex(of:charm) { chosen.remove(at:index) }
+        else {
+            guard chosen.count < 3 else { return false }
+            chosen.append(charm)
+        }
+        equippedCharmIDs = chosen.map(\.id)
         return true
     }
     var appearance: MissionAppearance { appearance(for:nil) }

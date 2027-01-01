@@ -60,7 +60,7 @@ import SwiftUI
             if step.swipeNumber == nil, case .slide = step.action { swipeProgress = "" }
             switch step.action {
             case .cast, .link:
-                label = step.castSkill?.nextVariant.rawValue ?? ("NEXT・" + step.before.nextSkill.rawValue)
+                label = step.castSkill?.nextVariant.rawValue ?? ("NEXT・" + step.before.nextSkill(for:move?.player ?? 1).rawValue)
                 duration = 0.24
             case .trigger(_,let item):
                 swipeProgress = ""
@@ -74,7 +74,7 @@ import SwiftUI
                 label = "\(["右","左","下","上"][s.edge])にズラす"
                 duration = carry > 0 ? 0.17 : 0.38
                 if let count = step.swipeNumber {
-                    autoDeal = step.before.nextSkill
+                    autoDeal = step.before.nextSkill(for:move?.player ?? 1)
                     swipeProgress = "ゲームチェンジャー  \(count)/10  " + label
                     duration = count == 10 ? 0.38 : 0.24
                 }
