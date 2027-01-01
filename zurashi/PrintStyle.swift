@@ -262,3 +262,117 @@ struct MissionPiece: View {
         }.aspectRatio(92.0/78.0,contentMode:.fit).accessibilityHidden(true)
     }
 }
+
+
+// A menu control is a printed game piece, not a glossy system pill.
+// The same shape, ink and side rim are used for primary actions and selectors.
+struct PrintedFlipButton<Content:View>: View {
+    @Binding var groupBusy:Bool
+    var face:Color = ivory
+    var lightFace:Bool = true
+    var accent:Color = vermilion
+    var height:CGFloat = 52
+    var compact:Bool = false
+    var selected:Bool = false
+    let action:() -> Void
+    @ViewBuilder let content:() -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("haptic") private var haptic = true
+    @State private var start:Date?
+    @State private var axisIsVertical = false
+    @State private var direction = 1.0
+    @State private var task:Task<Void,Never>?
+    @State private var feedback = 0
+    private let duration = 0.28
+
+    var body:some View {
+        Button { activate(swiping:false,direction:1) } label: {
+            TimelineView(.animation(paused:start == nil || reduced)) { clock in
+                let raw = start.map { min(1,max(0,clock.date.timeIntervalSince($0)/duration)) } ?? 0
+                let eased = raw*raw*(3-2*raw)
+                let angle = reduced ? 0 : eased*180
+                let reverse = angle >= 90
+                tile(reverse:reverse)
+                    .rotation3DEffect(.degrees(direction*(reverse ? angle-180 : angle)),
+                        axis:(x:axisIsVertical ? 0.0:1.0,y:axisIsVertical ? 1.0:0.0,z:0.0),perspective:0.6)
+                    .scaleEffect(reduced ? 1 : 1-0.035*sin(raw*Double.pi))
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .simultaneousGesture(DragGesture(minimumDistance:18)
+                .onEnded { value in
+                    let x = value.translation.width, y = value.translation.height
+                    guard abs(x) >= 36,abs(x) > abs(y)*1.5 else { return }
+                    activate(swiping:true,direction:x > 0 ? 1 : -1)
+                })
+            .accessibilityHint("タップまたは左右にスワイプ")
+            .sensoryFeedback(.impact(weight:.light),trigger:feedback)
+            .opacity(enabled ? 1:0.55)
+            .onDisappear { cancel() }
+            .onChange(of:scenePhase) { _,phase in
+                if phase != .active { cancel() }
+            }
+    }
+    private func tile(reverse:Bool) -> some View {
+        let radius:CGFloat = compact ? 12:18
+        let shape = RoundedRectangle(cornerRadius:radius)
+        let color = reverse ? (lightFace ? ink : ivory) : face
+        let textColor = reverse ? (lightFace ? ivory : ink) : (lightFace ? ink : ivory)
+        return ZStack {
+            shape.fill(accent)
+                .overlay { shape.stroke(ink,lineWidth:2) }
+                .offset(y:4)
+            shape.fill(color)
+                .overlay {
+                    Canvas { ctx,size in
+                        // Restrained ink stipple at the two ends, matching Paper.
+                        var marks = Path()
+                        for row in 0..<5 {
+                            for column in 0..<8 {
+                                let radius = max(0.3,1.35-Double(column+row)*0.085)
+                                let x = 5+Double(column)*3.2
+                                let y = 6+Double(row)*3.2
+                                marks.addEllipse(in:CGRect(x:x,y:y,width:radius*2,height:radius*2))
+                                marks.addEllipse(in:CGRect(x:size.width-x-radius*2,y:size.height-y-radius*2,width:radius*2,height:radius*2))
+                            }
+                        }
+                        ctx.fill(marks,with:.color(textColor.opacity(0.19)))
+                    }.clipShape(shape).allowsHitTesting(false)
+                }
+                .overlay { shape.stroke(ink,lineWidth:1.5) }
+                .overlay { shape.inset(by:3).strokeBorder(selected ? accent : textColor.opacity(0.22),lineWidth:selected ? 1.5:0.8) }
+            content().foregroundStyle(textColor)
+                .padding(.horizontal,compact ? 9:16)
+                .padding(.vertical,6)
+                .frame(maxWidth:.infinity)
+        }.frame(minHeight:height)
+            .padding(.bottom,5)
+            .shadow(color:.black.opacity(0.22),radius:2,x:0,y:2)
+    }
+    private func activate(swiping:Bool,direction:Double) {
+        guard enabled,!groupBusy,task == nil else { return }
+        if haptic { feedback += 1 }
+        if reduced { action(); return }
+        groupBusy = true
+        axisIsVertical = swiping
+        self.direction = direction
+        start = Date()
+        task = Task { @MainActor in
+            do { try await Task.sleep(for:.seconds(duration)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            task = nil
+            start = nil
+            groupBusy = false
+            action()
+        }
+    }
+    private func cancel() {
+        guard task != nil else { return }
+        task?.cancel()
+        task = nil
+        start = nil
+        groupBusy = false
+    }
+}
