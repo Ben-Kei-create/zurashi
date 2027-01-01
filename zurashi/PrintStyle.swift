@@ -349,7 +349,7 @@ struct PrintedFlipButton<Content:View>: View {
                     guard abs(x) >= 36,abs(x) > abs(y)*1.5 else { return }
                     activate(swiping:true,direction:x > 0 ? 1 : -1)
                 })
-            .accessibilityHint(GameText.text("タップまたは左右にスワイプ"))
+            .accessibilityHint("タップまたは左右にスワイプ")
             .sensoryFeedback(.impact(weight:.light),trigger:feedback)
             .opacity(enabled ? 1:0.55)
             .onDisappear { cancel(preserveVisual:navigates && departureStarted) }
@@ -563,8 +563,21 @@ struct MenuEmblem: View {
             case "house.fill":
                 stamp(path([3,21,24,3,45,21,40,21,40,43,8,43,8,21]))
                 g.fill(Path(CGRect(x:20,y:28,width:10,height:15)),with:.color(vermilion))
-            case "arrow.clockwise","arrow.counterclockwise":
-                if name == "arrow.counterclockwise" { g.translateBy(x:48,y:0); g.scaleBy(x:-1,y:1) }
+            case "undo.move":
+                // Leave the bend open so the silhouette reads as a return, not a restart.
+                var hook = Path()
+                hook.move(to:CGPoint(x:2,y:15))
+                hook.addLine(to:CGPoint(x:20,y:2))
+                hook.addLine(to:CGPoint(x:20,y:10))
+                hook.addCurve(to:CGPoint(x:44,y:39),
+                              control1:CGPoint(x:39,y:10),control2:CGPoint(x:46,y:21))
+                hook.addCurve(to:CGPoint(x:20,y:20),
+                              control1:CGPoint(x:39,y:25),control2:CGPoint(x:32,y:20))
+                hook.addLine(to:CGPoint(x:20,y:27))
+                hook.closeSubpath()
+                stamp(hook)
+                disk(23,37.7,-1,0.225)
+            case "arrow.clockwise":
                 var ring = Path()
                 ring.addArc(center:CGPoint(x:24,y:25),radius:16,startAngle:.degrees(-60),endAngle:.degrees(245),clockwise:false)
                 g.stroke(ring,with:.foreground,style:StrokeStyle(lineWidth:5,lineCap:.round))
@@ -658,222 +671,26 @@ struct PrintedDialog: View {
 }
 
 
-// Original print-style battle wallpapers. Their silhouettes live around
-// the rim; the middle stays dark so the real board and text remain legible.
+// Keep both illustrated corners visible even in the compact customization tiles.
 struct BattleBackdrop:View {
     let id:String
+    private var asset:String {
+        id.dropFirst("background.".count).replacingOccurrences(of:".",with:"-") + "-wall"
+    }
     var body:some View {
-        if id == "background.original" {
-            Paper()
-        } else {
-            Canvas { context,size in
-                guard size.width > 0,size.height > 0 else { return }
-                var g = context
-                g.scaleBy(x:size.width/390,y:size.height/844)
-                WallpaperInk.paint(&g,id:id)
-            }.accessibilityHidden(true).allowsHitTesting(false)
-        }
-    }
-}
-
-private enum WallpaperInk {
-    private struct Palette {
-        let dark:UInt32
-        let mid:UInt32
-        let accent:UInt32
-        let detail:UInt32
-        let motif:Int
-    }
-    private static func color(_ n:UInt32) -> Color {
-        Color(red:Double((n>>16)&255)/255,green:Double((n>>8)&255)/255,blue:Double(n&255)/255)
-    }
-    private static func palette(_ id:String) -> Palette {
-        switch id {
-        case "background.inkflow": return Palette(dark:0x180E0D,mid:0x321814,accent:0xF44A26,detail:0xEFC68D,motif:0)
-        case "background.bluewave": return Palette(dark:0x080F21,mid:0x183451,accent:0x5086B7,detail:0xC7E6EC,motif:1)
-        case "background.goldrust": return Palette(dark:0x18130B,mid:0x302318,accent:0xD99233,detail:0xF0D39A,motif:2)
-        case "background.bamboo": return Palette(dark:0x091914,mid:0x18362A,accent:0x618F5D,detail:0xB9C79B,motif:3)
-        case "background.sakura": return Palette(dark:0x201019,mid:0x40232E,accent:0xC06F80,detail:0xF1C2AD,motif:4)
-        case "background.steel": return Palette(dark:0x101318,mid:0x252A32,accent:0x80929C,detail:0xCDD4CB,motif:5)
-        case "background.sand": return Palette(dark:0x211914,mid:0x3D2E21,accent:0xAD8050,detail:0xE9CDA2,motif:6)
-        case "background.violet": return Palette(dark:0x180F24,mid:0x32213F,accent:0x9464A7,detail:0xD5BBE0,motif:7)
-        case "background.flame": return Palette(dark:0x1D0A0B,mid:0x3F1812,accent:0xD94328,detail:0xF9A342,motif:8)
-        case "background.snow": return Palette(dark:0x0C1A25,mid:0x1D3743,accent:0x78ADB9,detail:0xDCE9E5,motif:9)
-        case "background.secret.thunder": return Palette(dark:0x140E0C,mid:0x362019,accent:0xF6C14E,detail:0xE9552D,motif:10)
-        case "background.secret.fuji": return Palette(dark:0x10172A,mid:0x24334B,accent:0xCF462D,detail:0xEBDCCB,motif:11)
-        default: return Palette(dark:0x090911,mid:0x23182F,accent:0x9A75C4,detail:0xE7C574,motif:12)
-        }
-    }
-    static func paint(_ g:inout GraphicsContext,id:String) {
-        let style = palette(id)
-        let dark = color(style.dark), mid = color(style.mid), accent = color(style.accent), pale = color(style.detail)
-        let rect = CGRect(x:0,y:0,width:390,height:844)
-        g.fill(Path(rect),with:.radialGradient(Gradient(colors:[mid,dark]),center:CGPoint(x:195,y:398),startRadius:0,endRadius:490))
-        func polygon(_ points:[CGPoint]) -> Path {
-            var p = Path()
-            p.addLines(points); p.closeSubpath()
-            return p
-        }
-        func coords(_ values:[CGFloat]) -> Path {
-            polygon(stride(from:0,to:values.count-1,by:2).map { CGPoint(x:values[$0],y:values[$0+1]) })
-        }
-        func line(_ values:[CGFloat],_ inkColor:Color,_ width:CGFloat = 2) {
-            var p = Path()
-            p.move(to:CGPoint(x:values[0],y:values[1]))
-            for i in stride(from:2,to:values.count-1,by:2) { p.addLine(to:CGPoint(x:values[i],y:values[i+1])) }
-            g.stroke(p,with:.color(inkColor),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
-        }
-        func disk(_ x:CGFloat,_ y:CGFloat,_ radius:CGFloat,_ fill:Color) {
-            g.fill(Path(ellipseIn:CGRect(x:x-radius,y:y-radius,width:radius*2,height:radius*2)),with:.color(fill))
-        }
-        // Fine, deterministic ink grain, denser at the borders. No animation or
-        // randomness at render time; the exact same art appears in the swatches.
-        var seed = UInt64(style.motif+193)
-        var grain = Path()
-        for _ in 0..<1050 {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            let x = Double((seed>>24)%3900)/10
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            let y = Double((seed>>25)%8440)/10
-            let edge = min(x,390-x,y*0.48,(844-y)*0.48)
-            let radius = edge < 66 ? 0.9+Double(seed%13)/10 : 0.3
-            grain.addEllipse(in:CGRect(x:x,y:y,width:radius*2,height:radius*2))
-        }
-        g.fill(grain,with:.color(pale.opacity(0.11)))
-        // Shared torn ink border: asymmetrical corner strokes keep the ZURASHI
-        // print identity even when every central motif is different.
-        for corner in 0..<2 {
-            var a = g
-            if corner == 1 { a.translateBy(x:390,y:844); a.rotate(by:.degrees(180)) }
-            a.fill(coords([-20,0,220,0,158,17,177,15,102,50,139,37,-20,160]),with:.color(accent.opacity(0.22)))
-            a.fill(coords([-15,0,151,0,91,14,125,11,35,54,65,44,-15,101]),with:.color(accent.opacity(0.55)))
-            a.fill(coords([-15,22,94,0,72,13,-15,53]),with:.color(pale.opacity(0.23)))
-        }
-
-        switch style.motif {
-        case 0: // hand-torn vermilion brush
-            for n in 0..<8 {
-                let y = CGFloat(n*9)
-                g.fill(coords([-14,72+y,120-y,7,210-y,0,45,78+y,-14,105+y]),with:.color(accent.opacity(0.12+Double(n%3)*0.10)))
+        Image(asset).resizable().interpolation(.high)
+            .overlay {
+                // Protect the score and bottom actions from bright ink on the edges.
+                LinearGradient(stops:[
+                    .init(color:.black.opacity(0.12),location:0),
+                    .init(color:.black.opacity(0.38),location:0.14),
+                    .init(color:.clear,location:0.31),
+                    .init(color:.clear,location:0.69),
+                    .init(color:.black.opacity(0.44),location:0.91),
+                    .init(color:.black.opacity(0.14),location:1)
+                ],startPoint:.top,endPoint:.bottom)
             }
-            line([0,811,98,749,168,739,390,645],pale.opacity(0.35),3)
-        case 1: // indigo seigaiha
-            for part in 0..<2 {
-                var a = g
-                if part == 1 { a.translateBy(x:390,y:844); a.rotate(by:.degrees(180)) }
-                for row in 0..<5 {
-                    for column in 0..<7 {
-                        let x = CGFloat(column*58 + (row%2)*29-18)
-                        let y = CGFloat(28+row*23)
-                        for radius in [CGFloat(29),22,15,8] {
-                            var arc = Path()
-                            arc.addArc(center:CGPoint(x:x,y:y),radius:radius,startAngle:.degrees(180),endAngle:.degrees(360),clockwise:false)
-                            a.stroke(arc,with:.color(accent.opacity(0.38)),lineWidth:2)
-                        }
-                    }
-                }
-            }
-        case 2: // stamped sun and gold engraving
-            disk(323,79,43,accent.opacity(0.72))
-            g.stroke(Path(ellipseIn:CGRect(x:276,y:32,width:94,height:94)),with:.color(pale.opacity(0.45)),lineWidth:2)
-            for n in 0..<20 {
-                let angle = Double(n)*Double.pi/10
-                let x = 323+cos(angle)*51,y = 79+sin(angle)*51
-                line([x,y,323+cos(angle)*83,79+sin(angle)*83],accent.opacity(0.40),2)
-            }
-            for n in 0..<12 { line([-8,690+CGFloat(n*12),94,825+CGFloat(n*5)],pale.opacity(0.22),2) }
-        case 3: // bamboo, edge only
-            for n in 0..<6 {
-                let x = CGFloat(n*14)-12
-                line([x,844,x+24,470,x+5,163],accent.opacity(0.45),5)
-                for y in stride(from:180,through:800,by:98) {
-                    line([x-5,CGFloat(y),x+9,CGFloat(y)-3],pale.opacity(0.28),3)
-                    g.fill(coords([x+7,CGFloat(y),x+65,CGFloat(y)-30,x+31,CGFloat(y)+3]),with:.color(accent.opacity(0.4)))
-                }
-            }
-            line([385,0,375,280,394,498],accent.opacity(0.4),7)
-        case 4: // rim cherry blossom stamps
-            for n in 0..<23 {
-                let x = CGFloat(n%2 == 0 ? (n*29)%100 : 290+(n*17)%100)
-                let y = CGFloat(n < 12 ? (n*41)%151 : 665+(n*43)%179)
-                let radius = CGFloat(10+n%5*2)
-                for petal in 0..<5 {
-                    let angle = Double(petal)*2*Double.pi/5
-                    let qx = x+cos(angle)*radius/2, qy = y+sin(angle)*radius/2
-                    disk(qx,qy,radius*0.43,accent.opacity(0.48))
-                }
-                disk(x,y,2.2,pale.opacity(0.76))
-            }
-        case 5: // stamped iron plates and rivets
-            for n in 0..<9 {
-                let x = CGFloat(n*49)
-                g.fill(coords([x-30,0,x+6,0,x+60,91,x+25,102]),with:.color(accent.opacity(0.20)))
-                line([x-30,0,x+25,102],pale.opacity(0.28),1.5)
-                disk(x+27,83,2.5,accent.opacity(0.65))
-                line([x-50,844,x+24,746],accent.opacity(0.34),4)
-            }
-        case 6: // layered sand / woodblock contours
-            for n in 0..<18 {
-                var wave = Path()
-                let y = CGFloat(688+n*9)
-                wave.move(to:CGPoint(x:0,y:y))
-                wave.addQuadCurve(to:CGPoint(x:190,y:y+23),control:CGPoint(x:90,y:y-44))
-                wave.addQuadCurve(to:CGPoint(x:390,y:y-18),control:CGPoint(x:300,y:y+66))
-                g.stroke(wave,with:.color(accent.opacity(0.22+Double(n%3)*0.05)),lineWidth:2)
-            }
-            for n in 0..<10 {
-                let y = CGFloat(n*9)
-                line([0,y,83,y+26,147,y+10,240,y+19],pale.opacity(0.18),2)
-            }
-        case 7: // purple mist, mountainous border
-            g.fill(coords([0,844,0,738,62,669,101,730,156,695,222,755,291,648,390,736,390,844]),with:.color(accent.opacity(0.32)))
-            g.fill(coords([0,844,0,799,96,742,160,792,241,724,324,784,390,742,390,844]),with:.color(accent.opacity(0.43)))
-            for n in 0..<7 { line([0,95+CGFloat(n*9),84,93+CGFloat(n*9),176,119+CGFloat(n*9)],pale.opacity(0.17),2) }
-        case 8: // angular lotus flames
-            for n in 0..<8 {
-                let x = CGFloat(n*56-28)
-                g.fill(coords([x,844,x+19,730,x+34,771,x+46,705,x+64,794,x+78,755,x+92,844]),with:.color(accent.opacity(0.24+Double(n%3)*0.12)))
-            }
-            for n in 0..<6 { line([0,CGFloat(n*17),70,44+CGFloat(n*11),116,12+CGFloat(n*7)],pale.opacity(0.22),4) }
-        case 9: // cold geometrical snow stamps
-            for n in 0..<18 {
-                let x = CGFloat(n%2 == 0 ? (n*47)%93 : 297+(n*23)%93)
-                let y = CGFloat(n*107%844)
-                let radius = CGFloat(8+n%4*3)
-                for arm in 0..<6 {
-                    let a = Double(arm)*Double.pi/3
-                    line([x,y,x+cos(a)*radius,y+sin(a)*radius],pale.opacity(0.42),1.7)
-                    let px = x+cos(a)*radius*0.7, py = y+sin(a)*radius*0.7
-                    line([px+cos(a+2.4)*4,py+sin(a+2.4)*4,px,py,px+cos(a-2.4)*4,py+sin(a-2.4)*4],accent.opacity(0.55),1.3)
-                }
-            }
-        case 10: // secret thunder
-            for corner in 0..<2 {
-                var a = g
-                if corner == 1 { a.translateBy(x:390,y:844); a.rotate(by:.degrees(180)) }
-                a.fill(coords([-8,11,125,1,88,50,143,53,37,158,70,80,8,86]),with:.color(accent.opacity(0.80)))
-                a.fill(coords([216,0,270,0,228,40,259,40,183,109,207,57,182,55]),with:.color(pale.opacity(0.46)))
-                for q in 0..<6 {
-                    a.fill(coords([18+CGFloat(q*20),35,29+CGFloat(q*20),74,39+CGFloat(q*20),69]),with:.color(accent.opacity(0.22)))
-                }
-            }
-        case 11: // secret Fuji woodblock, red sun / snow
-            disk(296,95,56,accent.opacity(0.80))
-            g.fill(coords([0,844,58,803,120,765,195,655,239,719,282,765,390,820,390,844]),with:.color(color(0x526C90).opacity(0.72)))
-            g.fill(coords([128,754,195,655,243,723,218,709,208,722,192,700,181,725,162,718]),with:.color(pale.opacity(0.76)))
-            for n in 0..<6 { line([0,793+CGFloat(n*9),90,775+CGFloat(n*12),180,800+CGFloat(n*7),390,781+CGFloat(n*9)],accent.opacity(0.25),2) }
-        default: // secret eclipse: dark ring and gold-red corona
-            for n in 0..<3 {
-                let rad = CGFloat(58+n*9)
-                g.stroke(Path(ellipseIn:CGRect(x:310-rad,y:84-rad,width:rad*2,height:rad*2)),with:.color((n == 0 ? pale:accent).opacity(0.68-Double(n)*0.16)),lineWidth:n == 0 ? 6:2)
-            }
-            disk(310,84,54,dark)
-            for n in 0..<24 {
-                let angle = Double(n)*Double.pi/12
-                line([310+cos(angle)*78,84+sin(angle)*78,310+cos(angle)*(92+Double(n%3)*8),84+sin(angle)*(92+Double(n%3)*8)],accent.opacity(0.44),2)
-            }
-            for n in 0..<8 { line([0,730+CGFloat(n*13),59,748+CGFloat(n*9),118,802+CGFloat(n*5)],pale.opacity(0.29),2) }
-        }
+            .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
@@ -927,37 +744,5 @@ struct CharmBadge:View {
                 detail.draw(Image(asset),in:CGRect(x:40-span/2,y:centerY-span/2,width:span,height:span))
             }.allowsHitTesting(false)
         }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true)
-    }
-}
-
-// Embossed ZURASHI control, rather than a floating system arrow.
-// The two-tone coin and vermilion return arrow echo the board's printed pieces.
-struct UndoMedallion: View {
-    let enabled: Bool
-    var body: some View {
-        Canvas { context, size in
-            var g = context
-            let scale = min(size.width,size.height)/48
-            g.translateBy(x:(size.width-48*scale)/2,y:(size.height-48*scale)/2)
-            g.scaleBy(x:scale,y:scale)
-            let base = RoundedRectangle(cornerRadius:11).path(in:CGRect(x:3,y:6,width:42,height:39))
-            g.fill(base,with:.color(ink))
-            let edge = RoundedRectangle(cornerRadius:11).path(in:CGRect(x:3,y:4,width:42,height:39))
-            g.fill(edge,with:.color(vermilion.opacity(enabled ? 0.96:0.48)))
-            let face = RoundedRectangle(cornerRadius:10).path(in:CGRect(x:3,y:2,width:42,height:38))
-            g.fill(face,with:.linearGradient(Gradient(colors:[enabled ? ivory:ivory.opacity(0.55),enabled ? neon:ivory.opacity(0.35)]),
-                startPoint:CGPoint(x:0,y:0),endPoint:CGPoint(x:0,y:43)))
-            g.stroke(face,with:.color(enabled ? vermilion:ivory.opacity(0.55)),lineWidth:1.8)
-            var arc = Path()
-            arc.addArc(center:CGPoint(x:24,y:21),radius:12,startAngle:.degrees(218),endAngle:.degrees(-65),clockwise:true)
-            g.stroke(arc,with:.color(enabled ? ink:ink.opacity(0.6)),style:StrokeStyle(lineWidth:4.2,lineCap:.round))
-            var tip = Path()
-            tip.move(to:CGPoint(x:9,y:9)); tip.addLine(to:CGPoint(x:21,y:9))
-            tip.addLine(to:CGPoint(x:10,y:22)); tip.closeSubpath()
-            g.fill(tip,with:.color(enabled ? vermilion:ink.opacity(0.6)))
-            let stone = Path(ellipseIn:CGRect(x:19,y:17,width:10,height:10))
-            g.fill(stone,with:.color(enabled ? vermilion:ink.opacity(0.5)))
-            g.stroke(stone,with:.color(ink.opacity(0.45)),lineWidth:1)
-        }.accessibilityHidden(true)
     }
 }
