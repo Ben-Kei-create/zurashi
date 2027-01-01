@@ -714,3 +714,31 @@ for n in 1...15000 {
 }
 assert(oldGames29 == 5)
 print("Standalone NEXT, 78 linked reversals, split collection and legacy pending games OK")
+
+assert(TurnAccent(playerMoment) == nil)
+assert(TurnAccent(reversal26)?.comeback == true)
+assert(TurnAccent(white28)?.headline == "白が逆転！")
+let combo30 = Moment(player:1,frames:chainFrames,after:TurnState())
+assert(combo30.combo == 3 && TurnAccent(combo30)?.headline == "3 COMBO")
+for skill in Item.catalog {
+    for frames in skill.nextDemonstrations {
+        let move = Moment(player:1,frames:frames,after:TurnState())
+        let accent = TurnAccent(move)!
+        assert(accent.comeback && accent.headline == "黒が逆転！")
+        assert(accent.detail == "\(-frames.first!.before.scoreGap)枚差から\(frames.last!.after.scoreGap)枚リード")
+    }
+}
+func leadTest30(_ start: Int,_ end: Int) -> Moment {
+    func position(_ gap: Int) -> Board {
+        var b = Board(seed:2)
+        for i in 0..<abs(gap) { b.stones[i] = gap.signum() }
+        return b
+    }
+    let frame = Frame(before:position(start),after:position(end),action:.land(0),targets:[])
+    return Moment(player:1,frames:[frame],after:TurnState())
+}
+assert(TurnAccent(leadTest30(-3,1)) == nil)
+assert(TurnAccent(leadTest30(-4,1))?.comeback == true)
+assert(TurnAccent(leadTest30(-4,0)) == nil)
+assert(TurnAccent(leadTest30(0,5)) == nil)
+print("Turn accents: full NEXT move, chains, both sides and quiet lead changes OK")

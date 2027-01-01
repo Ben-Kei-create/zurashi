@@ -385,7 +385,12 @@ private struct MatchScreen: View {
             HStack(spacing:w*0.03) {
                 VStack(spacing:0) {
                 Group {
-                    if playback.chain > 0 {
+                    if let accent = playback.accent {
+                        Text(accent.headline).font(.lubri(w*0.071)).italic()
+                            .foregroundStyle(neon)
+                            .shadow(color:vermilion.opacity(0.65),radius:5)
+                            .transition(reduced ? .identity : .scale(scale:0.85).combined(with:.opacity))
+                    } else if playback.chain > 0 {
                         Text("\(playback.chain) COMBO")
                             .font(.lubri(w*0.078)).italic()
                             .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
@@ -402,7 +407,7 @@ private struct MatchScreen: View {
                             Rectangle().frame(width:w*0.10,height:1).opacity(0.4)
                         }.foregroundStyle(vermilion)
                     }
-                }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
+                }.frame(height:w*0.115).animation(guideFade(reduced),value:playback.accent != nil).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
                 Text(hint).foregroundStyle(ivory).font(.lubri(w*0.039))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.73)
                     .frame(width:w*0.64,height:w*0.107)
@@ -706,7 +711,7 @@ private struct MatchScreen: View {
             if case .trigger = $0.action { return true }
             return false
         }.count
-        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic,priorTriggers:previousTriggers)
+        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic,priorTriggers:previousTriggers,move:moment)
         playback.board = end
         animatingNext = nil
         turns = nextTurn

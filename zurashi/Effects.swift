@@ -53,6 +53,17 @@ final class Effects {
     func contact(_ index: Int, last: Bool) {
         render(310 + 32*Double(index),last ? 0.14 : 0.085,false,1,kind:last ? "finish" : "tap")
     }
+    @MainActor func accent(_ accent:TurnAccent, sound:Bool, haptic:Bool) {
+        if sound {
+            render(accent.comeback ? 185 : 255,accent.comeback ? 0.34 : 0.22,false,1,kind:"accent")
+        }
+        #if os(iOS)
+        if haptic {
+            let impact = UIImpactFeedbackGenerator(style:accent.comeback ? .heavy : .rigid)
+            impact.impactOccurred(intensity:accent.comeback ? 0.85 : 0.58)
+        }
+        #endif
+    }
     func openingCue(_ index: Int) {
         if index == 3 { render(176,0.19,false,1) }
         else { render(140 + Double(index)*65,0.14,true,1) }
@@ -80,7 +91,15 @@ final class Effects {
             let t = Double(i * taps % n) / Double(n)
             if tap > 0 && (i-1) * taps / n != tap { phase = 0 }
             let wave: Double
-            if kind == "pop" {
+            if kind == "accent" {
+                // A short wooden strike with a descending body and a delayed rim click.
+                phase += 2 * .pi * pitch * (0.62 + 1.6 * exp(-19*t)) / 22050
+                let body = sin(phase) * exp(-5*t) * (1-exp(-130*t))
+                let edge = 0.45 * sin(phase*4.35) * exp(-32*t)
+                let u = max(0,t-0.23)
+                let rim = 0.52 * sin(2 * .pi * 1260 * u * length) * exp(-18*u)
+                wave = body + edge + rim
+            } else if kind == "pop" {
                 phase += 2 * .pi * pitch * (0.58 + 1.3 * (1 - exp(-9*t))) / 22050
                 wave = sin(phase) * (1-exp(-90*t)) * exp(-6*t)
             } else if kind == "finish" || kind == "tap" {

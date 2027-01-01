@@ -8,7 +8,9 @@ import SwiftUI
     var chain = 0
     var label = ""
     private var skillName = ""
+    private(set) var accent: TurnAccent?
     var feedback: String {
+        if let accent { return accent.detail }
         guard chain > 0, !skillName.isEmpty else { return label }
         let score = "黒 \(board.count(1))  白 \(board.count(-1))"
         return "\(skillName)  ·  \(score)"
@@ -42,11 +44,11 @@ import SwiftUI
         }
     }
 
-    func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }, priorTriggers:Int = 0) async {
+    func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }, priorTriggers:Int = 0, move:Moment? = nil) async {
         explain(nil)
         chain = priorTriggers
         skillName = ""
-        defer { frame = nil; label = ""; chain = 0 }
+        defer { frame = nil; label = ""; chain = 0; accent = nil }
         for (index,step) in frames.enumerated() {
             carry = index == 0 ? released : 0
             released = 0
@@ -109,7 +111,15 @@ import SwiftUI
             } catch { return }
         }
         frame = nil
-        if chain > 0 {
+        guard !Task.isCancelled else { return }
+        if let move, let finish = TurnAccent(move) {
+            label = finish.headline
+            accent = finish
+            start = Date()
+            duration = (finish.comeback ? 0.80 : 0.60) / speed()
+            effects.accent(finish,sound:sound,haptic:haptic)
+            try? await Task.sleep(for:.seconds(duration))
+        } else if chain > 0 {
             label = chain > 1 ? "連鎖成功！" : "スキル発動"
             try? await Task.sleep(for:.seconds(0.44/speed()))
         }
@@ -128,14 +138,57 @@ struct Stage: View {
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
-        TimelineView(.animation(paused:playback.frame == nil || reduced)) { clock in
+        TimelineView(.animation(paused:(playback.frame == nil && playback.accent == nil) || reduced)) { clock in
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
+                .overlay {
+                    if let finish = playback.accent {
+                        ImpactRim(progress:t,comeback:finish.comeback,reduced:reduced)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
+        }
+    }
+}
+
+// Keep the middle of the board clear so the last flip stays visible.
+private struct ImpactRim: View {
+    let progress: Double
+    let comeback: Bool
+    let reduced: Bool
+    var body: some View {
+        Canvas { context,size in
+            let side = min(size.width,size.height)
+            context.translateBy(x:size.width/2,y:size.height/2)
+            context.scaleBy(x:side/800,y:side/800)
+            let t = CGFloat(progress)
+            let hue = comeback ? vermilion : neon
+            let radius: CGFloat = reduced ? 307 : 305 + 9*t
+            let rect = CGRect(x:-radius,y:-radius,width:2*radius,height:2*radius)
+            let rim = Path(roundedRect:rect,cornerRadius:25)
+            context.opacity = reduced ? 0.85 : 1-progress*progress
+            context.stroke(rim,with:.color(hue),lineWidth:6)
+            guard !reduced else { return }
+            let sweep = 1-(1-t)*(1-t)
+            for _ in 0..<4 {
+                for i in 0..<3 {
+                    let x = -285 + CGFloat(i)*34 + 360*sweep
+                    let y = -317 - CGFloat(i)*5
+                    let length = (92-CGFloat(i)*21)*(1-t)
+                    var streak = Path()
+                    streak.move(to:CGPoint(x:x,y:y))
+                    streak.addLine(to:CGPoint(x:x+length,y:y))
+                    streak.addLine(to:CGPoint(x:x+9,y:y+4))
+                    streak.closeSubpath()
+                    context.fill(streak,with:.color(i == 0 ? ivory : neon))
+                }
+                context.rotate(by:.degrees(90))
+            }
         }
     }
 }
@@ -162,6 +215,7 @@ struct FeatureView: View {
 
     var done:Bool { index == moments.count }
     private var progressLabel: String {
+        if let accent = playback.accent { return accent.headline }
         if playback.chain > 0 { return "\(playback.chain) COMBO" }
         if tutorial {
             if done { return "逆転成功！" }
@@ -310,7 +364,7 @@ struct FeatureView: View {
                     playback.label = "白も一列ズラします"
                     try? await Task.sleep(for:.milliseconds(680))
                 }
-                await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:{ tutorial ? 1 : speed })
+                await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:{ tutorial ? 1 : speed },move:tutorial ? nil : moments[index])
                 if Task.isCancelled { return }
                 if tutorial && index == 0 { practiceComplete = true }
                 index += 1

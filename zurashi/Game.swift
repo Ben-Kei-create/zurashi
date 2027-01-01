@@ -1299,3 +1299,29 @@ extension Stats {
         return String(format:"勝率 %.1f%%",100 * Double(wins) / Double(played))
     }
 }
+
+// Evaluate the complete move, including the placement before a NEXT selection.
+struct TurnAccent {
+    let headline: String
+    let detail: String
+    let comeback: Bool
+
+    init?(_ move: Moment) {
+        guard let start = move.frames.first?.before, let end = move.frames.last?.after else { return nil }
+        let deficit = -move.player * start.scoreGap
+        let lead = move.player * end.scoreGap
+        let side = move.player == 1 ? "黒" : "白"
+        let linked = move.frames.contains { if case .cast = $0.action { return true }; return false }
+        let chain = move.combo
+        let reversal = deficit > 0 && lead > 0 && (deficit >= 4 || chain >= 2 || linked)
+        guard reversal || chain >= 2 else { return nil }
+        comeback = reversal
+        if reversal {
+            headline = side + "が逆転！"
+            detail = "\(deficit)枚差から\(lead)枚リード"
+        } else {
+            headline = "\(chain) COMBO"
+            detail = "\(side)の連鎖  黒 \(end.count(1))  白 \(end.count(-1))"
+        }
+    }
+}
