@@ -346,7 +346,7 @@ private struct MatchScreen: View {
                 Text(classicShift ? "8×8・スキルなし・列の移動あり" : "8×8・スキルなし・石を置くだけ")
                     .font(.lubri(16)).foregroundStyle(neon)
             }
-            Text("表示モード").padding(.top,8)
+            Text("アシスト").padding(.top,8)
             HStack(spacing:6) {
                 setupOption("アシストあり",selected:guides,symbol:"arrow.up.and.down.and.arrow.left.and.arrow.right") { guides = true }
                 setupOption("アシストなし",selected:!guides,symbol:"hand.draw.fill") { guides = false }
@@ -453,7 +453,7 @@ private struct MatchScreen: View {
                         .animation(reduced ? nil : .easeInOut(duration:0.36),value:turn)
                         .allowsHitTesting(false)
                 }
-                game(w).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
+                game(w,height:geo.size.height).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     ScrollView {
@@ -467,10 +467,16 @@ private struct MatchScreen: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
     }
-    func game(_ w:CGFloat) -> some View {
-        VStack(spacing:0) {
-            Spacer(minLength:0)
-            Wordmark().frame(width:w*0.57).frame(width:w)
+    func game(_ w:CGFloat,height:CGFloat) -> some View {
+        // Reserve the actual fixed heights first. Keep half of the surplus above
+        // the heading and center the status/NEXT row in the remaining lower gap.
+        let headerHeight = max(44,w*0.57/4.55)
+        let fixedHeight = headerHeight + w*0.229 + w + w*0.24 + 48
+        let freeSpace = max(0,height-fixedHeight)
+        return VStack(spacing:0) {
+            Color.clear.frame(height:freeSpace*0.5).accessibilityHidden(true)
+            Wordmark(activeGlitch:!menu && reel == nil && !settingsOpen && !turns.finished)
+                .frame(width:w*0.57).frame(width:w,height:headerHeight)
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
                         Image(systemName:"pause.fill").font(.title3).frame(width:44,height:44)
@@ -482,9 +488,9 @@ private struct MatchScreen: View {
                             VStack(spacing:2) {
                                 Image(systemName:assisted ? "eye.fill" : "eye.slash").font(.title3)
                                     .contentTransition(.symbolEffect(.replace))
-                                Text("表示モード").font(.lubri(w*0.029))
+                                Text("アシスト").font(.lubri(w*0.029))
                             }.frame(minWidth:50,minHeight:44).foregroundStyle(assisted ? appearance.accentColor:ivory)
-                        }.accessibilityLabel("表示モード").accessibilityValue(assisted ? "アシストあり" : "アシストなし")
+                        }.accessibilityLabel("アシスト").accessibilityValue(assisted ? "アシストあり" : "アシストなし")
                     }
                 }
             HStack(spacing:w*0.036) {
@@ -512,6 +518,7 @@ private struct MatchScreen: View {
             }.padding(.vertical,w*0.042)
             Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:casting ? board.ownStones(turn) : [],appearance:appearance,play:play)
                 .frame(width:w,height:w)
+            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack(spacing:w*0.03) {
                 VStack(spacing:0) {
                 Group {
@@ -546,7 +553,7 @@ private struct MatchScreen: View {
                 }.itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
                 if !board.classic { nextBox(w) }
             }.frame(width:w*0.94,height:w*0.24)
-            Spacer(minLength:0)
+            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack {
                 Button {menu = true} label: {
                     Text(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)").lineLimit(1).minimumScaleFactor(0.65)

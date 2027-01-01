@@ -71,11 +71,11 @@ final class Flow:XCTestCase {
         XCTAssertTrue(help.waitForNonExistence(timeout:2))
         XCTAssertEqual(next.label,before)
         XCTAssertFalse(app.buttons["直前の一手を再生"].exists)
-        if app.buttons["3番を右へ"].exists { press("表示モード") }
+        if app.buttons["3番を右へ"].exists { press("アシスト") }
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
-        press("表示モード")
+        press("アシスト")
         XCTAssertTrue(app.buttons["3番を右へ"].waitForExistence(timeout:2))
-        press("表示モード")
+        press("アシスト")
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
         XCTAssertFalse(app.buttons["一手の予告"].exists)
         XCTAssertTrue(app.buttons["CPU・やさしい"].exists)
@@ -134,7 +134,7 @@ final class Flow:XCTestCase {
         press("黒から")
         press("スタート")
         sleep(1)
-        press("表示モード")
+        press("アシスト")
         press("3番を右")
         press("ロック中")
         XCTAssertTrue(app.staticTexts["直前のズラしは逆に戻せません"].waitForExistence(timeout:1))
