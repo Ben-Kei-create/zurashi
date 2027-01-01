@@ -1,5 +1,18 @@
 import XCTest
 final class Flow:XCTestCase {
+    @MainActor func testPrintedMenuSwipe() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-openingEnabled","NO","-zurashi.v1","invalid"]
+        app.launch()
+        let start = app.buttons["スタート"]
+        XCTAssertTrue(start.waitForExistence(timeout:7))
+        start.swipeLeft()
+        let cpu = app.buttons["1P CPU対戦"]
+        XCTAssertTrue(cpu.waitForExistence(timeout:4))
+        cpu.swipeRight()
+        XCTAssertTrue(app.buttons["黒・先手"].waitForExistence(timeout:4))
+    }
+
     @MainActor func testFlow() {
         let app = XCUIApplication()
         app.launchArguments = ["-openingEnabled","NO","-learned","NO","-zurashi.v1","invalid"]

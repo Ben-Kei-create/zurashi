@@ -70,6 +70,7 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
     @State private var choosingMode = false
+    @State private var flippingMenu = false
     @State private var showSkills = false
     @State private var showMissions = false
     @State private var showArcade = false
@@ -229,17 +230,13 @@ private struct MatchScreen: View {
                         Wordmark().padding(.bottom,14)
                     }
                     if !choosingMode && canResume {
-                        Button(action:resumeMatch) {
-                            HStack {
-                                Label("つづきから",systemImage:"play.circle.fill")
-                                Spacer()
+                        PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54,selected:true,action:resumeMatch) {
+                            VStack(spacing:2) {
+                                Label("つづきから",systemImage:"play.circle.fill").font(.lubri(21))
                                 Text("\(level == .local ? "ふたり" : "CPU・" + level.rawValue + (archive.active.playsWhite ? "・白" : "・黒"))  \(archive.active.sizeLabel)  \(archive.active.moves.count)手")
-                                    .font(.lubri(15))
-                            }.padding(.horizontal,16).frame(minHeight:54)
-                                .background(cocoa,in:Capsule())
-                                .overlay { Capsule().stroke(neon,lineWidth:1.5) }
-                                .foregroundStyle(neon)
-                        }
+                                    .font(.lubri(13)).lineLimit(1)
+                            }
+                        }.accessibilityLabel("つづきから")
                     }
                     if !choosingMode {
                         VStack(spacing:6) {
@@ -256,11 +253,19 @@ private struct MatchScreen: View {
                                     .font(.lubri(16)).foregroundStyle(ivory)
                             }
                         }
-                        modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory) { showRules = true }
-                        modeButton("", "ミッション", icon:"flag.checkered", color:ivory) { showMissions = true }
-                        modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory) { showArcade = true }
-                        modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory) { showSkills = true }
-                        modeButton("", "設定", icon:"gearshape.fill", color:ivory) { menu = true }
+                        VStack(spacing:9) {
+                            HStack(spacing:9) {
+                                modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { showRules = true }
+                                modeButton("", "ミッション", icon:"flag.checkered", color:ivory,compact:true) { showMissions = true }
+                            }
+                            HStack(spacing:9) {
+                                modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory,compact:true) { showArcade = true }
+                                modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory,compact:true) { showSkills = true }
+                            }
+                            modeButton("", "設定", icon:"gearshape.fill", color:ivory,compact:true) { menu = true }
+                                .frame(maxWidth:176)
+                        }
+                        Text("タップ / 左右スワイプ").font(.lubri(12)).foregroundStyle(ivory.opacity(0.68))
                     } else if choosingCPU || choosingLocal {
                         matchSetup
                     } else {
@@ -271,13 +276,11 @@ private struct MatchScreen: View {
                             localWhiteFirst = false
                             choosingLocal = true
                         }
-                        Button("タイトルに戻る") { choosingMode = false }.frame(minHeight:44)
+                        setupOption("タイトルに戻る",selected:false,symbol:"chevron.left") { choosingMode = false }
                     }
                     if choosingMode {
                         Divider().overlay(ivory.opacity(0.35))
-                        Button { menu = true } label: {
-                            Label("遊び方・ミッション・戦績",systemImage:"gearshape.fill").frame(minHeight:44)
-                        }.font(.lubri(16))
+                        setupOption("遊び方・ミッション・戦績",selected:false,symbol:"gearshape.fill") { menu = true }
                     }
                 }.animation(guideFade(reduced),value:choosingCPU)
                     .animation(guideFade(reduced),value:choosingMode)
@@ -291,29 +294,27 @@ private struct MatchScreen: View {
         .disabled(!ready)
     }
     private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
-                            action:@escaping () -> Void) -> some View {
-        Button(action:action) {
-            HStack(spacing:12) {
-                Image(systemName:icon).frame(width:32)
+                            compact:Bool = false,action:@escaping () -> Void) -> some View {
+        PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:compact ? 49:60,
+                          compact:compact,action:action) {
+            HStack(spacing:compact ? 7:12) {
+                Image(systemName:icon).font(.system(size:compact ? 15:20,weight:.semibold))
+                    .frame(width:compact ? 20:28)
                 if !mode.isEmpty { Text(mode).font(.lubri(26)) }
-                Text(name).font(.lubri(19))
-                Spacer()
-                Image(systemName:"chevron.right").font(.headline)
-            }.padding(.horizontal,24).frame(minHeight:66)
-                .foregroundStyle(ink).background(color,in:Capsule())
-                .shadow(color:.black.opacity(0.4),radius:4,y:5)
+                Text(name).font(.lubri(compact ? 16:22)).lineLimit(1).minimumScaleFactor(0.7)
+                if !compact { Spacer(minLength:4); Image(systemName:"chevron.right").font(.subheadline.bold()) }
+            }.frame(maxWidth:.infinity)
         }.accessibilityLabel(Text(mode.isEmpty ? name : mode + " " + name))
     }
     private func setupOption(_ title:String,selected:Bool,locked:Bool = false,
                              symbol:String? = nil,action:@escaping () -> Void) -> some View {
-        Button(action:action) {
-            HStack(spacing:5) {
+        PrintedFlipButton(groupBusy:$flippingMenu,face:selected ? neon : cocoa,lightFace:selected,
+                          height:44,compact:true,selected:selected,action:action) {
+            HStack(spacing:4) {
                 if locked { Image(systemName:"lock.fill").font(.caption) }
-                else if let symbol { Image(systemName:symbol).font(.subheadline) }
-                Text(title).lineLimit(1).minimumScaleFactor(0.7)
-            }.frame(maxWidth:.infinity,minHeight:44)
-                .foregroundStyle(selected ? ink : ivory.opacity(locked ? 0.56 : 1))
-                .background(selected ? neon : cocoa,in:RoundedRectangle(cornerRadius:13))
+                else if let symbol { Image(systemName:symbol).font(.caption) }
+                Text(title).font(.lubri(15)).lineLimit(1).minimumScaleFactor(0.65)
+            }.frame(maxWidth:.infinity)
         }.disabled(locked).accessibilityLabel(Text(title))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -337,14 +338,11 @@ private struct MatchScreen: View {
                 }
             }
             if archive.classicUnlocked {
-                Button {
-                    selectedSize = 8
-                    classic = true
-                } label: {
-                    Label("シークレット・クラシック",systemImage:"circle.lefthalf.filled")
-                        .foregroundStyle(ivory).frame(maxWidth:.infinity,minHeight:44)
-                        .background(Color(red:0.035,green:0.40,blue:0.27),in:RoundedRectangle(cornerRadius:13))
-                        .overlay { RoundedRectangle(cornerRadius:13).stroke(classic ? neon : .clear,lineWidth:2) }
+                PrintedFlipButton(groupBusy:$flippingMenu,
+                                  face:Color(red:0.035,green:0.40,blue:0.27),lightFace:false,
+                                  height:44,compact:true,selected:classic,
+                                  action:{ selectedSize = 8; classic = true }) {
+                    Label("シークレット・クラシック",systemImage:"circle.lefthalf.filled").font(.lubri(16))
                 }.accessibilityAddTraits(classic ? .isSelected : [])
             }
             if classic {
@@ -375,13 +373,13 @@ private struct MatchScreen: View {
                         ForEach([false,true],id:\.self) { white in
                             let choice = choosingLocal ? $localWhiteFirst : $humanWhite
                             let name = choosingLocal ? (white ? "白から" : "黒から") : (white ? "白・後手" : "黒・先手")
-                            Button { choice.wrappedValue = white } label: {
+                            PrintedFlipButton(groupBusy:$flippingMenu,face:choice.wrappedValue == white ? neon:cocoa,
+                                              lightFace:choice.wrappedValue == white,height:44,compact:true,
+                                              selected:choice.wrappedValue == white,action:{ choice.wrappedValue = white }) {
                                 HStack(spacing:5) {
                                     piece(white ? -1 : 1).resizable().scaledToFit().frame(width:28,height:28)
-                                    Text(name)
-                                }.frame(maxWidth:.infinity,minHeight:44)
-                                    .foregroundStyle(choice.wrappedValue == white ? ink : ivory)
-                                    .background(choice.wrappedValue == white ? neon : cocoa,in:RoundedRectangle(cornerRadius:13))
+                                    Text(name).font(.lubri(15)).lineLimit(1).minimumScaleFactor(0.7)
+                                }.frame(maxWidth:.infinity)
                             }.accessibilityLabel(Text(name)).accessibilityAddTraits(choice.wrappedValue == white ? .isSelected : [])
                         }
                     }
@@ -410,19 +408,13 @@ private struct MatchScreen: View {
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
                 .animation(guideFade(reduced),value:selectedSize)
-            Button {
+            modeButton("", "スタート", icon:"play.fill", color:vermilion) {
                 guard [6,8].contains(selectedSize), selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
                 if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift,layout:localLayout) }
                 else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic,classicShift:classicShift) }
-            } label: {
-                Label("スタート",systemImage:"play.fill")
-                    .font(.lubri(25)).foregroundStyle(ink)
-                    .frame(maxWidth:.infinity,minHeight:56)
-                    .background(vermilion,in:Capsule())
-                    .shadow(color:.black.opacity(0.4),radius:4,y:5)
             }
-            Button { choosingCPU = false; choosingLocal = false } label: {
-                Label("モード選択に戻る",systemImage:"chevron.left").frame(minHeight:44)
+            setupOption("モード選択に戻る",selected:false,symbol:"chevron.left") {
+                choosingCPU = false; choosingLocal = false
             }
         }
     }
