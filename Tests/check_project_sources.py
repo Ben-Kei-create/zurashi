@@ -43,3 +43,18 @@ stale = set(actual) - expected
 if missing or stale or len(actual) != len(set(actual)):
     raise SystemExit(f"Ads source membership mismatch: missing={sorted(missing)} stale={sorted(stale)} duplicates={len(actual)-len(set(actual))}")
 print(f"Both Xcode targets include all {len(expected)} Swift sources")
+
+# Every charm, including undiscovered secret rewards, needs distinct artwork.
+catalog = (root / "zurashi/Game.swift").read_text()
+ids = re.findall(r'\.init\(id:"(charm\.[^"]+)"', catalog)
+icons = set()
+for reward in ids:
+    folder = root / "zurashi/Assets.xcassets" / (reward.replace(".", "-") + ".imageset")
+    images = json.loads((folder / "Contents.json").read_text())["images"]
+    png = (folder / next(img["filename"] for img in images if img.get("filename"))).read_bytes()
+    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[25] != 6 or png in icons:
+        raise SystemExit(f"Expected unique RGBA artwork for {reward}")
+    icons.add(png)
+if not icons:
+    raise SystemExit("Missing charm catalog")
+print(f"Verified {len(icons)} charm icons")

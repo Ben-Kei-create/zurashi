@@ -1417,7 +1417,6 @@ struct CharmScreen:View {
             slots.padding(.horizontal,14).padding(.top,6)
             ScrollView {
                 VStack(alignment:.leading,spacing:15) {
-                    oddsPanel
                     Text("チャーム").font(.lubri(20)).foregroundStyle(neon)
                     grid(CharmReward.catalog.filter { !$0.isSecret })
                     Text("シークレット").font(.lubri(20)).foregroundStyle(neon)
@@ -1460,29 +1459,6 @@ struct CharmScreen:View {
             Text("次の1P対局で自分のズラしに反映されます。").font(.caption2).foregroundStyle(ivory.opacity(0.75))
         }.padding(10).background(ink,in:RoundedRectangle(cornerRadius:15))
             .overlay { RoundedRectangle(cornerRadius:15).stroke(neon.opacity(0.35)) }
-    }
-    private var oddsPanel:some View {
-        let odds = progress.charmOdds
-        return VStack(alignment:.leading,spacing:7) {
-            Text("共有スキル出現率").font(.lubri(19)).foregroundStyle(neon)
-            if odds.isStandard { Text("標準の出現率").font(.caption) }
-            ForEach(odds.effects,id:\.family) { effect in
-                HStack {
-                    Text(effect.label).foregroundStyle(neon)
-                    Spacer()
-                    Text(odds.rateLabel(effect.family)).monospacedDigit().font(.caption)
-                }
-            }
-            if odds.stoneDrops > 0 {
-                HStack {
-                    Text("白黒駒出現").foregroundStyle(neon)
-                    Spacer()
-                    Text(odds.rateLabel(.stone)).font(.caption.monospacedDigit())
-                }
-            }
-            Text("＋%は基本率に対する増加。白黒駒は合計の追加確率（色は半々）。同系統は合算・上限+160%、白黒駒は15%。増えた分は他の種類から差し引きます。CPUのズラしは標準率。盤上に出たアイテムは両者が使えます。クラシック・ミッション・2P・観戦は対象外。")
-                .font(.caption2).foregroundStyle(ivory.opacity(0.8))
-        }.padding(12).background(cocoa,in:RoundedRectangle(cornerRadius:12))
     }
     private func grid(_ charms:[CharmReward]) -> some View {
         LazyVGrid(columns:[GridItem(.adaptive(minimum:96),spacing:8)],spacing:8) {
