@@ -165,7 +165,7 @@ private struct MatchScreen: View {
         GeometryReader { geo in
             ZStack {
                 Paper()
-                if !atTitle && tableAppearance.background != "background.original" {
+                if !atTitle {
                     BattleBackdrop(id:tableAppearance.background)
                         .id(tableAppearance.background).transition(.opacity)
                 }
@@ -672,10 +672,7 @@ private struct MatchScreen: View {
                         Image(systemName:assisted ? "eye.fill" : "eye.slash")
                             .frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("アシスト")
-                    Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:23,height:23)
-                            .frame(minWidth:44,minHeight:44)
-                    }.accessibilityLabel("1手戻る").disabled(!canUndoMove)
+                    undoButton(size:26)
                     Button { menu = true } label: {
                         MenuEmblem(name:"gearshape.fill").frame(width:26,height:26).frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("設定").disabled(busy)
@@ -787,15 +784,19 @@ private struct MatchScreen: View {
                 }
                 Spacer()
                 if !spectating {
-                    Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:26,height:26)
-                            .frame(width:44,height:44)
-                    }.buttonStyle(.plain).accessibilityLabel("1手戻る").disabled(!canUndoMove)
-                        .opacity(canUndoMove ? 1:0.28)
+                    undoButton(size:29)
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
+    }
+    private func undoButton(size:CGFloat) -> some View {
+        Button(action:undoMove) {
+            MenuEmblem(name:"undo.move").frame(width:size,height:size)
+                .shadow(color:.black.opacity(0.72),radius:1.5,y:1)
+                .frame(width:44,height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("1手戻る")
+            .disabled(!canUndoMove).opacity(canUndoMove ? 1 : 0.28)
     }
     private var canUndoMove:Bool {
         !spectating && !busy && !turns.finished && !cpuTurn &&
