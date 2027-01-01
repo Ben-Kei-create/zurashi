@@ -55,7 +55,7 @@ struct Arena: View {
                             .animation(guideFade(reduced),value:guides && moves.contains(i))
                             .gesture(input(i, unit:u))
                             .accessibilityElement()
-                            .accessibilityLabel("\(y)行\(x)列\(castCells.contains(i) ? "で発動" : moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")")
+                            .accessibilityLabel(GameText.text("\(y)行\(x)列\(castCells.contains(i) ? "で発動" : moves.contains(i) ? "に置く" : "")、\(token?.rawValue ?? "") \(token?.detail ?? "通常")"))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityHidden(!castCells.contains(i) && !moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
                             .accessibilityAction { tap(i) }
@@ -73,7 +73,7 @@ struct Arena: View {
                                 Button {
                                     if locked { lockNotice += 1 } else { play(.slide(s)) }
                                 } label: { Color.clear.contentShape(Rectangle()) }
-                                    .accessibilityLabel(locked ? "ロック中。直前のズラしは逆に戻せません" : "\(s.line+1)番を\(["右","左","下","上"][edge])へ")
+                                    .accessibilityLabel(GameText.text(locked ? "ロック中。直前のズラしは逆に戻せません" : "\(s.line+1)番を\(["右","左","下","上"][edge])へ"))
                             }
                         }.frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
@@ -84,7 +84,7 @@ struct Arena: View {
             if lockNotice != 0 && blocked != nil && frame == nil {
                 HStack(spacing:6) {
                     MenuEmblem(name:"lock.fill").frame(width:24,height:24)
-                    Text("直前のズラしは逆に戻せません")
+                    Text(GameText.text("直前のズラしは逆に戻せません"))
                 }
                     .font(.lubri(16)).foregroundStyle(neon)
                     .padding(12).background(ink,in:Capsule())
@@ -477,7 +477,7 @@ extension Item {
             var bolt = c.resolve(Image(systemName:"bolt.fill"))
             bolt.shading = .color(neon)
             c.draw(bolt,in:CGRect(x:102,y:27,width:84,height:107))
-            c.draw(Text("NEXT").font(.lubri(80)).foregroundColor(ivory),at:CGPoint(x:144,y:174))
+            c.draw(Text(GameText.text("NEXT")).font(.lubri(80)).foregroundColor(ivory),at:CGPoint(x:144,y:174))
             return
         }
         // A dot is a capsule with zero extension. Use the same outer diameter,
@@ -572,7 +572,7 @@ extension Item {
             swirl.shading = .color(ivory)
             c.draw(swirl,in:CGRect(x:-34,y:-33,width:66,height:66))
             c.fill(Path(ellipseIn:CGRect(x:-20,y:-20,width:40,height:40)),with:.color(ink))
-            c.draw(Text("10").font(.system(size:28,weight:.black,design:.rounded)).foregroundColor(neon),at:.zero)
+            c.draw(Text(GameText.text("10")).font(.system(size:28,weight:.black,design:.rounded)).foregroundColor(neon),at:.zero)
             return
         }
         if isNext {

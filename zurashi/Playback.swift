@@ -269,26 +269,26 @@ struct FeatureView: View {
             let w = min(geo.size.width*0.97, geo.size.height*0.59,620)
             VStack(spacing:12) {
                 HStack {
-                    Text(tutorial ? "逆転レッスン" : "REPLAY").font(.lubri(24,relativeTo:.title2))
+                    Text(GameText.text(tutorial ? "逆転レッスン" : "REPLAY")).font(.lubri(24,relativeTo:.title2))
                     Spacer()
                     if !tutorial {
                         Button {
                             speed = speed == 1 ? 2 : speed == 2 ? 0.5:1
                             playback.effects.pop()
                         } label: {
-                            Text(speed == 0.5 ? "0.5×" : speed == 1 ? "1×" : "2×")
+                            Text(GameText.text(speed == 0.5 ? "0.5×" : speed == 1 ? "1×" : "2×"))
                                 .monospacedDigit().frame(minWidth:44,minHeight:44)
                         }.buttonStyle(.plain).accessibilityIdentifier("replaySpeed")
-                            .accessibilityLabel("再生速度").accessibilityValue(speed == 0.5 ? "0.5倍" : speed == 1 ? "1倍" : "2倍")
+                            .accessibilityLabel(GameText.text("再生速度")).accessibilityValue(GameText.text(speed == 0.5 ? "0.5倍" : speed == 1 ? "1倍" : "2倍"))
                     }
-                    Button(tutorial && !done ? "スキップ" : "閉じる"){dismiss()}.frame(height:44)
+                    Button(GameText.text(tutorial && !done ? "スキップ" : "閉じる")){dismiss()}.frame(height:44)
                 }.padding(.horizontal)
                 Spacer(minLength:0)
                 HStack(spacing:12) {
                     piece(1).resizable().scaledToFit().frame(width:w*0.096)
-                    Text("\(playback.board.count(1))")
-                    Text("VS").font(.lubri(14,relativeTo:.caption)).foregroundStyle(vermilion)
-                    Text("\(playback.board.count(-1))")
+                    Text(GameText.text("\(playback.board.count(1))"))
+                    Text(GameText.text("VS")).font(.lubri(14,relativeTo:.caption)).foregroundStyle(vermilion)
+                    Text(GameText.text("\(playback.board.count(-1))"))
                     piece(-1).resizable().scaledToFit().frame(width:w*0.096)
                 }.font(.lubri(w*0.073)).monospacedDigit()
                 let interactive = tutorial && !practiceComplete && !playback.busy && !done
@@ -299,46 +299,46 @@ struct FeatureView: View {
                     begin(index,index == 1 ? 3 : index + 1)
                 }.frame(width:w,height:w)
                 VStack(spacing:6) {
-                Text(progressLabel)
+                Text(GameText.text(progressLabel))
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
-                Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
+                Text(GameText.text(prompt)).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
                 }.frame(width:w,height:64).itemHelp(playback.tip) { playback.explain(nil) }
                 Spacer(minLength:0)
                 if tutorial {
                     if done {
                         HStack {
-                            Button("もう一度"){ seek(0) }
-                            Button("自力で逆転") { showingPractice = true }
-                            Button(tutorialExit){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                            Button(GameText.text("もう一度")){ seek(0) }
+                            Button(GameText.text("自力で逆転")) { showingPractice = true }
+                            Button(GameText.text(tutorialExit)){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else if practiceComplete {
-                        Button("ズラす練習へ") { seek(1) }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        Button(GameText.text("ズラす練習へ")) { seek(1) }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                     } else {
-                        Text(index == 0 ? "同じ色で挟むと相手の石が裏返ります" : index < 3 ? "直前の列を逆向きには戻せません" : "ズラしは両者で連続2回。置くと復活！").font(.lubri(16,relativeTo:.subheadline))
+                        Text(GameText.text(index == 0 ? "同じ色で挟むと相手の石が裏返ります" : index < 3 ? "直前の列を逆向きには戻せません" : "ズラしは両者で連続2回。置くと復活！")).font(.lubri(16,relativeTo:.subheadline))
                     }
                 } else {
                     HStack(spacing:12) {
                         if featuring, let n = spotlight {
-                            Button("着手前") { seek(n) }.disabled(playback.busy || index == n)
-                            Button(index == n ? "一手再生" : "もう一度") {
+                            Button(GameText.text("着手前")) { seek(n) }.disabled(playback.busy || index == n)
+                            Button(GameText.text(index == n ? "一手再生" : "もう一度")) {
                                 begin(n,n+1)
                             }.disabled(playback.busy)
-                            Button(index == moments.count ? "REPLAY" : "続きへ") {
+                            Button(GameText.text(index == moments.count ? "REPLAY" : "続きへ")) {
                                 featuring = false
                                 begin(done ? 0 : index,moments.count,continuous:true)
                             }.disabled(playback.busy)
                         } else if playback.busy && continuous {
-                            Button("一時停止"){ endIndex = index + 1 }
+                            Button(GameText.text("一時停止")){ endIndex = index + 1 }
                         } else {
                             Button { seek(index-1); playback.effects.pop() } label: {
                                 MenuEmblem(name:"chevron.left").frame(width:24,height:24).frame(width:44,height:44)
-                            }.disabled(index==0 || playback.busy).accessibilityLabel("前の手")
-                            Button(done ? "最初から" : "連続再生"){
+                            }.disabled(index==0 || playback.busy).accessibilityLabel(GameText.text("前の手"))
+                            Button(GameText.text(done ? "最初から" : "連続再生")){
                                 begin(done ? 0:index,moments.count, continuous:true)
                             }.disabled(playback.busy)
                             Button { begin(index,index+1) } label: {
                                 MenuEmblem(name:"chevron.right").frame(width:24,height:24).frame(width:44,height:44)
-                            }.disabled(done || playback.busy).accessibilityLabel("次の手")
+                            }.disabled(done || playback.busy).accessibilityLabel(GameText.text("次の手"))
                         }
                     }.buttonStyle(.bordered).frame(height:44)
                 }
@@ -356,7 +356,7 @@ struct FeatureView: View {
         .sheet(isPresented:$showingPractice) {
             NavigationStack {
                 PuzzleScreen(mission:0,practice:true)
-                    .toolbar { Button("練習を閉じる") { showingPractice = false } }
+                    .toolbar { Button(GameText.text("練習を閉じる")) { showingPractice = false } }
             }.tint(neon).preferredColorScheme(.dark)
         }
         .task(id:run) {
@@ -420,14 +420,14 @@ private struct ItemHelp: ViewModifier {
                         if !masked { item.badge.frame(width:32,height:32) }
                         VStack(alignment:.leading,spacing:1) {
                             HStack(spacing:4) {
-                                Text(masked ? "未発見" : item.rawValue).font(.lubri(16))
+                                Text(GameText.text(masked ? "未発見" : item.rawValue)).font(.lubri(16))
                                 if !masked && item == .relay {
                                     Image(systemName:"bolt.fill").font(.caption2)
-                                    Text("連携専用").font(.lubri(12))
+                                    Text(GameText.text("連携専用")).font(.lubri(12))
                                 }
                             }.foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
                                 .padding(.trailing,24)
-                            Text(masked ? "盤面に出るか、連携で発動すると判明します" : item.detail).font(.lubri(16)).foregroundStyle(ivory)
+                            Text(GameText.text(masked ? "盤面に出るか、連携で発動すると判明します" : item.detail)).font(.lubri(16)).foregroundStyle(ivory)
                                 .lineLimit(3).minimumScaleFactor(0.72)
                         }
                     }.padding(.horizontal,8)
@@ -449,7 +449,7 @@ private struct ItemHelp: ViewModifier {
                         .accessibilityIdentifier("itemHelp")
                         .contentShape(Rectangle())
                         .onTapGesture { close?() }
-                        .accessibilityHint(close == nil ? "" : "タップで閉じる")
+                        .accessibilityHint(GameText.text(close == nil ? "" : "タップで閉じる"))
                         .transition(.asymmetric(insertion:.scale(scale:0.78,anchor:.top).combined(with:.opacity),removal:.identity))
                 }
             }

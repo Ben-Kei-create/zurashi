@@ -207,27 +207,27 @@ struct AdPreferences: View {
     @ObservedObject var ads: AdManager
     var body: some View {
         if ads.enabled {
-            Section("広告とプライバシー") {
+            Section(GameText.text("広告とプライバシー")) {
                 #if DEBUG
-                Text("テスト版・広告と購入はテスト用です").foregroundStyle(neon)
+                Text(GameText.text("テスト版・広告と購入はテスト用です")).foregroundStyle(neon)
                 #endif
                 if ads.removed == true {
-                    Label("広告解除済み",systemImage:"checkmark.seal.fill")
+                    Label(GameText.text("広告解除済み"),systemImage:"checkmark.seal.fill")
                 } else if ads.removed == nil {
-                    Text("購入状況の確認が完了するまで、広告表示と新規購入を停止します。").font(.footnote)
+                    Text(GameText.text("購入状況の確認が完了するまで、広告表示と新規購入を停止します。")).font(.footnote)
                 } else if let product = ads.product, product.type == .nonConsumable {
-                    Button("広告を解除・買い切り " + product.displayPrice) { Task { await ads.purchase() } }
+                    Button(GameText.text("広告を解除・買い切り " + product.displayPrice)) { Task { await ads.purchase() } }
                 } else {
-                    Button("広告解除の価格を再取得") { Task { await ads.loadProduct() } }
+                    Button(GameText.text("広告解除の価格を再取得")) { Task { await ads.loadProduct() } }
                 }
-                Button("購入を復元") { Task { await ads.restore() } }
-                Text("CPU戦の再戦時に限り、3局ごとに最大1回、10分以上あけて広告が表示されます。")
+                Button(GameText.text("購入を復元")) { Task { await ads.restore() } }
+                Text(GameText.text("CPU戦の再戦時に限り、3局ごとに最大1回、10分以上あけて広告が表示されます。"))
                     .font(.footnote)
-                Button(ads.privacyRequired ? "プライバシー設定" : "広告の同意設定を確認") {
+                Button(GameText.text(ads.privacyRequired ? "プライバシー設定" : "広告の同意設定を確認")) {
                     Task { await ads.privacy() }
                 }
                 Link("Googleによるデータの使用",destination:URL(string:"https://policies.google.com/technologies/partner-sites?hl=ja")!)
-                if !ads.message.isEmpty { Text(ads.message).font(.footnote) }
+                if !ads.message.isEmpty { Text(GameText.text(ads.message)).font(.footnote) }
             }.disabled(ads.working)
         }
     }
