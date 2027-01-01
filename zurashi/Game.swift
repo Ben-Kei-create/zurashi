@@ -156,6 +156,21 @@ enum Item: String, CaseIterable, Codable {
         }
     }
     var isNext: Bool { baseItem != self }
+    // These effects ignore their origin, so choosing an allied stone cannot
+    // change their result. Direct NEXT versions instead target an opponent.
+    var nextTargetsEnemy: Bool {
+        switch baseItem {
+        case .allUp,.allDown,.allLeft,.allRight,.erase,.corners,.border,.heart,.fortress:
+            return true
+        default: return false
+        }
+    }
+    var selectionPrompt: String {
+        if isNext && nextTargetsEnemy {
+            return baseItem == .erase ? "消去する相手の石を1つ選択" : "反転する相手の石を1つ選択"
+        }
+        return "自分の石を1つ選択"
+    }
     var nextVariant: Item { Item(rawValue:rawValue + " NEXT") ?? self }
     // A detail tap may only open a genuinely discovered counterpart.
     func availableCounterpart(known: Set<Item>, linked: Set<Item>) -> Item? {
@@ -417,7 +432,12 @@ enum Item: String, CaseIterable, Codable {
         case .rowBlast: return "横一列の相手の石を消す"
         case .colBlast: return "縦一列の相手の石を消す"
         case .steal: return "近い相手の石を最大3枚裏返す"
-        default: return "置いた後、自分の石を選んで発動。"+baseItem.detail
+        default: 
+            if isNext && nextTargetsEnemy {
+                if baseItem == .erase { return "相手の石を1枚指定して消し、さらにランダムで最大2枚消す" }
+                return "相手の石1枚を自分の色に変え、そこから挟んで反転。その後" + baseItem.detail
+            }
+            return "置いた後、自分の石を選んで発動。"+baseItem.detail
         }
     }
 }
@@ -526,6 +546,14 @@ struct Board: Codable, Equatable {
         return frames
     }
     func ownStones(_ player:Int) -> [Int] { stones.indices.filter { stones[$0] == player } }
+    // Use the origin token, not the live preview, to determine who can be
+    // selected after the initial placement has finished.
+    func nextTargets(at cell:Int,landed:Board,player:Int,legacy:Bool = false) -> [Int] {
+        guard !legacy, let token = items[cell], token.isNext, token.nextTargetsEnemy else {
+            return landed.ownStones(player)
+        }
+        return landed.ownStones(-player)
+    }
 
     // Sample removals independently of both private streams, even after an earlier −3.
     func searchCopy() -> Board {
@@ -535,16 +563,21 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true, search:Bool = false, legacyDeals:Bool = false) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true, search:Bool = false, legacyDeals:Bool = false, legacyEnemyNext:Bool = false) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
         var selected: Item?
         var linked = false
+        var enemyCast = false
+        var forcedRemoval: Int?
         if case .link(let cell,let target) = first {
             guard let landing = linkedLanding(cell,player:player), let end = landing.last?.after,
-                  end.ownStones(player).contains(target) else { return [] }
-            if let token = items[cell], token.isNext { selected = token.baseItem }
+                  nextTargets(at:cell,landed:end,player:player,legacy:legacyEnemyNext).contains(target) else { return [] }
+            if let token = items[cell], token.isNext {
+                selected = token.baseItem
+                enemyCast = !legacyEnemyNext && token.nextTargetsEnemy
+            }
             self = end
             frames = landing
             queue = [.cast(target)]
@@ -576,6 +609,16 @@ struct Board: Codable, Equatable {
             case .cast(let i):
                 if let selected {
                     castSkill = selected
+                    if enemyCast {
+                        if selected == .erase { forcedRemoval = i }
+                        else {
+                            // Treat the converted stone like a new placement: capture
+                            // from it before resolving the ordinary global effect.
+                            stones[i] = player
+                            targets = [i]
+                            hits = [i]
+                        }
+                    }
                     queue.append(.trigger(i,selected))
                     break
                 }
@@ -645,6 +688,12 @@ struct Board: Codable, Equatable {
                     }
                 case .erase:
                     var enemies = stones.indices.filter { stones[$0] == -player }
+                    if let forced = forcedRemoval, let index = enemies.firstIndex(of:forced) {
+                        enemies.remove(at:index)
+                        targets.append(forced)
+                        stones[forced] = 0
+                    }
+                    forcedRemoval = nil
                     var removals = legacyRules ? rng : (removalStream ?? DrawStream(value:rng.value ^ 0x517cc1b727220a95))
                     while targets.count < 3 && !enemies.isEmpty {
                         let j = enemies.remove(at:Int(removals.next() % UInt64(enemies.count)))
@@ -751,13 +800,14 @@ struct TurnState: Codable {
         actions(on:board).flatMap { action -> [Action] in
             guard case .land(let cell) = action,
                   let end = board.linkedLanding(cell,player:player)?.last?.after else { return [action] }
-            return end.ownStones(player).map { .link(cell,$0) }
+            return board.nextTargets(at:cell,landed:end,player:player).map { .link(cell,$0) }
         }
     }
-    func accepts(_ action:Action, on board:Board) -> Bool {
+    func accepts(_ action:Action, on board:Board,legacyEnemyNext:Bool = false) -> Bool {
         guard !finished else { return false }
         if case .link(let cell,let target) = action {
-            return board.linkedLanding(cell,player:player)?.last?.after.ownStones(player).contains(target) == true
+            guard let landed = board.linkedLanding(cell,player:player)?.last?.after else { return false }
+            return board.nextTargets(at:cell,landed:landed,player:player,legacy:legacyEnemyNext).contains(target)
         }
         return actions(on:board).contains(action)
     }
@@ -967,7 +1017,9 @@ struct Record: Codable {
     var beforeSecretCount: Int?
     var beforeNextCount: Int?
     var beforeChangerCount: Int?
+    var beforeEnemyNextCount: Int?
     mutating func migrate() {
+        if beforeEnemyNextCount == nil { beforeEnemyNextCount = moves.count }
         if beforeChangerCount == nil { beforeChangerCount = moves.count }
         if beforeNextCount == nil { beforeNextCount = moves.count }
         if beforeSecretCount == nil { beforeSecretCount = moves.count }
@@ -985,6 +1037,7 @@ struct Record: Codable {
         standaloneNext = true
         self.humanWhite = level != .local && humanWhite ? true : nil
         self.whiteFirst = level == .local && whiteFirst ? true : nil
+        beforeEnemyNextCount = 0
         beforeChangerCount = 0
         beforeNextCount = 0
         beforeSecretCount = 0
@@ -999,7 +1052,7 @@ struct Record: Codable {
     var safeToReplay: Bool {
         let size = boardSize
         guard (6...8).contains(size), !classic || size == 8 else { return false }
-        let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount,beforeChangerCount]
+        let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount,beforeChangerCount,beforeEnemyNextCount]
         guard bounds.compactMap({ $0 }).allSatisfy({ (0...moves.count).contains($0) }) else { return false }
         return moves.allSatisfy { action in
             switch action {
@@ -1019,10 +1072,11 @@ struct Record: Codable {
         var board = initialBoard, state = initialTurn
         var result = [Moment]()
         for (index, action) in moves.enumerated() {
+            let oldEnemyNext = index < (beforeEnemyNextCount ?? moves.count)
             // Contemporary records cannot bypass locks, skip NEXT targeting or continue after a win.
             // Historical replays use the rules encoded by their migration offsets.
             if validating && targetedNext == true {
-                guard state.accepts(action,on:board) else { return nil }
+                guard state.accepts(action,on:board,legacyEnemyNext:oldEnemyNext) else { return nil }
                 if case .land(let cell) = action, board.linkedLanding(cell,player:state.player) != nil { return nil }
             }
             let player = state.player
@@ -1030,7 +1084,7 @@ struct Record: Codable {
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
                                        previousOdds:index < (previousOddsCount ?? moves.count),
                                        beforeSecret:index < (beforeSecretCount ?? moves.count),
-                                       legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true,legacyDeals:legacy)
+                                       legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true,legacyDeals:legacy,legacyEnemyNext:oldEnemyNext)
             guard !frames.isEmpty else { return nil }
             _ = state.finish(action,on:board,hasRecordedNext:targetedNext != true && index + 1 < moves.count,allowBonus:!legacy)
             result.append(Moment(player:player,frames:frames,after:state))
@@ -1496,6 +1550,16 @@ extension Item {
             var board = Board(seed:seed)
             board.stones = cells.map { $0 == "W" ? -1 : ($0 == "B" || $0 == "T" ? 1 : 0) }
             board.items = [cell:nextVariant]
+            if nextTargetsEnemy {
+                guard let landed = board.linkedLanding(cell,player:1)?.last?.after else { return nil }
+                // Retain the handcrafted composition, now choose the opponent
+                // whose legal target results in the strongest illustrative effect.
+                return board.nextTargets(at:cell,landed:landed,player:1).compactMap { candidate -> [Frame]? in
+                    var copy = board
+                    let frames = copy.resolve(.link(cell,candidate),player:1)
+                    return frames.isEmpty ? nil : frames
+                }.max { ($0.last?.after.scoreGap ?? Int.min) < ($1.last?.after.scoreGap ?? Int.min) }
+            }
             let frames = board.resolve(.link(cell,target),player:1)
             return frames.isEmpty ? nil : frames
         }
@@ -1751,7 +1815,7 @@ struct RuleGuidePage {
             RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは次に出る種類の予告で、出現まで変わりません。",moments:play(spawn,[slideA],spawn:true)),
             RuleGuidePage(title:"スキルを発動",explanation:"合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。",moments:sample(Item.twin.demonstrations.first ?? [])),
             RuleGuidePage(title:"つながる連鎖",explanation:"分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。",moments:play(chain,[.land(8)])),
-            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る自分の石を1つ選ぶと、その位置から発動します。NEXT版の出現率は全種類合わせて5％。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
+            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の出現率は全種類合わせて5％。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
             RuleGuidePage(title:"虹駒は特別",explanation:"虹駒は4％で出現。どちらの色でも挟む端に使えますが、裏返し・消去・得点の対象外です。自分の通常石が0枚なら負けです。",moments:play(rainbow,[.land(14)])),
             RuleGuidePage(title:"盤サイズとアシスト",explanation:"新規対局は6×6と8×8。アシストありは置けるマスと矢印を表示し、なしは盤を広げて操作できます。CPU戦で6×6に勝つと8×8が解放されます。",moments:play(eight,[.land(19)])),
             RuleGuidePage(title:"パスと決着",explanation:"置くこともズラすこともできなければ自動パス。盤が埋まる、双方とも動けない、または片方の石が0枚になった時点で決着です。",moments:play(end,[.land(0)]))

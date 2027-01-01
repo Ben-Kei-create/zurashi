@@ -248,6 +248,10 @@ struct Arena: View {
             case .cast(let j) where i == j:
                 burst(&g,p,t,neon)
                 scale = 1 + sin(.pi*t)*0.18
+                if let frame, frame.before.stones[i] != frame.after.stones[i] {
+                    squash = max(0.12,abs(cos(.pi*t)))
+                    if t >= 0.5 { stone = frame.after.stones[i] }
+                }
             case .spawn(let j) where i == j:
                 item = board.items[i]
                 stone = board.stones[i]
