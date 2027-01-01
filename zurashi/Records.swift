@@ -23,6 +23,49 @@ struct ScoreCard: View {
     }
 }
 
+private struct DiscoveryStrip: View {
+    let entries: [SkillDiscovery]
+    @State private var selected: SkillDiscovery?
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:6) {
+            HStack {
+                Text("この対局で発見  \(entries.count)件").foregroundStyle(neon)
+                Spacer()
+                Text("タップで実演").foregroundStyle(ivory.opacity(0.8))
+            }.font(.lubri(15))
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
+                    ForEach(entries) { entry in
+                        Button {
+                            selected = entry
+                        } label: {
+                            HStack(spacing:6) {
+                                entry.item.badge.frame(width:38,height:38)
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text("\(entry.turn)手目  " + (entry.nextMode ? "NEXT" : "通常"))
+                                        .font(.lubri(14)).foregroundStyle(neon)
+                                    Text(entry.item.rawValue).font(.lubri(17)).foregroundStyle(ivory)
+                                }
+                                Image(systemName:"play.fill").font(.caption2).foregroundStyle(neon)
+                            }.padding(.horizontal,10).frame(minHeight:54)
+                                .background(ink.opacity(0.85),in:RoundedRectangle(cornerRadius:12))
+                                .overlay { RoundedRectangle(cornerRadius:12).stroke(neon.opacity(0.5)) }
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel("\(entry.turn)手目に発見、\(entry.title)の実演")
+                    }
+                }
+            }.scrollBounceBehavior(.basedOnSize,axes:.horizontal)
+        }
+        .sheet(item:$selected) { entry in
+            NavigationStack {
+                ItemDemo(item:entry.item,nextMode:entry.nextMode)
+                    .toolbar { Button("閉じる") { selected = nil } }
+            }.tint(neon).preferredColorScheme(.dark)
+        }
+    }
+}
+
 struct FinishPanel: View {
     let record: Record
     let board: Board
@@ -83,6 +126,9 @@ struct FinishPanel: View {
                 Button("全手再生"){replay(false)}
                 Button("メニュー",action:menu)
             }.buttonStyle(.bordered)
+            if let finds = record.discoveries, !finds.isEmpty {
+                DiscoveryStrip(entries:finds)
+            }
             HStack(spacing:24) {
                 if let image {
                     ShareLink(item:image,preview:SharePreview("ズラーシ",image:image)) {
@@ -164,19 +210,24 @@ struct ReplayRow: View {
     let showPeak:()->Void
     @State private var result = ""
     var body: some View {
-        HStack {
-            Button(action:showGame) {
-                VStack(alignment:.leading,spacing:4) {
-                    Text(result).foregroundStyle(ivory)
-                    Text("\(record.level.rawValue)・\(record.moves.count)手").font(.lubri(15))
-                    if let date = record.completedAt {
-                        Text(date,format:.dateTime.year().month().day().hour().minute())
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.accessibilityHint("全手を再生")
-            Button("見せ場",action:showPeak).frame(minHeight:44)
-        }.buttonStyle(.borderless)
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Button(action:showGame) {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(result).foregroundStyle(ivory)
+                        Text("\(record.level.rawValue)・\(record.moves.count)手").font(.lubri(15))
+                        if let date = record.completedAt {
+                            Text(date,format:.dateTime.year().month().day().hour().minute())
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.accessibilityHint("全手を再生")
+                Button("見せ場",action:showPeak).frame(minHeight:44)
+            }.buttonStyle(.borderless)
+            if let finds = record.discoveries, !finds.isEmpty {
+                DiscoveryStrip(entries:finds)
+            }
+        }
             .task(id:record.seed) {
                 result = record.timeline().last?.frames.last?.after.resultLine ?? "全手再生"
             }

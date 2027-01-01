@@ -702,7 +702,22 @@ enum Lesson {
     static let sequence: [Action] = [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:5)),.land(14)]
 }
 
+struct SkillDiscovery: Codable, Hashable, Identifiable {
+    let item: Item
+    let nextMode: Bool
+    let turn: Int
+    var id: String { (nextMode ? "next-" : "normal-") + item.rawValue }
+    var title: String { (nextMode ? "NEXT・" : "") + item.rawValue }
+}
+
 struct Record: Codable {
+    // Older records have no reliable first-discovery attribution.
+    private(set) var discoveries: [SkillDiscovery]?
+    mutating func append(_ action: Action, discovery: SkillDiscovery?) {
+        moves.append(action)
+        if let discovery { discoveries = (discoveries ?? []) + [discovery] }
+    }
+
     // Old saves and CPU games always open with black.
     private var standaloneNext: Bool?
     var initialBoard: Board {
@@ -859,6 +874,22 @@ struct Archive: Codable {
     var bookProgress: String {
         let visible = Item.visibleCatalog(known:collection).count + Item.visibleCatalog(known:nextCollection).count
         return "\(collection.count + nextCollection.count) / \(visible)"
+    }
+
+    // Each real turn can draw once, either by sliding or by casting NEXT.
+    // Book reconstruction and demo playback must never mark a historical turn as new.
+    @discardableResult
+    mutating func recordMove(_ action: Action, frames: [Frame]) -> SkillDiscovery? {
+        let found = registerSpawns(frames)
+        let discovery = found.map { item in
+            let linked = frames.contains { frame in
+                if case .cast = frame.action { return !frame.before.oldLinks }
+                return false
+            }
+            return SkillDiscovery(item:item,nextMode:linked,turn:active.moves.count+1)
+        }
+        active.append(action,discovery:discovery)
+        return discovery
     }
 
     @discardableResult

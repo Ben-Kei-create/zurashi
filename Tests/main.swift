@@ -742,3 +742,35 @@ assert(TurnAccent(leadTest30(-4,1))?.comeback == true)
 assert(TurnAccent(leadTest30(-4,0)) == nil)
 assert(TurnAccent(leadTest30(0,5)) == nil)
 print("Turn accents: full NEXT move, chains, both sides and quiet lead changes OK")
+
+var finds31 = Archive()
+finds31.active = Record(.local,seed:hiddenSeed)
+finds31.prepare()
+let secret31 = finds31.recordMove(first,frames:firstRare)!
+assert(secret31.turn == 1 && !secret31.nextMode && secret31.item == .secret)
+assert(finds31.active.moves == [first])
+let ongoing31 = try JSONEncoder().encode(finds31)
+var resumed31 = Archive.restore(ongoing31)!
+resumed31.prepare()
+assert(resumed31.active.discoveries == [secret31])
+resumed31.complete(rareBoard,best:0)
+resumed31.active = Record(.local,seed:1)
+let complete31 = try JSONEncoder().encode(resumed31)
+let saved31 = Archive.restore(complete31)!
+assert(saved31.recent.first?.discoveries == [secret31] && saved31.active.discoveries == nil)
+let linked31 = Item.secret.nextDemonstrations[0]
+let cast31 = linked31.first { if case .cast = $0.action {return true}; return false }!
+guard case .cast(let target31) = cast31.action, case .land(let cell31) = linked31[0].action else {fatalError()}
+let link31 = Action.link(cell31,target31)
+assert(finds31.recordMove(link31,frames:linked31)?.nextMode == true)
+assert(finds31.active.discoveries?.last?.turn == 2)
+assert(finds31.recordMove(link31,frames:linked31) == nil)
+assert(finds31.recordMove(first,frames:firstRare) == nil)
+assert(Set(finds31.active.discoveries!.map(\.id)).count == 2)
+assert(finds31.active.moves.count == 4)
+var old31 = Archive()
+old31.active = Record(.local,seed:hiddenSeed)
+old31.active.moves = [first]
+old31.prepare()
+assert(old31.collection.contains(.secret) && old31.active.discoveries == nil)
+print("Per-match discoveries, separate NEXT entries, duplicate filtering and save migration OK")

@@ -16,6 +16,11 @@ final class Flow:XCTestCase {
         XCTAssertGreaterThan(app.frame.height,app.frame.width)
         XCUIDevice.shared.orientation = .portrait
         press("スキル一覧")
+        let filter = app.switches["discoveredOnly"]
+        XCTAssertTrue(filter.waitForExistence(timeout:3))
+        filter.tap()
+        XCTAssertEqual(filter.value as? String, "1")
+        filter.tap()
         press("閉じる")
         press("チュートリアル")
         press("2行3列")

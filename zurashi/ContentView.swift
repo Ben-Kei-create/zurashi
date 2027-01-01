@@ -691,8 +691,7 @@ private struct MatchScreen: View {
         linkOrigin = nil
         animatingNext = board.nextSkill
         if level.credits(moment.player) { best = max(best,moment.combo) }
-        let discovery = archive.registerSpawns(frames)
-        archive.active.moves.append(action)
+        let discovery = archive.recordMove(action,frames:frames)
         // Persist the accepted move before playback, but show its result only on landing.
         var nextTurn = turns
         let skipped = nextTurn.finish(action,on:end)
@@ -730,9 +729,8 @@ private struct MatchScreen: View {
             let diff = end.count(1) - end.count(-1)
             playback.effects.result(level == .local ? abs(diff) : diff)
         }
-        if let item = discovery, !turns.finished {
-            let linked = !board.oldLinks && frames.contains { if case .cast = $0.action { return true }; return false }
-            playback.label = (linked ? "NEXT発見！ " : "スキル発見！ ") + "\(item.rawValue)  ·  \(archive.bookProgress)"
+        if let discovery, !turns.finished {
+            playback.label = "初発見！ \(discovery.title)  ·  \(archive.bookProgress)"
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -1147,8 +1145,12 @@ private struct ItemBook: View {
     let known: Set<Item>
     let linked: Set<Item>
     @State private var nextMode = false
+    @State private var discoveredOnly = false
     private var unlocked: Set<Item> { nextMode ? linked : known }
     private var entries: [Item] { Item.visibleCatalog(known:unlocked) }
+    private var displayed: [Item] {
+        discoveredOnly ? entries.filter { unlocked.contains($0) } : entries
+    }
     private let columns = [GridItem(.adaptive(minimum:96),spacing:10)]
     var body: some View {
         ScrollView {
@@ -1170,12 +1172,17 @@ private struct ItemBook: View {
                             .font(.lubri(16))
                     }
                 }
-                Text(nextMode ? "組み合わせの確率が高い順" : "盤面に出ると登録されます。出現率の高い順です。")
-                    .font(.lubri(16)).foregroundStyle(ivory)
+                Toggle("発見済みだけ表示",isOn:$discoveredOnly)
+                    .toggleStyle(.switch)
+                    .font(.lubri(17)).tint(vermilion)
+                    .accessibilityIdentifier("discoveredOnly")
+                if displayed.isEmpty {
+                    Text(nextMode ? "盤上のNEXTからスキルを使うと、ここに並びます。" : "対局中に盤面に出たスキルが、ここに並びます。")
+                        .font(.lubri(17)).foregroundStyle(ivory).padding(.vertical)
+                }
                 LazyVGrid(columns:columns,spacing:10) {
-                    ForEach(entries.indices,id:\.self) { i in
-                        let item = entries[i]
-                        let number = Item.catalog.firstIndex(of:item) ?? i
+                    ForEach(displayed,id:\.self) { item in
+                        let number = Item.catalog.firstIndex(of:item) ?? 0
                         if unlocked.contains(item) {
                             NavigationLink {
                                 ItemDemo(item:item,nextMode:nextMode)
@@ -1210,7 +1217,7 @@ private struct ItemBook: View {
     }
 }
 
-private struct ItemDemo: View {
+struct ItemDemo: View {
     let item: Item
     let nextMode: Bool
     @State private var playback = Playback()
