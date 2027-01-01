@@ -152,7 +152,7 @@ struct Stage: View {
         TimelineView(.animation(paused:(playback.frame == nil && playback.accent == nil) || reduced)) { clock in
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
             let n = CGFloat(playback.board.size)
-            let large = expanded || playback.board.size == 8
+            let large = expanded
             // Arena reserves one cell on each side for the controls.
             let zoom = (n + 2) / (n + 0.28)
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
