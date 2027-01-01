@@ -1378,40 +1378,63 @@ struct SkillBrowser: View {
         let next = linked.contains(base) && (card.isNext || !known.contains(base))
         withAnimation(guideFade(reduced)) { card = next ? base.nextVariant : base }
     }
-    var body: some View {
-        VStack(spacing:0) {
-            HStack(spacing:6) {
-                Button { advance(-1) } label: {
-                    Image(systemName:"chevron.left").frame(width:44,height:44)
-                }.disabled(pages.count < 2).accessibilityLabel("前のスキル")
-                Spacer(minLength:0)
-                Text(String(format:"No.%02d",card.number)).monospacedDigit()
-                if card.baseItem.isPayload && (card.baseItem != .secret || alternateFound) {
-                    Button(action:switchVariant) {
-                        Label(card.isNext ? "通常へ" : "NEXTへ",systemImage:alternateFound ? "arrow.triangle.2.circlepath" : "lock.fill")
-                            .padding(.horizontal,12).frame(height:34)
-                            .background(skillGold.opacity(0.13),in:Capsule()).frame(minHeight:44)
-                    }.disabled(!alternateFound)
-                }
-                Spacer(minLength:0)
-                Button { advance(1) } label: {
-                    Image(systemName:"chevron.right").frame(width:44,height:44)
-                }.disabled(pages.count < 2).accessibilityLabel("次のスキル")
-            }.font(.system(.subheadline,design:.rounded,weight:.bold)).padding(.horizontal,6)
-                .tint(skillGold).foregroundStyle(skillGold)
-            if (card.isNext ? nextMastered : mastered).contains(card.baseItem) {
-                Label("習得済み",systemImage:"checkmark.seal.fill").font(.caption.bold()).foregroundStyle(skillGold)
+    private var variantTapAction: (() -> Void)? {
+        guard alternateFound else { return nil }
+        return { switchVariant() }
+    }
+    private var variantButton: some View {
+        let title: String = card.isNext ? "通常へ" : "NEXTへ"
+        let symbol: String = alternateFound ? "arrow.triangle.2.circlepath" : "lock.fill"
+        return Button { switchVariant() } label: {
+            Label(title,systemImage:symbol)
+                .padding(.horizontal,12).frame(height:34)
+                .background(skillGold.opacity(0.13),in:Capsule()).frame(minHeight:44)
+        }.disabled(!alternateFound)
+    }
+    private var navigationControls: some View {
+        HStack(spacing:6) {
+            Button { advance(-1) } label: {
+                Image(systemName:"chevron.left").frame(width:44,height:44)
+            }.disabled(pages.count < 2).accessibilityLabel("前のスキル")
+            Spacer(minLength:0)
+            Text(String(format:"No.%02d",card.number)).monospacedDigit()
+            if card.baseItem.isPayload && (card.baseItem != .secret || alternateFound) {
+                variantButton
             }
-            ItemDemo(item:card.baseItem,nextMode:card.isNext,onVariantTap:alternateFound ? switchVariant : nil)
-                .id(card).transition(.opacity)
-        }.font(.system(.body,design:.rounded)).background { detailBackground }
+            Spacer(minLength:0)
+            Button { advance(1) } label: {
+                Image(systemName:"chevron.right").frame(width:44,height:44)
+            }.disabled(pages.count < 2).accessibilityLabel("次のスキル")
+        }.font(.system(.subheadline,design:.rounded,weight:.bold))
+            .padding(.horizontal,6).tint(skillGold).foregroundStyle(skillGold)
+    }
+    @ViewBuilder private var masteryBadge: some View {
+        if (card.isNext ? nextMastered : mastered).contains(card.baseItem) {
+            Label("習得済み",systemImage:"checkmark.seal.fill").font(.caption.bold()).foregroundStyle(skillGold)
+        }
+    }
+    private var demoContent: some View {
+        ItemDemo(item:card.baseItem,nextMode:card.isNext,onVariantTap:variantTapAction)
+            .id(card).transition(.opacity)
+    }
+    private var pageSwipe: some Gesture {
+        DragGesture(minimumDistance:28).onEnded { drag in
+            let x = drag.translation.width
+            guard abs(x) > 48, abs(x) > abs(drag.translation.height)*1.5 else { return }
+            advance(x < 0 ? 1 : -1)
+        }
+    }
+    var body: some View {
+        ZStack {
+            detailBackground
+            VStack(spacing:0) {
+                navigationControls
+                masteryBadge
+                demoContent
+            }
+        }.font(.system(.body,design:.rounded))
             .navigationTitle(card.rawValue).navigationBarTitleDisplayMode(.inline)
-            .contentShape(Rectangle())
-            .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { drag in
-                let x = drag.translation.width
-                guard abs(x) > 48, abs(x) > abs(drag.translation.height)*1.5 else { return }
-                advance(x < 0 ? 1 : -1)
-            })
+            .contentShape(Rectangle()).simultaneousGesture(pageSwipe)
     }
 }
 
