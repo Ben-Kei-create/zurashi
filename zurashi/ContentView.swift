@@ -461,8 +461,6 @@ private struct MatchScreen: View {
                 setupOption("アシストあり",selected:guides,symbol:"arrow.up.and.down.and.arrow.left.and.arrow.right") { guides = true }
                 setupOption("アシストなし",selected:!guides,symbol:"hand.draw.fill") { guides = false }
             }
-            Text(guides ? (classic && !classicShift ? "置けるマスを表示" : "矢印と置けるマスを表示") : "盤面を広げて操作")
-                .font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
         }
     }
 
@@ -508,10 +506,6 @@ private struct MatchScreen: View {
                 if choosingCPU && !classic {
                     setupOption("チャーム  \(missionProgress.equippedCharms.count)/3",selected:false,
                                 symbol:"paintpalette.fill",navigates:true) { openTitle(.charms) }
-                    if !missionProgress.charmOdds.isStandard {
-                        Text(missionProgress.charmOdds.labels.joined(separator:"  /  "))
-                            .font(.caption).foregroundStyle(neon).fixedSize(horizontal:false,vertical:true)
-                    }
                 }
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
