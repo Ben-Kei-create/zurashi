@@ -1171,6 +1171,12 @@ private struct ItemDemo: View {
     @State private var playback = Playback()
     @State private var playing = true
     @State private var caption = ""
+    @State private var example = 0
+    @State private var focus: Int?
+    @State private var openingScore = ""
+    private func score(_ board: Board) -> String {
+        "黒 \(board.count(1))  白 \(board.count(-1))"
+    }
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     private var running: Bool { playing && phase == .active }
@@ -1186,33 +1192,59 @@ private struct ItemDemo: View {
                     }
                     Spacer()
                 }.padding(.horizontal)
-                Stage(playback:playback,moves:[],slides:[],guides:false)
+                HStack(spacing:10) {
+                    Text("実演 \(example + 1) / 2").foregroundStyle(ivory.opacity(0.8))
+                    Text(caption).foregroundStyle(neon)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }.font(.lubri(18))
+                Stage(playback:playback,moves:[],slides:[],guides:false,castCells:focus.map { [$0] } ?? [])
                     .aspectRatio(1,contentMode:.fit).frame(maxWidth:400)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                Text(caption).foregroundStyle(neon)
-                HStack(spacing:24) {
-                    Text("黒  \(playback.board.count(1))     白  \(playback.board.count(-1))")
-                    Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
-                        .buttonStyle(.bordered)
-                }
+                HStack(spacing:14) {
+                    Text(openingScore).foregroundStyle(ivory.opacity(0.75))
+                    Image(systemName:"arrow.right").foregroundStyle(neon)
+                    Text(score(playback.board)).foregroundStyle(ivory)
+                        .contentTransition(.numericText())
+                        .animation(guideFade(reduced),value:playback.board.scoreGap)
+                }.font(.lubri(21)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal,16).frame(minHeight:46)
+                    .background(ink.opacity(0.8),in:Capsule())
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel("着手前は" + openingScore + "、現在は" + score(playback.board))
+                Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
+                    .buttonStyle(.bordered)
                 Text("出現率はNEXTの抽選1回あたりの確率です。").font(.caption)
             }.padding(.vertical)
         }.background { Paper() }.foregroundStyle(ivory)
             .navigationTitle(item.rawValue).navigationBarTitleDisplayMode(.inline)
             .task(id:running) {
                 guard running else { return }
-                let frames = item.demo
-                guard let initial = frames.first?.before else { return }
+                let examples = item.demonstrations
+                guard examples.indices.contains(example) else { return }
                 do {
                     while !Task.isCancelled {
-                        playback.board = initial
-                        caption = "黒が3行3列に置きます"
-                        try await Task.sleep(for:.milliseconds(700))
-                        caption = item.rawValue + " 発動"
-                        await playback.animate(frames,reduced:reduced,sound:false,haptic:false,speed:{ 1.15 })
+                        let frames = examples[example]
+                        guard let first = frames.first, case .land(let cell) = first.action,
+                              let trigger = frames.firstIndex(where:{ $0.action == .trigger(cell,item) })
+                        else { return }
+                        playback.board = first.before
+                        openingScore = score(first.before)
+                        focus = cell
+                        caption = "黒が\(cell/6+1)行\(cell%6+1)列に置きます"
+                        try await Task.sleep(for:.milliseconds(950))
+                        focus = nil
+                        caption = "黒が挟んで反転"
+                        await playback.animate(Array(frames[..<trigger]),reduced:reduced,sound:false,haptic:false)
                         try Task.checkCancellation()
-                        caption = "発動後"
-                        try await Task.sleep(for:.milliseconds(1100))
+                        caption = "まだ白が\(-playback.board.scoreGap)枚リード"
+                        try await Task.sleep(for:.milliseconds(680))
+                        caption = item.rawValue + " 発動"
+                        await playback.animate(Array(frames[trigger...]),reduced:reduced,sound:false,haptic:false)
+                        try Task.checkCancellation()
+                        let gap = playback.board.scoreGap
+                        caption = gap > 0 ? "黒が逆転！  \(gap)枚リード" : "発動後"
+                        try await Task.sleep(for:.milliseconds(1650))
+                        example = (example + 1) % examples.count
                     }
                 } catch { return }
             }

@@ -1026,15 +1026,64 @@ extension Item {
         let weight = Self.odds.first { $0.item == self }?.weight ?? 0
         return String(format:weight % 10 == 0 ? "%.2f%%" : "%.3f%%", Double(weight)*100/Double(Self.ticketCount))
     }
-    var demo: [Frame] {
-        var b = Board(seed:42)
-        b.stones = Array(repeating:0,count:36)
-        b.stones[16] = 1
-        for i in [0,7,8,9,13,15,20,27,30] { b.stones[i] = -1 }
-        if self == .twin || pattern == .grow { b.stones[13] = 0; b.stones[20] = 0 }
-        if self == .knightBlast { b.stones[1] = -1; b.stones[25] = -1 }
-        b.items = [14:self]
-        return b.resolve(.land(14),player:1,canSpawn:false)
+    // Two compositions per skill. B = black, W = white, . = vacant, * = skill.
+    // Resolve the move through the normal engine, without searching on the device.
+    var demonstrations: [[Frame]] {
+        layouts.compactMap { layout -> [Frame]? in
+            let cells = Array(layout)
+            guard cells.count == 36, let cell = cells.firstIndex(of:"*") else { return nil }
+            // Seed 13 previews a rainbow, so linked skills show only their base effect.
+            var board = Board(seed:13)
+            board.stones = cells.map { $0 == "B" ? 1 : $0 == "W" ? -1 : 0 }
+            board.items = [cell:self]
+            let frames = board.resolve(.land(cell),player:1)
+            return frames.isEmpty ? nil : frames
+        }
+    }
+
+    private var layouts: [String] {
+        switch self {
+        case .rainbow: return []
+        case .twin: return ["WWB...BWWW.BBWW.*.B.....WB..W.WW..WB", "WBWWWWWWWBB.BWBW.BWWWWBWBW.WWWB.*.BB"]
+        case .lift: return [".B...WW.WWBBW*WBWWW..W....W.W.B.B...", "..WBWWBBWWWBW.WWWWWWWWW*BWBW.WB.BW.."]
+        case .down: return [".WB.*.B..WB..WB.WW.BWW....WWB.WBWW..", "W.WWBW.WWWWBW.WWWWW*B.WWB.WWWBWBWWBB"]
+        case .left: return ["...B..WWWW..WBW.B*..WWW..WWB.WB.WBW.", "*BBW.BWWWWWWBWWWWWWBWWBWWWBW....BBW."]
+        case .right: return ["B.W...W..BBBW...BWWB.WBBWWWWWWW.*..B", "BWB.W.WWWWWBW.WWWBWBWWWWW*WBWBWBB.W."]
+        case .steal: return ["....BB...BW.W..W*W..BW..WW.WB.W.WWBW", ".WBWBBWWWWBBWWWWWW.BBWWW.WBB.*W.B.WW"]
+        case .allUp: return ["*..WWW.WWWB...B.W.BWWB...WW..WWB....", ".WBWWBWW.WWBWBW.WWWWW.WW.WB.BWBW*WBW"]
+        case .allDown: return ["WW.W.B...WWW.W.W.WWWBWWB......*WWB..", "W..WWWWWBWWBWWW.WB*...WBWBWWWWBBWWBW"]
+        case .allLeft: return [".W..W.....B.W.WW....WBWWBW*.B..BWWWB", "B.WBWWBWWBW.W.WWBWWWWBWWBW.B.WW.BW*W"]
+        case .allRight: return ["*WB.W..WWW.BWBWB.WWWB..B....WWW....W", "WBWWWWBWBWW.WWW..BW.BWWWBW.WWWW.BWB*"]
+        case .erase: return [".BW*W.BW..WB.WBB.....W.B..WWWW...W.B", ".BW.W.B..WWBWBWBBBWBW.WWWB*WWBWWWWBW"]
+        case .diagonal: return [".W...W..W.WB.BB.WW.W.WBB.*W.BB.W...W", "W.W..B.W*WWB..WWWBWWWWWW.W.BWWWBWBBW"]
+        case .pairX: return ["..B.W.WWWWW.BBW...BWWW...*......WWWW", "BW.B.W.WWWBWW.*..WBWWW.BWWWWWWWBWWBW"]
+        case .pairY: return [".W.B..B..WBBBW..W...W*B.WW....WWWWW.", "BWBB.WB.W.WWWWWBBW.W.WBW*WBWWW.WWWBB"]
+        case .knight: return ["BW..BBWW.....W..W.W.W*.WW.WWW.W..B.W", "WBB..BWB..W.WWWWWWWWWB*WB.WWWBWWB.W."]
+        case .corners: return [".WWWW...W.WWW.WBBWW..W.B.WB.W..W.*B.", "B*B.W.WWWBWWB.WBWBW.BWWWWWWWWW.W.WW."]
+        case .leap: return ["BBW.WW.W..B....*...WWBW..BW..WW.BWW.", "WWWBWWWWWBBW.B*W..WWWWWBBW.BW.B.B.WW"]
+        case .ring: return ["WW.B..W..WBW.W.*..BB.....W.WWW.WW.BB", "BWWW.WWBW.W.WWWW*WBBWW..W.WWWWWB.WBB"]
+        case .cross: return [".B.W..W..WBWBWWWW.W.W*W.B.WWBW.BW...", ".WWWWWB.WBBWWWW..WW*.WBBBWWWBWW.BWBW"]
+        case .saltire: return ["WWB....BWWW.WWW..WW*WW......W.B.W..B", "..BBBWWB.WWWBWWWWWWWWW*WBW.WW.WW.WWB"]
+        case .row: return ["WWBWBWB.W.W.W..W*...W..WWW..WWB...WB", "BBWWBBBWWWWBWWWWWWWW.W.*WBW.W.W.WWWW"]
+        case .column: return ["W..W*.B..WWW..WWW..B.WW.......BWWW.W", "BWWWWWWWBW.*WW..WW.BWBWWWWBWWWWW.BW."]
+        case .rising: return ["W.W.B..WBW.WW..WWWBW*..W.W..WW....WB", "WBWWWWWB.W*W.WWWWB.W.WWWW.WWWBWWWBBB"]
+        case .falling: return [".W.W...WWWWW.B.WB.W..*W.W.W..B.BWWWW", "W.WWBWWW.W..WBWBWWWWB.WBBBWWWWWW.WW*"]
+        case .border: return ["W....W..BBW..BWBB..W.WWWW*.BWW.W..W.", "WWWWBWW..W.WWBWWBWWW.WWWWB..*W.WWWBW"]
+        case .halo: return [".BWWBWW.WWW..WWWWW...*W....W..B..B.W", "BWWBW.W.BWBWWWWWWBWBWW.W..BW*WW.WWWW"]
+        case .blast: return ["WB...W.WB...BWWB.WWWW.W..W*W....W..B", "BWW.W.W*WWWWWWWBB.B.BBWBBBWWB...WWWB"]
+        case .xBlast: return ["...W..W.WW..W*WB..W.BW.WB..W.W.B.B.B", "B.BWWWW.WBBWB.WWWB.BW*BWWBWWWWW.WBW."]
+        case .rowBlast: return ["W*WWWWWWB.BB.B.WWB.W.BW.....WWWW.B.B", "BW.BWBWW..BWWWW*WWWBW.BBWW.BW.BWBWWB"]
+        case .colBlast: return ["W.WBW*.BBW.W.WW.BW.BBWBW..BWBWW...WW", ".WWWWWWBWWBW.WWB.WBWW.BBWWWW.BB.*WWB"]
+        case .mirror: return ["..W.B..*.BWWWWB.WW.W..WW.BWW.B...B..", "WWWBBW.WWWWBBWWBB.WWWWWWWW.WB*.WB.B."]
+        case .skipX: return ["WBWBW...WBW..B.BW..BW*.W.WW.W...WWB.", "WW..WW.WWBWWWWB.BWBW*.B.WBWWWWBWWW.B"]
+        case .knightBlast: return ["BWBW.WWW.WWBWB*BWWWW..WWWWBBW.B.BW..", "BWBBWBWWWBW..WWBBWB..*.WW.BWWWWBWWWW"]
+        case .heart: return ["B.WB...W.WB...W.WW.W..*.BW..W.BW.WWW", "WWWBWBBWWWW.WW.W.BB..WWW.WWWW.*WBWBB"]
+        case .fortress: return ["WW*...W.WWWW..BW.WBWWWWW.WW.WW.BWW..", ".WWBB.WWWW.WWWWBWWWBW.WWW*B..WWWWWWW"]
+        case .bishop: return ["...W.....B.W..WW..WWB*W..B.WWW.WWWWW", "WWWBBWWWWBWBWWW.WWWB*WBWWW.WBWWW.B.W"]
+        case .rook: return ["...*....WWB.WBW.W.WWW.WWBWW..WWW..W.", "W.*WWWWWWWWWBWWW.W.WWBBWW..BBWWBW.WW"]
+        case .nova: return [".WWW..W.BB.WW.W.W..W*....WWWW..W.WWW", ".W.WWWWWWWWWWBWWWWWW.*WWWBWWBWWBWWWW"]
+        case .secret: return ["....BWB.WWWWW.*W.....WWWW....WW.WW..", "WWWWW..BWW.WW.W*..WW.WWWWWB.BBWWWWWW"]
+        }
     }
 }
 

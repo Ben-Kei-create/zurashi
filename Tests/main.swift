@@ -405,13 +405,26 @@ let tickets = (0..<Item.ticketCount).map(Item.ticket)
 for slot in Item.odds {
     assert(slot.weight > 0 && tickets.filter { $0 == slot.item }.count == slot.weight)
 }
+var demoBoards = Set<[Int]>()
 for item in Item.catalog {
-    let demo = item.demo
-    let trigger = demo.firstIndex { $0.action == .trigger(14,item) }!
-    assert(demo[trigger].before.stones != demo.last!.after.stones, item.rawValue)
-    assert(demo.last!.after.items.isEmpty)
-    assert(demo.last!.after == item.demo.last!.after)
+    let examples = item.demonstrations
+    assert(examples.count == 2)
+    var origins = Set<Int>()
+    for frames in examples {
+        guard let opening = frames.first, case .land(let cell) = opening.action,
+              let trigger = frames.first(where:{ $0.action == .trigger(cell,item) }),
+              let end = frames.last?.after else { fatalError(item.rawValue) }
+        var board = opening.before
+        assert(demoBoards.insert(board.stones).inserted && origins.insert(cell).inserted)
+        assert(board.items == [cell:item] && board.canPlace(cell,player:1))
+        assert(board.linkedLanding(cell,player:1) == nil)
+        assert(board.scoreGap < 0 && trigger.before.scoreGap < 0 && end.scoreGap > 0, item.rawValue)
+        assert(end.items.isEmpty)
+        _ = board.resolve(.land(cell),player:1)
+        assert(board == end)
+    }
 }
+print("78 distinct skill-driven comebacks OK")
 assert(Item.cross.area(from:0) == [1,6])
 assert(Item.saltire.area(from:0) == [7])
 for item in [Item.cross,.saltire] {
@@ -427,7 +440,7 @@ for item in [Item.cross,.saltire] {
 var book = Archive()
 book.prepare()
 assert(book.collection.isEmpty)
-for item in Item.catalog { book.registerSpawns(item.demo) }
+for item in Item.catalog { for frames in item.demonstrations { book.registerSpawns(frames) } }
 assert(book.collection.isEmpty)
 for n in 1...300 {
     var field = Board(seed:UInt64(n))
@@ -444,7 +457,7 @@ for seed in seeds {
     let plain = Comeback.playable(seed:seed,known:[])!
     assert(plain.board.items.isEmpty)
 }
-print("39 demos, 100000 tickets, collection persistence and spoiler-free puzzles OK")
+print("39 skills, 100000 tickets, collection persistence and spoiler-free puzzles OK")
 
 let ranked = Item.visibleCatalog(known:[.secret])
 let weights = Dictionary(uniqueKeysWithValues:Item.odds.map { ($0.item,$0.weight) })
