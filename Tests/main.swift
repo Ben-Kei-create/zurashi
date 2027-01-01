@@ -1155,3 +1155,16 @@ for size in [6,7,8] { // 7 is historical replay only.
     }
 }
 print("Board and animated rim share 6/8 geometry in assisted and expanded modes OK")
+
+// Every swipe guide has a real, deterministic board simulation.
+let rulePages = RuleGuidePage.pages
+assert(rulePages.count == 12 && rulePages.allSatisfy { !$0.moments.isEmpty && !$0.explanation.isEmpty })
+assert(rulePages[1].moments.first!.gain == 7) // placement plus three flips
+assert(rulePages[4].moments.count == 3 && rulePages[4].moments.last!.after.streak == 0)
+assert(rulePages[5].moments.first!.frames.contains { if case .spawn = $0.action { return true }; return false })
+assert(rulePages[7].moments.first!.combo >= 2)
+assert(rulePages[8].moments.first!.frames.contains { if case .cast = $0.action { return true }; return false })
+assert(rulePages[9].moments.first!.frames.last!.after.stones[16] == Board.wild)
+assert(rulePages[10].opening.size == 8)
+assert(rulePages[11].moments.last!.after.finished)
+print("All 12 isolated swipe-guide simulations OK")

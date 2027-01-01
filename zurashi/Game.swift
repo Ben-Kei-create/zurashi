@@ -1683,3 +1683,78 @@ struct TurnAccent {
         }
     }
 }
+
+
+struct RuleGuidePage {
+    let title: String
+    let explanation: String
+    let moments: [Moment]
+    var opening: Board { moments.first?.frames.first?.before ?? Board(seed:1) }
+
+    // These are isolated, deterministic demonstrations, not recorded games.
+    private static func play(_ initial: Board, _ actions: [Action], spawn: Bool = false) -> [Moment] {
+        var board = initial, state = TurnState()
+        var moments: [Moment] = []
+        for action in actions {
+            guard state.accepts(action,on:board) else { break }
+            let player = state.player
+            let frames = board.resolve(action,player:player,canSpawn:spawn)
+            guard !frames.isEmpty else { break }
+            _ = state.finish(action,on:board)
+            moments.append(Moment(player:player,frames:frames,after:state))
+        }
+        return moments
+    }
+    private static func sample(_ frames: [Frame]) -> [Moment] {
+        guard let first = frames.first, let end = frames.last?.after else { return [] }
+        var state = TurnState()
+        _ = state.finish(first.action,on:end)
+        return [Moment(player:1,frames:frames,after:state)]
+    }
+
+    static let pages: [RuleGuidePage] = {
+        let opening = Board(seed:1)
+        var directions = Board(seed:1)
+        directions.stones = Array(repeating:0,count:36)
+        for cell in [16,26,28] { directions.stones[cell] = 1 }
+        for cell in [15,20,21] { directions.stones[cell] = -1 }
+        var wrap = opening
+        wrap.stones[32] = 1
+        let slideA = Action.slide(Slide(edge:0,line:2))
+        let slideB = Action.slide(Slide(edge:0,line:3))
+        let two = play(opening,[slideA,slideB])
+        let drop = two.last?.frames.last?.after.moves(1).first
+        let limitDemo = drop.map { play(opening,[slideA,slideB,.land($0)]) } ?? two
+
+        // Show an ordinary, non-secret draw with a fixed seed.
+        let seed = (1...1000).first { Board(seed:UInt64($0)).nextSkill == .twin } ?? 1
+        let spawn = Board(seed:UInt64(seed))
+        var chain = opening
+        chain.items = [8:.twin,2:.lift,27:.twin,33:.lift]
+        var rainbow = opening
+        rainbow.stones = Array(repeating:0,count:36)
+        rainbow.stones[16] = Board.wild
+        rainbow.stones[15] = -1
+        rainbow.stones[20] = 1
+        rainbow.stones[21] = -1
+        var end = opening
+        end.stones = Array(repeating:1,count:36)
+        end.stones[0] = 0
+        end.stones[1] = -1
+        let eight = Board(seed:1,size:8)
+        return [
+            RuleGuidePage(title:"ゴールは石の数",explanation:"黒と白が交互に手を進め、最後に自分の色の石が多い方が勝ち。CPU戦では黒が先手、ふたり対戦では先手の色を選べます。",moments:play(opening,[.land(8)])),
+            RuleGuidePage(title:"挟んで裏返す",explanation:"縦・横・斜めで相手の石を挟める空きマスに置きます。一度に複数の方向を挟んで裏返すこともできます。",moments:play(directions,[.land(14)])),
+            RuleGuidePage(title:"行をズラす",explanation:"左右にスワイプ、または矢印をタップすると横一列が1マス移動。移動した自分の石を起点に相手を挟むと裏返ります。",moments:play(opening,[slideA])),
+            RuleGuidePage(title:"列と盤の端",explanation:"上下にもズラせます。石もスキルも端を越えると反対側へ戻ります。ただし、挟む判定は盤の端で止まります。",moments:play(wrap,[.slide(Slide(edge:2,line:2))])),
+            RuleGuidePage(title:"残り2回とロック",explanation:"ズラしは両者合わせて連続2回まで。直前の移動を逆に戻す手は禁止。石を置けば残り2回に回復し、双方とも置けない場合は動かせる列があれば1回追加されます。",moments:limitDemo),
+            RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは次に出る種類の予告で、出現まで変わりません。",moments:play(spawn,[slideA],spawn:true)),
+            RuleGuidePage(title:"スキルを発動",explanation:"合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。",moments:sample(Item.twin.demonstrations.first ?? [])),
+            RuleGuidePage(title:"つながる連鎖",explanation:"分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。",moments:play(chain,[.land(8)])),
+            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る自分の石を1つ選ぶと、その位置から発動します。NEXT版の出現率は全種類合わせて5％。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
+            RuleGuidePage(title:"虹駒は特別",explanation:"虹駒は4％で出現。どちらの色でも挟む端に使えますが、裏返し・消去・得点の対象外です。自分の通常石が0枚なら負けです。",moments:play(rainbow,[.land(14)])),
+            RuleGuidePage(title:"盤サイズとアシスト",explanation:"新規対局は6×6と8×8。アシストありは置けるマスと矢印を表示し、なしは盤を広げて操作できます。CPU戦で6×6に勝つと8×8が解放されます。",moments:play(eight,[.land(19)])),
+            RuleGuidePage(title:"パスと決着",explanation:"置くこともズラすこともできなければ自動パス。盤が埋まる、双方とも動けない、または片方の石が0枚になった時点で決着です。",moments:play(end,[.land(0)]))
+        ]
+    }()
+}

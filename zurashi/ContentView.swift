@@ -46,7 +46,6 @@ private struct MatchScreen: View {
     @State private var turns = TurnState()
     @State private var archive = Archive()
     @State private var menu = false
-    @State private var previewOpening = false
     @State private var reel:Reel?
     @State private var pendingReel:Reel?
     @State private var ready = false
@@ -599,13 +598,8 @@ private struct MatchScreen: View {
         AdPreferences(ads:AdManager.shared)
         #endif
         PieceSettings()
-        Section { Toggle("アシストモード",isOn:$guides) }
         Section {
             Toggle("起動アニメーション",isOn:$openingEnabled)
-            Button("起動演出を再生") { previewOpening = true }
-                .fullScreenCover(isPresented:$previewOpening) {
-                    ZOpening(sound:sound) { previewOpening = false }
-                }
             Toggle("BGM",isOn:$musicEnabled)
             if musicEnabled { Slider(value:$musicVolume,in:0...1).accessibilityLabel("BGM音量") }
             Toggle("効果音",isOn:$sound)
@@ -642,9 +636,6 @@ private struct MatchScreen: View {
                             Text("発見 \(archive.bookProgress)・習得 \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
                         }
                     }
-                    NavigationLink("逆転レッスン・3手で体験") {
-                        FeatureView(moments:Lesson.moments,tutorial:true,tutorialExit:"メニューへ").navigationBarBackButtonHidden()
-                    }
                     NavigationLink("遊び方") { rules }
                 }
                 ChallengeLinks(known:archive.collection)
@@ -652,21 +643,28 @@ private struct MatchScreen: View {
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
                 }
-                Section("戦績・CPU戦はあなた、ふたり対戦は黒の成績") {
-                    ForEach(archive.historyLevels,id:\.self) { l in
-                        let row = archive.stats[l.rawValue] ?? Stats()
-                        VStack(alignment:.leading,spacing:5) {
-                            HStack {
-                                Text(l == .local ? "ふたり対戦" : "CPU・\(l.rawValue)")
-                                Spacer()
-                                Text(row.rateLabel).foregroundStyle(neon)
-                            }
-                            if row.played > 0 {
-                                Text("\(row.played)局   \(row.wins)勝 \(row.losses)敗 \(row.draws)分   最高\(row.best)連鎖")
-                                    .font(.lubri(15)).foregroundStyle(ivory)
-                            }
-                        }.accessibilityElement(children:.combine)
-                    }
+                Section("戦績") {
+                    HStack(spacing:5) {
+                        Text("1P").font(.lubri(15)).foregroundStyle(ivory)
+                        ForEach([Level.easy,.normal,.hard,.ultra],id:\.self) { l in
+                            let row = archive.stats[l.rawValue] ?? Stats()
+                            let unlocked = l != .ultra || archive.ultraUnlocked
+                            VStack(spacing:3) {
+                                Text(l.rawValue).font(.lubri(13)).lineLimit(1)
+                                Text(unlocked ? (row.played == 0 ? "—" : String(format:"%.0f%%",100 * Double(row.wins)/Double(row.played))) : "未解放")
+                                    .font(.lubri(14)).monospacedDigit().foregroundStyle(neon).lineLimit(1)
+                                Text("\(row.played)局").font(.caption2).foregroundStyle(ivory.opacity(0.75))
+                            }.frame(maxWidth:.infinity)
+                                .accessibilityElement(children:.ignore)
+                                .accessibilityLabel("\(l.rawValue)、" + (unlocked ? row.rateLabel + "、\(row.played)局、\(row.wins)勝、\(row.losses)敗、\(row.draws)分、最高\(row.best)連鎖" : "未解放"))
+                        }
+                    }.padding(.vertical,3)
+                    let local = archive.stats[Level.local.rawValue] ?? Stats()
+                    HStack {
+                        Text("2P").font(.lubri(15))
+                        Spacer()
+                        Text("\(local.played)局・最高\(local.best)連鎖").font(.lubri(15)).foregroundStyle(ivory)
+                    }.accessibilityElement(children:.combine)
                 }
                 Section("リプレイ・直近\(Archive.replayLimit)戦") {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
@@ -679,37 +677,7 @@ private struct MatchScreen: View {
         }.tint(neon)
     }
     var rules:some View {
-        List {
-                    if archive.classicUnlocked {
-                        Section("クラシック") {
-                            Text("緑の8×8盤はスキル・NEXTなし。「ズラしあり」では列の移動も使えます。「ズラしなし」では石を置く手のみで対戦します。")
-                        }
-                    }
-                    Section("基本") {
-                        Text("6×6と8×8の両方で、対局前と対局中の「表示モード」でアシストを切り替えられます。")
-                        Text("CPU戦では黒が先手、白が後手です。ふたり対戦では先手の色を選び、再戦ごとに交代します。縦・横・斜めに相手の石を挟める空きマスをタップすると、挟んだ石が裏返ります。")
-                    }
-                    Section("ズラし") {
-                        Text("上下左右のスワイプか矢印で一列をズラせます。ズラした自分の石を起点に挟むと裏返ります。")
-                        Text("同じ手の繰り返しを防ぐため、直前と同じ列を逆に戻す方向には鍵が付きます。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。両者とも置けないときは、動かせる列があればズラしを1回ずつ追加します。")
-                        Text("石もスキルも一緒に動き、端を越えると反対側に戻ります。石を挟むときは、盤の端で判定が止まります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでスキルが出現します。空きがなければ出現しません。")
-                    }
-                    Section("NEXT・スキル") {
-                        Text("右下のNEXTは次に出るスキルの予告です。新しく出るまで変わりません。金枠のNが付くNEXT版は全種類合わせて5％です。")
-                        if board.directNext && !board.oldLinks {
-                            Text("金色のNが付いたスキルがNEXT版です。そこに置き、反転後に自分の石を1つ選ぶと、その石からカードの効果が出ます。右下の予告は変わりません。")
-                        } else {
-                            Text("この対局は旧ルールです。連携マスに置いて自分の石を選ぶと、右下のスキルを使えます。")
-                        }
-                        Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
-                        Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
-                        Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
-                        NavigationLink("発見したスキルを見る") { ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery) }
-                    }
-                    Section("勝敗") {
-                        Text("スキルだけがあるマスは空きマスです。スキルの連鎖はズラしの回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
-                    }
-        }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
+        RuleGuideView(classicUnlocked:archive.classicUnlocked)
     }
     func show(_ r:Record,highlight:Bool = false,last:Bool = false) {
         let history = r.timeline()
@@ -1559,6 +1527,158 @@ struct ItemDemo: View {
                         caption = gap > 0 ? "黒が逆転！  \(gap)枚リード" : "発動後"
                         try await Task.sleep(for:.milliseconds(1650))
                         example = (example + 1) % examples.count
+                    }
+                } catch { return }
+            }
+    }
+}
+
+
+private struct RuleGuideView: View {
+    let classicUnlocked: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var index = 0
+    private let pages = RuleGuidePage.pages
+    var body: some View {
+        VStack(spacing:10) {
+            HStack {
+                Text("遊び方").font(.lubri(24))
+                Spacer()
+                Text("\(index+1) / \(pages.count)").font(.lubri(20)).monospacedDigit().foregroundStyle(neon)
+                    .accessibilityLabel("全\(pages.count)ページ中\(index+1)ページ")
+            }.padding(.horizontal,18)
+            ProgressView(value:Double(index+1),total:Double(pages.count))
+                .tint(neon).padding(.horizontal,18)
+            TabView(selection:$index) {
+                ForEach(pages.indices,id:\.self) { i in
+                    RuleGuideCard(page:pages[i],number:i,active:i==index,classicUnlocked:classicUnlocked)
+                        .tag(i)
+                }
+            }.tabViewStyle(.page(indexDisplayMode:.never))
+            HStack(spacing:12) {
+                Button { move(-1) } label: {
+                    Label("前へ",systemImage:"chevron.left")
+                        .frame(maxWidth:.infinity,minHeight:46)
+                }.buttonStyle(.bordered).disabled(index==0)
+                Button {
+                    if index==pages.count-1 { dismiss() } else { move(1) }
+                } label: {
+                    HStack {
+                        Text(index==pages.count-1 ? "遊び方を閉じる" : "次へ")
+                        Image(systemName:index==pages.count-1 ? "checkmark" : "chevron.right")
+                    }.frame(maxWidth:.infinity,minHeight:46)
+                }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
+            }.font(.lubri(18)).padding(.horizontal,18)
+            Text("左右にスワイプしてページを切り替え").font(.caption).foregroundStyle(ivory.opacity(0.7))
+                .padding(.bottom,5)
+        }.foregroundStyle(ivory).background { Paper() }
+            .navigationTitle("遊び方").navigationBarTitleDisplayMode(.inline)
+    }
+    private func move(_ delta:Int) {
+        let next = min(pages.count-1,max(0,index+delta))
+        withAnimation(reduced ? nil : .easeInOut(duration:0.22)) { index = next }
+    }
+}
+
+private struct RuleGuideCard: View {
+    let page: RuleGuidePage
+    let number: Int
+    let active: Bool
+    let classicUnlocked: Bool
+    @State private var playback = Playback()
+    @State private var markedMoves = [Int]()
+    @State private var markedSlides = [Slide]()
+    @State private var blocked: Slide?
+    @State private var remaining = 2
+    @State private var status = ""
+    @State private var running = true
+    @State private var assist = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var playing: Bool { active && running && scenePhase == .active }
+    var body: some View {
+        ScrollView {
+            VStack(spacing:10) {
+                Text(page.title).font(.lubri(27)).foregroundStyle(neon)
+                    .multilineTextAlignment(.center).padding(.top,4)
+                HStack(spacing:14) {
+                    Text("黒 \(playback.board.count(1))").foregroundStyle(ivory)
+                    if number == 4 {
+                        Text("ズラし残り \(remaining)回").font(.caption.bold()).foregroundStyle(neon)
+                    } else {
+                        Text("VS").foregroundStyle(ivory.opacity(0.6))
+                    }
+                    Text("白 \(playback.board.count(-1))").foregroundStyle(ivory)
+                }.font(.lubri(19)).monospacedDigit()
+                if number == 5 {
+                    HStack(spacing:6) {
+                        Text("NEXT予告").font(.caption.bold())
+                        page.opening.nextSkill.badge.frame(width:26,height:26)
+                        Text(page.opening.nextSkill.rawValue).font(.caption)
+                    }.foregroundStyle(neon)
+                }
+                Stage(playback:playback,moves:markedMoves,slides:markedSlides,blocked:blocked,
+                      guided:true,guides:assist,expanded:!assist)
+                    .aspectRatio(1,contentMode:.fit).frame(maxWidth:400)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .padding(.horizontal,8)
+                Text(playback.label.isEmpty ? status : playback.label)
+                    .font(.lubri(16)).foregroundStyle(neon).lineLimit(2)
+                    .frame(minHeight:34)
+                HStack {
+                    Button(running ? "実演を止める" : "実演を再生",systemImage:running ? "pause.fill" : "play.fill") { running.toggle() }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                    if number == 10 {
+                        Button(assist ? "アシストあり" : "アシストなし",systemImage:assist ? "eye" : "eye.slash") {
+                            assist.toggle()
+                        }.font(.caption.bold()).buttonStyle(.bordered)
+                    }
+                }
+                VStack(alignment:.leading,spacing:6) {
+                    Text(page.explanation).font(.lubri(18)).lineSpacing(4)
+                    if number==10 && classicUnlocked {
+                        Text("クラシックはスキルなしで、ズラしあり／なしの2種類。").font(.lubri(16))
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(14).background(cocoa,in:RoundedRectangle(cornerRadius:15))
+                    .padding(.horizontal,12)
+            }.padding(.vertical,8)
+        }.scrollIndicators(.hidden)
+            .task(id:playing) {
+                guard playing, !page.moments.isEmpty else { return }
+                do {
+                    while !Task.isCancelled {
+                        playback.board = page.opening
+                        remaining = 2
+                        blocked = nil
+                        for moment in page.moments {
+                            try Task.checkCancellation()
+                            markedMoves = []; markedSlides = []
+                            if let first = moment.frames.first {
+                                switch first.action {
+                                case .land(let cell): markedMoves = [cell]
+                                case .slide(let slide): markedSlides = [slide]
+                                default: break
+                                }
+                            }
+                            status = moment.moveLabel
+                            try await Task.sleep(for:.milliseconds(650))
+                            markedMoves = []; markedSlides = []
+                            await playback.animate(moment.frames,reduced:reduced,sound:false,haptic:false,move:moment)
+                            try Task.checkCancellation()
+                            remaining = TurnState.limit - moment.after.streak
+                            if moment.after.streak == 1, let last = moment.after.last {
+                                blocked = Slide(edge:last.edge ^ 1,line:last.line)
+                            } else { blocked = nil }
+                            if let final = moment.frames.last?.after {
+                                playback.board = final
+                                status = moment.after.finished ? final.resultLine : moment.replaySummary
+                            }
+                            try await Task.sleep(for:.milliseconds(650))
+                        }
+                        try await Task.sleep(for:.milliseconds(1700))
                     }
                 } catch { return }
             }
