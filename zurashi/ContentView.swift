@@ -148,9 +148,9 @@ private struct MatchScreen: View {
                     }
                 }
             }
-            let migratingBook = archive.discovered == nil
+            let needsMigration = archive.discovered == nil || archive.recent.count > Archive.replayLimit
             archive.prepare()
-            if migratingBook && notice.isEmpty && !storage.isEmpty { save() }
+            if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
             let history = archive.active.timeline()
             best = level.highlight(in: history)?.combo ?? 0
             turns = history.last?.after ?? TurnState()
@@ -538,7 +538,7 @@ private struct MatchScreen: View {
                         }.accessibilityElement(children:.combine)
                     }
                 }
-                Section("リプレイ・直近10局") {
+                Section("リプレイ・直近\(Archive.replayLimit)戦") {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]

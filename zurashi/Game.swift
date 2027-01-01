@@ -764,6 +764,7 @@ struct Stats: Codable {
 }
 
 struct Archive: Codable {
+    static let replayLimit = 3
     static func restore(_ data:Data) -> Archive? {
         guard let archive = try? JSONDecoder().decode(Self.self,from:data),
               archive.active.safeToReplay, archive.recent.allSatisfy({ $0.safeToReplay }) else { return nil }
@@ -809,6 +810,8 @@ struct Archive: Codable {
 
     mutating func prepare() {
         active.migrate()
+        // Recover discoveries and personal bests from the full legacy history first.
+        defer { recent = Array(recent.prefix(Self.replayLimit)) }
         if discovered == nil {
             discovered = []
             for record in recent + [active] {
@@ -836,7 +839,7 @@ struct Archive: Codable {
         row.best = max(row.best,best)
         stats[key] = row
         recent.insert(active,at:0)
-        recent = Array(recent.prefix(10))
+        recent = Array(recent.prefix(Self.replayLimit))
     }
 }
 

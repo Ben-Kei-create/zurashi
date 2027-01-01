@@ -395,14 +395,39 @@ extension Item {
         }
     }
 
-    private var movementEdge: Int? {
-        switch self {
-        case .right: return 0
-        case .left: return 1
-        case .down: return 2
-        case .lift: return 3
-        default: return sweep
+    // Draw the top face independently of the base so the printed edge stays below.
+    private func drawLineShift(_ context: GraphicsContext) {
+        var c = context
+        let vertical = self == .lift || self == .down
+        let face = Path(roundedRect:CGRect(x:-39,y:-39,width:78,height:72),cornerRadius:14)
+        let base = Path(roundedRect:CGRect(x:-39,y:-32,width:78,height:72),cornerRadius:14)
+        c.fill(base,with:.color(ink))
+        var rim = c
+        rim.clip(to:base)
+        for x in stride(from:-42,through:42,by:5) {
+            var hatch = Path()
+            hatch.move(to:CGPoint(x:x,y:41))
+            hatch.addLine(to:CGPoint(x:x+12,y:29))
+            rim.stroke(hatch,with:.color(tint),lineWidth:2)
         }
+        let ground = vertical ? Color(red:0.09,green:0.29,blue:0.51)
+                              : Color(red:0.02,green:0.36,blue:0.29)
+        c.fill(face,with:.linearGradient(Gradient(colors:[ground,ground.opacity(0.85)]),
+            startPoint:CGPoint(x:0,y:-39),endPoint:CGPoint(x:0,y:33)))
+        c.stroke(face,with:.color(ivory),lineWidth:3)
+        c.translateBy(x:0,y:-3)
+        if !vertical { c.rotate(by:.degrees(-90)) }
+        for x in [-22,22] {
+            for y in [-21,0,21] {
+                let circle = Path(ellipseIn:CGRect(x:x-8,y:y-8,width:16,height:16))
+                c.fill(circle,with:.color(ivory))
+                c.stroke(circle,with:.color(ink),lineWidth:2.5)
+            }
+        }
+        let positive = self == .down || self == .right
+        let bar = Path(roundedRect:CGRect(x:-7,y:positive ? 1 : -31,width:14,height:30),cornerRadius:3)
+        c.fill(bar,with:.color(ivory))
+        c.stroke(bar,with:.color(ink),lineWidth:2.5)
     }
 
     var artwork: Image {
@@ -479,11 +504,9 @@ extension Item {
             c.fill(Path(ellipseIn:CGRect(x:-6,y:-4,width:12,height:8)),with:.color(.black))
             return
         }
-        c.draw(artwork,in:box)
-        if let edge = movementEdge, sweep == nil {
-            let arrow = ["→","←","↓","↑"][edge]
-            c.fill(Path(roundedRect:CGRect(x:-25,y:-20,width:50,height:40),cornerRadius:12),with:.color(ivory))
-            c.draw(Text(arrow).font(.system(size:39,weight:.black)).foregroundColor(ink),at:.zero)
+        switch self {
+        case .lift, .down, .left, .right: drawLineShift(c)
+        default: c.draw(artwork,in:box)
         }
         if linksNext {
             let center = CGPoint(x:26,y:-26)

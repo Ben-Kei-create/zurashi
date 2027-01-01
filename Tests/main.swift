@@ -572,3 +572,18 @@ saved20.complete(outcome20,best:0,at:date20)
 let data20 = try JSONEncoder().encode(saved20)
 assert(Archive.restore(data20)?.recent.first?.completedAt == date20)
 print("Result reasons, history, completion dates and win rates OK")
+
+var replays21 = Archive()
+for seed in 1...10 {
+    replays21.active = Record(.normal, seed: UInt64(seed))
+    replays21.complete(outcome20, best: seed)
+}
+assert(replays21.recent.map(\.seed) == [10,9,8])
+replays21.recent += (1...7).reversed().map { Record(.normal,seed:UInt64($0)) }
+let legacy21 = try JSONEncoder().encode(replays21)
+var restored21 = Archive.restore(legacy21)!
+restored21.prepare()
+assert(restored21.recent.map(\.seed) == [10,9,8])
+assert(restored21.stats[Level.normal.rawValue]?.played == 10)
+assert(restored21.stats[Level.normal.rawValue]?.best == 10)
+print("Three recent replays and cumulative stats OK")
