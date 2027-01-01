@@ -273,6 +273,14 @@ enum MenuMotion {
     static let handoff = 0.018
     static let selectionFlip = 0.26
 }
+private struct PrintedPressFeedback: ButtonStyle {
+    @Binding var pressing:Bool
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.onChange(of:configuration.isPressed) { _,isPressed in
+            pressing = isPressed
+        }
+    }
+}
 struct PrintedFlipButton<Content:View>: View {
     @Binding var groupBusy:Bool
     var face:Color = ivory
@@ -283,6 +291,7 @@ struct PrintedFlipButton<Content:View>: View {
     var selected:Bool = false
     var effects:Effects? = nil
     var navigates = false
+    var selectsImmediately = false
     let action:() -> Void
     @ViewBuilder let content:() -> Content
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -291,6 +300,8 @@ struct PrintedFlipButton<Content:View>: View {
     @AppStorage("haptic") private var haptic = true
     @State private var start:Date?
     @State private var turned = false
+    @State private var pressing = false
+    @State private var pressWasSelected = false
     @State private var departureStarted = false
     @State private var axisIsVertical = false
     @State private var direction = 1.0
@@ -305,12 +316,12 @@ struct PrintedFlipButton<Content:View>: View {
                 let eased = raw*raw*(3-2*raw)
                 let angle = reduced ? 0 : eased*180
                 let reverse = angle >= 90
-                tile(reverse:reverse)
+                tile(active:pressing || start != nil || turned || departureStarted)
                     .rotation3DEffect(.degrees(direction*(reverse ? angle-180 : angle)),
                         axis:(x:axisIsVertical ? 0.0:1.0,y:axisIsVertical ? 1.0:0.0,z:0.0),perspective:0.6)
                     .scaleEffect(reduced ? 1 : 1-0.035*sin(raw*Double.pi))
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(PrintedPressFeedback(pressing:$pressing))
             .simultaneousGesture(DragGesture(minimumDistance:18)
                 .onEnded { value in
                     let x = value.translation.width, y = value.translation.height
@@ -325,11 +336,15 @@ struct PrintedFlipButton<Content:View>: View {
                 if phase != .active { cancel() }
             }
     }
-    private func tile(reverse:Bool) -> some View {
+    private func tile(active:Bool) -> some View {
         let radius:CGFloat = compact ? 12:18
         let shape = RoundedRectangle(cornerRadius:radius)
-        let color = reverse ? (lightFace ? ink : ivory) : face
-        let textColor = reverse ? (lightFace ? ivory : ink) : (lightFace ? ink : ivory)
+        // A single pressed gold face from contact to the end of rotation.
+        // Never flash an unrelated white face half way through.
+        let wasSelected = start != nil || turned || departureStarted ? pressWasSelected : selected
+        let pressedColor = wasSelected ? Color(red:0.96,green:0.65,blue:0.20) : neon
+        let color = active ? pressedColor : face
+        let textColor = active || lightFace ? ink : ivory
         return ZStack {
             shape.fill(accent)
                 .overlay { shape.stroke(ink,lineWidth:2) }
@@ -368,9 +383,12 @@ struct PrintedFlipButton<Content:View>: View {
         effects?.menuFlip()
         if reduced { if navigates { effects?.menuSwipe() }; action(); return }
         groupBusy = true
+        pressWasSelected = selected
         axisIsVertical = swiping
         self.direction = direction
         start = Date()
+        // A selector's old highlight clears on the press itself, not after the spin.
+        if selectsImmediately && !navigates { action() }
         task = Task { @MainActor in
             if navigates {
                 // Allow the first flip frame to be committed before changing the
@@ -395,7 +413,7 @@ struct PrintedFlipButton<Content:View>: View {
                 catch { return }
                 guard !Task.isCancelled else { return }
                 start = nil
-                action()
+                if !selectsImmediately { action() }
             }
             task = nil
             groupBusy = false
@@ -542,7 +560,7 @@ struct MenuEmblem: View {
                 g.stroke(arc,with:.foreground,lineWidth:4)
                 stamp(RoundedRectangle(cornerRadius:4).path(in:CGRect(x:10,y:19,width:28,height:22)))
                 g.fill(Path(ellipseIn:CGRect(x:21,y:25,width:6,height:6)),with:.color(neon))
-            case "arrow.up.and.down.and.arrow.left.and.right":
+            case "arrow.up.and.down.and.arrow.left.and.right","arrow.up.and.down.and.arrow.left.and.arrow.right":
                 stroke([7,24,41,24,35,18],width:4)
                 stroke([7,24,13,30],width:4)
                 stroke([24,7,24,41,18,35],width:4)

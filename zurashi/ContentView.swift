@@ -382,7 +382,7 @@ private struct MatchScreen: View {
     private func setupOption(_ title:String,selected:Bool,locked:Bool = false,
                              symbol:String? = nil,navigates:Bool = false,action:@escaping () -> Void) -> some View {
         PrintedFlipButton(groupBusy:$flippingMenu,face:selected ? neon : cocoa,lightFace:selected,
-                          height:44,compact:true,selected:selected,effects:menuEffects,navigates:navigates,action:action) {
+                          height:44,compact:true,selected:selected,effects:menuEffects,navigates:navigates,selectsImmediately:!navigates,action:action) {
             HStack(spacing:4) {
                 if locked { MenuEmblem(name:"lock.fill").frame(width:17,height:17) }
                 else if let symbol { MenuEmblem(name:symbol).frame(width:20,height:20) }
@@ -413,7 +413,7 @@ private struct MatchScreen: View {
             if archive.classicUnlocked {
                 PrintedFlipButton(groupBusy:$flippingMenu,
                                   face:Color(red:0.035,green:0.40,blue:0.27),lightFace:false,
-                                  height:44,compact:true,selected:classic,effects:menuEffects,
+                                  height:44,compact:true,selected:classic,effects:menuEffects,selectsImmediately:true,
                                   action:{ selectedSize = 8; classic = true }) {
                     HStack(spacing:5) {
                         MenuEmblem(name:"circle.lefthalf.filled").frame(width:24,height:24)
@@ -452,7 +452,7 @@ private struct MatchScreen: View {
                             let name = choosingLocal ? (white ? "白から" : "黒から") : (white ? "白・後手" : "黒・先手")
                             PrintedFlipButton(groupBusy:$flippingMenu,face:choice.wrappedValue == white ? neon:cocoa,
                                               lightFace:choice.wrappedValue == white,height:44,compact:true,
-                                              selected:choice.wrappedValue == white,effects:menuEffects,action:{ choice.wrappedValue = white }) {
+                                              selected:choice.wrappedValue == white,effects:menuEffects,selectsImmediately:true,action:{ choice.wrappedValue = white }) {
                                 HStack(spacing:5) {
                                     piece(white ? -1 : 1).resizable().scaledToFit().frame(width:28,height:28)
                                     Text(name).font(.lubri(15)).lineLimit(1).minimumScaleFactor(0.7)
@@ -798,7 +798,7 @@ private struct MatchScreen: View {
         }.buttonStyle(.plain).disabled(busy)
             .accessibilityIdentifier("nextHelp")
             .accessibilityHint("説明を左に表示。もう一度タップで閉じる")
-            .accessibilityLabel(Text("NEXT " + (hidden ? "未発見" : skill.rawValue) + " " + prompt))
+            .accessibilityLabel(Text("NEXT " + (hidden ? "未出現" : skill.rawValue) + " " + prompt))
             .animation(guideFade(reduced),value:usingPreview)
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
@@ -865,7 +865,7 @@ private struct MatchScreen: View {
                                 Text("スキル一覧")
                             }
                             Spacer()
-                            Text("発見 \(archive.bookProgress)・習得 \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
+                            Text("出現済み \(archive.bookProgress)・習得済み \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
                         }
                     }
                     NavigationLink { rules } label: {
@@ -883,22 +883,21 @@ private struct MatchScreen: View {
                 Section("戦績") {
                     HStack(spacing:5) {
                         Text("1P").font(.lubri(15)).foregroundStyle(ivory)
-                        ForEach([Level.easy,.normal,.hard,.ultra],id:\.self) { l in
+                        ForEach(archive.cpuLevels,id:\.self) { l in
                             let row = archive.stats[l.rawValue] ?? Stats()
-                            let unlocked = l != .ultra || archive.ultraUnlocked
                             VStack(spacing:3) {
                                 Text(l.rawValue).font(.lubri(13)).lineLimit(1)
-                                Text(unlocked ? (row.played == 0 ? "—" : String(format:"%.0f%%",100 * Double(row.wins)/Double(row.played))) : "未解放")
+                                Text(row.played == 0 ? "—" : String(format:"%.0f%%",100 * Double(row.wins)/Double(row.played)))
                                     .font(.lubri(14)).monospacedDigit().foregroundStyle(neon).lineLimit(1)
                                 Text("\(row.played)局").font(.caption2).foregroundStyle(ivory.opacity(0.75))
                             }.frame(maxWidth:.infinity)
                                 .accessibilityElement(children:.ignore)
-                                .accessibilityLabel("\(l.rawValue)、" + (unlocked ? row.rateLabel + "、\(row.played)局、\(row.wins)勝、\(row.losses)敗、\(row.draws)分、最高\(row.best)連鎖" : "未解放"))
+                                .accessibilityLabel("\(l.rawValue)、" + row.rateLabel + "、\(row.played)局、\(row.wins)勝、\(row.losses)敗、\(row.draws)分、最高\(row.best)連鎖")
                         }
                     }.padding(.vertical,3)
 
                 }
-                Section("リプレイ・直近\(Archive.replayLimit)戦") {
+                Section("リプレイ") {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]
@@ -1030,7 +1029,7 @@ private struct MatchScreen: View {
         linkOrigin = nil
         animatingNext = board.nextSkill
         if spectating || !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
-        let discovery = archive.recordMove(action,frames:frames,player:moment.player)
+        _ = archive.recordMove(action,frames:frames,player:moment.player)
         let mastered = (archive.active.masteries ?? []).filter { $0.turn == archive.active.moves.count }
         // Persist the accepted move before playback, but show its result only on landing.
         var nextTurn = turns
@@ -1079,12 +1078,8 @@ private struct MatchScreen: View {
             let diff = archive.active.resultGap(end)
             playback.effects.result(level == .local ? abs(diff) : diff)
         }
-        if !turns.finished, discovery != nil || !mastered.isEmpty {
-            if let learned = mastered.first {
-                playback.label = "習得！ \(learned.title)" + (mastered.count > 1 ? " ほか\(mastered.count-1)種" : "")
-            } else if let discovery {
-                playback.label = "初発見！ \(discovery.title)  ·  \(archive.bookProgress)"
-            }
+        if !turns.finished, let learned = mastered.first {
+            playback.label = "習得済み  \(learned.title)" + (mastered.count > 1 ? "  ほか\(mastered.count-1)種" : "")
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -1722,26 +1717,24 @@ private struct ItemBook: View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
-                    Text("発見済みだけ表示").font(.system(.subheadline,design:.rounded,weight:.semibold))
+                    Text("出現済みだけ表示").font(.system(.subheadline,design:.rounded,weight:.semibold))
                     Text("\(known.count + linked.count) / \(total)").monospacedDigit().foregroundStyle(neon)
                     Spacer()
-                    Toggle("発見済みだけ表示",isOn:$discoveredOnly).labelsHidden()
+                    Toggle("出現済みだけ表示",isOn:$discoveredOnly).labelsHidden()
                         .tint(vermilion).accessibilityIdentifier("discoveredOnly")
                         .onChange(of:discoveredOnly) { _,_ in flipped.removeAll() }
                 }
                 HStack {
-                    Text("習得 \(mastered.count + nextMastered.count)種").foregroundStyle(skillGold)
+                    Text("習得済み \(mastered.count + nextMastered.count)種").foregroundStyle(skillGold)
                     Spacer()
                     Toggle("習得済みだけ表示",isOn:$masteredOnly).tint(vermilion)
                         .accessibilityIdentifier("masteredOnly")
                         .onChange(of:masteredOnly) { _,_ in flipped.removeAll() }
                 }.font(.subheadline)
-                Text("発見：盤に出現・発動を目撃　習得：自分の手で発動")
-                    .font(.footnote).foregroundStyle(ivory.opacity(0.85))
                 Label("カード右上で通常版とNEXT版を切り替え",systemImage:"arrow.triangle.2.circlepath")
                     .font(.footnote).foregroundStyle(ivory.opacity(0.85))
                 if displayed.isEmpty {
-                    Text(masteredOnly ? "自分の手でスキルを発動すると、ここに並びます。" : "対局でスキルを発見すると、ここに並びます。").font(.subheadline)
+                    Text(masteredOnly ? "自分の手でスキルを発動すると、ここに並びます。" : "対局でスキルが出現すると、ここに並びます。").font(.subheadline)
                 }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:10)],spacing:12) {
                     ForEach(displayed,id:\.self) { base in
@@ -1791,15 +1784,15 @@ private struct ItemBook: View {
                             Text(card.rawValue).font(.system(.subheadline,design:.rounded,weight:.bold))
                             Text(card.percent).font(.system(.caption,design:.rounded,weight:.medium))
                                 .monospacedDigit().foregroundStyle(accent)
-                            Label(learned ? "習得済み" : "発見済み",systemImage:learned ? "checkmark.seal.fill" : "eye")
+                            Label(learned ? "習得済み" : "出現済み",systemImage:learned ? "checkmark.seal.fill" : "eye")
                                 .font(.caption2.bold()).foregroundStyle(learned ? skillGold : ivory.opacity(0.8))
                         }.padding(.horizontal,5).frame(maxWidth:.infinity).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 } else {
                     VStack(spacing:6) {
                         Image(systemName:"lock.fill").font(.title2).frame(height:64)
-                        Text(next ? "NEXT 未発見" : "未発見").font(.subheadline.bold())
-                        Text(otherFound ? (next ? "通常版あり" : "NEXT版あり") : ("出現で発見")).font(.caption)
+                        Text(next ? "NEXT 未出現" : "未出現").font(.subheadline.bold())
+                        if otherFound { Text(next ? "通常版あり" : "NEXT版あり").font(.caption) }
                     }.opacity(0.65)
                 }
             }.id(card).transition(.opacity).lineLimit(1).minimumScaleFactor(0.6)
@@ -1876,6 +1869,8 @@ struct SkillBrowser: View {
     @ViewBuilder private var masteryBadge: some View {
         if (card.isNext ? nextMastered : mastered).contains(card.baseItem) {
             Label("習得済み",systemImage:"checkmark.seal.fill").font(.caption.bold()).foregroundStyle(skillGold)
+        } else {
+            Label("出現済み",systemImage:"eye").font(.caption.bold()).foregroundStyle(ivory.opacity(0.8))
         }
     }
     private var demoContent: some View {
@@ -1973,7 +1968,7 @@ struct ItemDemo: View {
                     .accessibilityLabel("着手前は" + openingScore + "、現在は" + score(playback.board))
                 Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
                     .buttonStyle(.bordered)
-                Text("左右にスワイプして発見済みのスキルを表示").font(.footnote)
+                Text("左右にスワイプして出現済みのスキルを表示").font(.footnote)
             }.padding(.vertical)
         }.background {
             if nextMode { skillBlack } else { Paper() }
