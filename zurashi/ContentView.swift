@@ -168,10 +168,10 @@ private struct MatchScreen: View {
     }
     private var pageTransition:AnyTransition {
         if reduced { return .opacity }
-        // Forward: current page travels to the right, the next enters from the left.
+        // Forward: current page travels to the left, the next enters from the right.
         // Returning mirrors that motion.
-        return .asymmetric(insertion:.move(edge:movingBack ? .trailing:.leading),
-                           removal:.move(edge:movingBack ? .leading:.trailing))
+        return .asymmetric(insertion:.move(edge:movingBack ? .leading:.trailing),
+                           removal:.move(edge:movingBack ? .trailing:.leading))
     }
     var body:some View {
         ZStack {
