@@ -1168,3 +1168,37 @@ assert(rulePages[9].moments.first!.frames.last!.after.stones[16] == Board.wild)
 assert(rulePages[10].opening.size == 8)
 assert(rulePages[11].moments.last!.after.finished)
 print("All 12 isolated swipe-guide simulations OK")
+
+assert(MissionCatalog.count == Set(MissionCatalog.seeds).count)
+assert(Array(MissionCatalog.seeds.prefix(Comeback.stages.count)) == Comeback.stages)
+var mp = MissionProgress()
+assert(mp.nextIndex == 0 && mp.canPlay(0) && !mp.canPlay(1))
+assert(mp.recordClear(1).isEmpty && mp.count == 0)
+let ice = MissionReward.catalog.first { $0.id == "color.ice" }!
+assert(!mp.select(ice) && mp.appearance == .standard)
+assert(mp.recordClear(0) == [ice] && mp.count == 1 && mp.isCleared(0))
+assert(mp.recordClear(0).isEmpty && mp.count == 1)
+assert(mp.select(ice) && mp.appearance.color == ice.id)
+for index in 1..<1000 {
+    assert(mp.canPlay(index) && !mp.canPlay(index+1))
+    _ = mp.recordClear(index)
+}
+assert(MissionReward.catalog.allSatisfy(mp.isUnlocked))
+for category in MissionCategory.allCases {
+    let reward = MissionReward.catalog.last { $0.category == category }!
+    assert(mp.select(reward) && mp.appearance.value(category) == reward.id)
+}
+let savedMission = try JSONEncoder().encode(mp)
+assert(MissionProgress.load(savedMission) == mp)
+var oldMission = ChallengeProgress()
+oldMission.record(day:90,stage:0)
+oldMission.record(day:91,stage:2)
+let legacyMissionData = try JSONEncoder().encode(oldMission)
+assert(MissionProgress.load(Data(),legacy:legacyMissionData).count == 1)
+for index in MissionCatalog.seeds.indices {
+    let puzzle = MissionCatalog.puzzle(index)!
+    var board = puzzle.board
+    _ = board.resolve(puzzle.solution,player:1,canSpawn:false)
+    assert(board.scoreGap > 0)
+}
+print("Sequential mission catalog, backward migration, unlock selection and all puzzle solutions OK")
