@@ -1886,3 +1886,147 @@ struct MissionProgress: Codable, Equatable {
         return result
     }
 }
+
+// Mini arcade games have independent boards, scores and random streams.
+// They never mutate the main match, mission or skill archive.
+struct ArcadeTile: Equatable, Identifiable {
+    let id: Int
+    let kind: Int
+}
+enum ArcadeGrid {
+    static let size = 6
+    static let count = size * size
+    static func rotate(_ tiles: inout [ArcadeTile?], by slide: Slide) {
+        guard tiles.count == count, (0..<4).contains(slide.edge), (0..<size).contains(slide.line) else { return }
+        let line = slide.cells(size:size)
+        let old = tiles
+        for (n,cell) in line.enumerated() { tiles[cell] = old[line[(n+size-1)%size]] }
+    }
+    // Both axes are checked before removing anything. Runs never wrap.
+    static func matches(_ tiles:[ArcadeTile?]) -> Set<Int> {
+        guard tiles.count == count else { return [] }
+        var result = Set<Int>()
+        for edge in [0,2] {
+            for axis in 0..<size {
+                let cells = Slide(edge:edge,line:axis).cells(size:size)
+                var run = [Int]()
+                var kind: Int?
+                for cell in cells {
+                    let current = tiles[cell]?.kind
+                    if current == nil || current != kind {
+                        if run.count >= 3 { result.formUnion(run) }
+                        run = []
+                    }
+                    if current != nil { run.append(cell) }
+                    kind = current
+                }
+                if run.count >= 3 { result.formUnion(run) }
+            }
+        }
+        return result
+    }
+}
+
+struct SwipeSurvival {
+    private var rng: DrawStream
+    private var nextID = 0
+    private(set) var tiles = Array<ArcadeTile?>(repeating:nil,count:ArcadeGrid.count)
+    private(set) var score = 0
+    private(set) var cleared = 0
+    private(set) var lastCleared = Set<Int>()
+    private(set) var nextKind = 0
+    private(set) var nextCell: Int?
+    private(set) var over = false
+    init(seed: UInt64 = .random(in:1...UInt64.max)) {
+        rng = DrawStream(value:seed)
+        for (i,cell) in [5,14,21,30].enumerated() {
+            tiles[cell] = ArcadeTile(id:nextID,kind:i%3)
+            nextID += 1
+        }
+        prepareNext()
+    }
+    private mutating func prepareNext() {
+        let empty = tiles.indices.filter { tiles[$0] == nil }
+        guard !empty.isEmpty else { over = true; nextCell = nil; return }
+        nextKind = Int(rng.next() % UInt64(score < 25 ? 3 : 4))
+        nextCell = empty[Int(rng.next() % UInt64(empty.count))]
+    }
+    @discardableResult
+    mutating func swipe(_ slide:Slide) -> Bool {
+        guard !over,(0..<4).contains(slide.edge),(0..<ArcadeGrid.size).contains(slide.line),
+              let requested = nextCell else { return false }
+        ArcadeGrid.rotate(&tiles,by:slide)
+        let empty = tiles.indices.filter { tiles[$0] == nil }
+        guard !empty.isEmpty else { over = true; return false }
+        // The announced cell is used unless a shifted tile occupies it.
+        // In that case choose the closest empty cell with a stable tie-break.
+        func distance(_ cell:Int) -> Int {
+            abs(cell%6-requested%6)+abs(cell/6-requested/6)
+        }
+        guard let cell = empty.min(by:{ (distance($0),$0) < (distance($1),$1) }) else { return false }
+        tiles[cell] = ArcadeTile(id:nextID,kind:nextKind)
+        nextID += 1
+        score += 1
+        lastCleared = ArcadeGrid.matches(tiles)
+        cleared += lastCleared.count
+        for cell in lastCleared { tiles[cell] = nil }
+        prepareNext()
+        return true
+    }
+}
+
+struct TapRush {
+    private var rng: DrawStream
+    private var nextID = 0
+    private(set) var tiles = Array<ArcadeTile?>(repeating:nil,count:ArcadeGrid.count)
+    private(set) var target = 14
+    private(set) var score = 0
+    private(set) var remaining = 2.5
+    private(set) var over = false
+    private(set) var failure: String?
+    private var shiftTimer = 0.95
+    var window: Double { max(0.85,2.5 - Double(score)*0.045) }
+    var interval: Double { max(0.32,0.95 - Double(score)*0.018) }
+    init(seed: UInt64 = .random(in:1...UInt64.max)) {
+        rng = DrawStream(value:seed)
+        for cell in [5,10,14,21,30] {
+            let kind = Int(rng.next()%4)
+            tiles[cell] = ArcadeTile(id:nextID,kind:kind)
+            nextID += 1
+        }
+    }
+    private mutating func shift() {
+        guard let id = tiles[target]?.id else { return }
+        let edge = Int(rng.next()%4)
+        let line = edge < 2 ? target/6 : target%6
+        ArcadeGrid.rotate(&tiles,by:Slide(edge:edge,line:line))
+        if let moved = tiles.firstIndex(where:{$0?.id == id}) { target = moved }
+    }
+    mutating func advance(_ elapsed:Double) {
+        guard !over,elapsed.isFinite,elapsed >= 0 else { return }
+        remaining = max(0,remaining-elapsed)
+        if remaining == 0 { over = true; failure = "時間切れ"; return }
+        shiftTimer -= elapsed
+        while shiftTimer <= 0 {
+            shift()
+            shiftTimer += interval
+        }
+    }
+    @discardableResult
+    mutating func hit(_ index:Int) -> Bool {
+        guard !over else { return false }
+        guard index == target else { over = true; failure = "ミスタップ"; return false }
+        score += 1
+        let empty = tiles.indices.filter { tiles[$0] == nil }
+        if let cell = empty.isEmpty ? nil : empty[Int(rng.next()%UInt64(empty.count))] {
+            let kind = Int(rng.next()%4)
+            tiles[cell] = ArcadeTile(id:nextID,kind:kind)
+            nextID += 1
+        }
+        let alternatives = tiles.indices.filter { $0 != target && tiles[$0] != nil }
+        if !alternatives.isEmpty { target = alternatives[Int(rng.next()%UInt64(alternatives.count))] }
+        remaining = window
+        shiftTimer = interval
+        return true
+    }
+}
