@@ -21,7 +21,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build iOS simulator app
+      - name: Build iOS simulator app from existing XcodeGen test project
         run: |
           xcodebuild -version
-          xcodebuild -project zurashi.xcodeproj -scheme zurashi -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          command -v xcodegen || brew install xcodegen
+          project=$(mktemp -d)
+          cp -R zurashi "$project/"
+          mkdir "$project/UITests"
+          cp Tests/Interface/Flow.swift "$project/UITests/"
+          cp Tests/Interface/project.yml "$project/"
+          cd "$project"
+          xcodegen generate
+          xcodebuild -project ZTest.xcodeproj -scheme ZTest -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
