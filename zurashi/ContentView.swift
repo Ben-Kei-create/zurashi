@@ -1073,52 +1073,71 @@ private struct MissionCustomization: View {
         return board
     }
     var body: some View {
-        List {
-            Section("対局プレビュー") {
-                let board = previewBoard
-                let state = TurnState()
-                VStack(spacing:4) {
-                    Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:selectedAppearance,play:{_ in})
-                        .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    Text("側面・表面色・柄は独立。駒の効果は次の対局から、両者が使える共有スキルの出現率に反映。").font(.caption)
-                }.frame(maxWidth:.infinity)
-            }
-            Section("共有スキル出現率") {
-                if selectedAppearance.skillOdds.isStandard {
-                    Text("標準の出現率").font(.caption)
-                } else {
-                    ForEach(selectedAppearance.skillOdds.effects,id:\.family) { effect in
-                        HStack {
-                            Text(effect.label).foregroundStyle(neon)
-                            Spacer()
-                            Text(selectedAppearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
+        GeometryReader { geo in
+            VStack(spacing:8) {
+                pinnedPreview(side:min(236,max(120,geo.size.height*0.36),geo.size.width-32))
+                    .padding(.horizontal,16)
+                    .padding(.top,6)
+                List {
+                    ForEach(MissionCategory.allCases,id:\.self) { category in
+                        Section(category.title) {
+                            ScrollView(.horizontal,showsIndicators:false) {
+                                HStack(spacing:8) {
+                                    ForEach(MissionReward.catalog.filter { $0.category == category }) { reward in
+                                        rewardButton(reward)
+                                    }
+                                }.padding(.vertical,4)
+                            }
                         }
                     }
-                }
-                if selectedAppearance.skillOdds.stoneDrops > 0 {
-                    HStack {
-                        Text("白黒駒出現").foregroundStyle(neon)
-                        Spacer()
-                        Text(selectedAppearance.skillOdds.rateLabel(.stone)).font(.caption.monospacedDigit())
-                    }
-                }
-                Text("＋% は元の出現率に対する上昇率。同系統は合算・上限+160%。白黒駒出現は合計確率（黒白は半々）。増えた分は他の種類から差し引きます。ミッション・クラシック対象外。2Pでは両者の設定を平均します。")
-                    .font(.caption).foregroundStyle(ivory.opacity(0.8))
-            }
-            ForEach(MissionCategory.allCases,id:\.self) { category in
-                Section(category.title) {
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:8) {
-                            ForEach(MissionReward.catalog.filter { $0.category == category }) { reward in
-                                rewardButton(reward)
+                    Section("共有スキル出現率") {
+                        if selectedAppearance.skillOdds.isStandard {
+                            Text("標準の出現率").font(.caption)
+                        } else {
+                            ForEach(selectedAppearance.skillOdds.effects,id:\.family) { effect in
+                                HStack {
+                                    Text(effect.label).foregroundStyle(neon)
+                                    Spacer()
+                                    Text(selectedAppearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
+                                }
                             }
-                        }.padding(.vertical,4)
+                        }
+                        if selectedAppearance.skillOdds.stoneDrops > 0 {
+                            HStack {
+                                Text("白黒駒出現").foregroundStyle(neon)
+                                Spacer()
+                                Text(selectedAppearance.skillOdds.rateLabel(.stone)).font(.caption.monospacedDigit())
+                            }
+                        }
+                        Text("＋% は元の出現率に対する上昇率。同系統は合算・上限+160%。白黒駒出現は合計確率（黒白は半々）。増えた分は他の種類から差し引きます。ミッション・クラシック対象外。2Pでは両者の設定を平均します。")
+                            .font(.caption).foregroundStyle(ivory.opacity(0.8))
                     }
-                }
+                }.scrollContentBackground(.hidden)
+                    .accessibilityIdentifier("customizationOptions")
             }
-        }.scrollContentBackground(.hidden).background { Paper() }.foregroundStyle(ivory)
+        }.background { Paper() }.foregroundStyle(ivory)
             .navigationTitle(localSide.map { $0.title + "のカスタマイズ" } ?? "カスタマイズ").navigationBarTitleDisplayMode(.inline)
+    }
+    private func pinnedPreview(side:CGFloat) -> some View {
+        let board = previewBoard
+        let state = TurnState()
+        let labels = selectedAppearance.skillOdds.labels
+        return VStack(spacing:3) {
+            HStack {
+                Text("対局プレビュー").font(.lubri(17)).foregroundStyle(neon)
+                Spacer()
+                Text("選択と同時に反映").font(.caption2).foregroundStyle(ivory.opacity(0.75))
+            }
+            Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),
+                  appearance:selectedAppearance,play:{_ in})
+                .frame(width:side,height:side)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            Text(labels.isEmpty ? "標準の出現率" : labels.joined(separator:"  /  "))
+                .font(.caption).foregroundStyle(ivory).lineLimit(1).minimumScaleFactor(0.75)
+        }.padding(10).frame(maxWidth:.infinity)
+            .background(ink,in:RoundedRectangle(cornerRadius:15))
+            .overlay { RoundedRectangle(cornerRadius:15).stroke(ivory.opacity(0.24)) }
+            .accessibilityIdentifier("customizationPreview")
     }
     private func rewardButton(_ reward:MissionReward) -> some View {
         let unlocked = progress.isUnlocked(reward)
