@@ -1140,3 +1140,18 @@ assert(Item.nextTwin.availableCounterpart(known:[.twin],linked:[.twin]) == .twin
 assert(Item.gameChanger.availableCounterpart(known:[.gameChanger],linked:[.gameChanger]) == nil)
 assert(Item.secret.availableCounterpart(known:[.secret],linked:[]) == nil)
 print("Detail tap only switches between discovered counterparts OK")
+
+// The rim uses the exact Arena border and the same crop/scale for every board.
+for size in [6,7,8] { // 7 is historical replay only.
+    let metrics = BoardMetrics(size:size)
+    assert(metrics.canvasSide == Double(size+2)*100)
+    assert(metrics.rimRadius*2 == metrics.gridSide+10)
+    for width in [320.0,390.0,680.0] {
+        let normal = metrics.displayRadius(width:width,expanded:false)
+        let large = metrics.displayRadius(width:width,expanded:true)
+        assert(abs(normal - (Double(size)*50+5)*width/(Double(size+2)*100)) < 0.00001)
+        assert(abs(large - (Double(size)*50+5)*width/(Double(size)*100+28)) < 0.00001)
+        assert(large + 3 * width / metrics.canvasSide * metrics.expandedScale < width/2)
+    }
+}
+print("Board and animated rim share 6/8 geometry in assisted and expanded modes OK")

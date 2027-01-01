@@ -1,5 +1,18 @@
 import Foundation
 
+// Shared board-space measurements keep drawing, crop and effects aligned.
+struct BoardMetrics {
+    let size: Int
+    var canvasSide: Double { Double(size + 2) * 100 }
+    var gridSide: Double { Double(size) * 100 }
+    var rimRadius: Double { gridSide / 2 + 5 }
+    var rimCornerRadius: Double { 22 }
+    var expandedScale: Double { Double(size + 2) / (Double(size) + 0.28) }
+    func displayRadius(width: Double, expanded: Bool) -> Double {
+        rimRadius * width / canvasSide * (expanded ? expandedScale : 1)
+    }
+}
+
 struct Slide: Equatable, Codable {
     let edge: Int, line: Int
     static func swipe(cell: Int, dx: Double, dy: Double, unit: Double, size:Int = 6) -> Slide? {

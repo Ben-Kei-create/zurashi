@@ -1372,12 +1372,14 @@ private struct ItemBook: View {
             }.id(card).transition(.opacity).lineLimit(1).minimumScaleFactor(0.6)
                 .frame(maxWidth:.infinity,minHeight:114).padding(.bottom,10)
         }.foregroundStyle(next ? Color.white : ivory)
-            .background(next ? Color.black : cocoa,in:RoundedRectangle(cornerRadius:16))
+            .background(next ? skillBlack : cocoa,in:RoundedRectangle(cornerRadius:16))
             .overlay { RoundedRectangle(cornerRadius:16).stroke(accent.opacity(next ? 0.92 : 0.35),lineWidth:next ? 1.5 : 1) }
     }
 }
 
 private let skillGold = Color(red:1,green:0.81,blue:0.34)
+// Explicit RGB avoids the overloaded static black member in newer SDKs.
+private let skillBlack: SwiftUI.Color = SwiftUI.Color(red:0,green:0,blue:0)
 
 struct SkillBrowser: View {
     let known: Set<Item>, linked: Set<Item>
@@ -1395,6 +1397,7 @@ struct SkillBrowser: View {
         let found = known.union(linked)
         return Item.visibleCatalog(known:found).filter { found.contains($0) }
     }
+    private var detailBackground: SwiftUI.Color { card.isNext ? skillBlack : ink }
     private var alternate: Item? { card.availableCounterpart(known:known,linked:linked) }
     private var alternateFound: Bool { alternate != nil }
     private func switchVariant() {
@@ -1433,7 +1436,7 @@ struct SkillBrowser: View {
             }
             ItemDemo(item:card.baseItem,nextMode:card.isNext,onVariantTap:alternateFound ? switchVariant : nil)
                 .id(card).transition(.opacity)
-        }.font(.system(.body,design:.rounded)).background(card.isNext ? Color.black : ink)
+        }.font(.system(.body,design:.rounded)).background { detailBackground }
             .navigationTitle(card.rawValue).navigationBarTitleDisplayMode(.inline)
             .contentShape(Rectangle())
             .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { drag in
@@ -1517,7 +1520,7 @@ struct ItemDemo: View {
                 Text("左右にスワイプして発見済みのスキルを表示").font(.footnote)
             }.padding(.vertical)
         }.background {
-            if nextMode { Color.black } else { Paper() }
+            if nextMode { skillBlack } else { Paper() }
         }.foregroundStyle(nextMode ? Color.white : ivory)
             .task(id:running) {
                 guard running else { return }
