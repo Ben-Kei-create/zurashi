@@ -364,7 +364,7 @@ private struct ItemHelp: ViewModifier {
                                 Text(masked ? "未発見" : item.rawValue).font(.lubri(16))
                                 if !masked && item.linksNext {
                                     Image(systemName:"bolt.fill").font(.caption2)
-                                    Text("NEXT連携").font(.lubri(12))
+                                    Text("連携専用").font(.lubri(12))
                                 }
                             }.foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
                                 .padding(.trailing,24)

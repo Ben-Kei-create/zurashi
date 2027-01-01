@@ -340,7 +340,7 @@ assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
 assert(Item.catalog.count == 39 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 39 && Item.allCases.count == 40)
+assert(Set(Item.catalog).count == 39 && Item.allCases.count == 41)
 assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
 assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
 assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
@@ -447,8 +447,8 @@ for n in 1...300 {
     let frames = field.resolve(first,player:1)
     let previous = book.collection
     let seen = book.registerSpawns(frames)
-    assert(book.collection == previous.union(field.items.values))
-    assert(seen == field.items.values.first(where:{ !previous.contains($0) }))
+    assert(book.collection == previous.union(field.items.values.filter { $0.isPayload }))
+    assert(seen == field.items.values.first(where:{ $0.isPayload && !previous.contains($0) }))
     assert(book.registerSpawns(frames) == nil)
 }
 let decodedBook = try JSONDecoder().decode(Archive.self,from:JSONEncoder().encode(book))
@@ -486,8 +486,13 @@ for seed in 1...600 {
         var origin = field
         origin.stones[35] = -1; origin.stones[0] = -1
         origin.items[8] = key
+        assert(origin.linkedLanding(8,player:1) == nil)
+        origin.oldLinks = true
+        assert(origin.linkedLanding(8,player:1) != nil || origin.nextSkill == .rainbow)
+        origin.oldLinks = false
+        origin.items[8] = .relay
         let landing = origin.linkedLanding(8,player:1)
-        if skill == .rainbow { assert(landing == nil); continue }
+        if !skill.isPayload { assert(landing == nil); continue }
         let landed = landing!.last!.after
         let targets = landed.ownStones(1)
         assert(targets.contains(8) && targets.contains(14))
@@ -500,6 +505,7 @@ for seed in 1...600 {
             assert(result.frames.last!.after.nextSkill == shifted.nextSkill)
             var album = Archive()
             assert(album.registerSpawns(result.frames) == skill)
+            assert(album.nextCollection == [skill] && album.collection.isEmpty)
             linkedSkills.insert(key)
         }
     }
@@ -656,3 +662,55 @@ assert(white28.replaySummary.contains("白が逆転"))
 assert(Level.normal.replayPeakIndex(in:[white28,playerMoment]) == 1)
 assert(Level.local.replayPeakIndex(in:[white28,playerMoment]) == 0)
 print("Replay indices, black and white summaries, ties and CPU filtering OK")
+
+assert(Item.relay.percent == "5.00%" && Item.mirror.pairPercent == "0.105%")
+assert(Item.secret.pairPercent == "0.00005%" && Item.leap.pairPercent == "0.12%")
+var nextBook29 = Archive()
+for item in Item.catalog {
+    assert(item.nextDemonstrations.count == 2)
+    for frames in item.nextDemonstrations {
+        let before = frames.first!.before
+        guard case .land(let cell) = frames.first!.action,
+              let cast = frames.first(where: { if case .cast = $0.action {return true}; return false }),
+              case .cast(let target) = cast.action else {fatalError(item.rawValue)}
+        assert(before.items[cell] == .relay && before.nextSkill == item)
+        assert(before.stones[target] == 1 && target != cell)
+        assert(TurnState().accepts(.link(cell,target),on:before))
+        assert(cast.before.scoreGap < 0 && frames.last!.after.scoreGap > 0)
+        assert(frames.contains { $0.action == .trigger(target,item) })
+        assert(!frames.contains { $0.action == .trigger(cell,.relay) })
+        nextBook29.registerSpawns(frames)
+    }
+}
+assert(nextBook29.collection.isEmpty && nextBook29.nextCollection == Set(Item.catalog))
+let book29data = try JSONEncoder().encode(nextBook29)
+assert(Archive.restore(book29data)?.nextCollection == Set(Item.catalog))
+assert(nextBook29.bookProgress == "39 / 77")
+var oldGames29 = 0
+for n in 1...15000 {
+    var old = Archive()
+    old.active = Record(.local,seed:UInt64(n))
+    var position = Board(seed:UInt64(n))
+    position.oldLinks = true
+    _ = position.resolve(first,player:1)
+    guard let cell = position.items.keys.first, let after = position.linkedLanding(cell,player:-1)?.last?.after else { continue }
+    old.active.moves = [first]
+    old.active.pendingLanding = cell
+    var json = try JSONSerialization.jsonObject(with:JSONEncoder().encode(old)) as! [String:Any]
+    var active = json["active"] as! [String:Any]
+    active.removeValue(forKey:"standaloneNext")
+    json["active"] = active
+    let data = try JSONSerialization.data(withJSONObject:json)
+    var restored = Archive.restore(data)!
+    restored.prepare()
+    assert(restored.active.timeline().last!.frames.last!.after == position)
+    let move = Action.link(cell,after.ownStones(-1)[0])
+    restored.active.pendingLanding = nil
+    restored.active.moves.append(move)
+    _ = position.resolve(move,player:-1)
+    assert(restored.active.timeline().last!.frames.last!.after == position)
+    oldGames29 += 1
+    if oldGames29 == 5 {break}
+}
+assert(oldGames29 == 5)
+print("Standalone NEXT, 78 linked reversals, split collection and legacy pending games OK")

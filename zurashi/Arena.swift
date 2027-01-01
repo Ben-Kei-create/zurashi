@@ -271,11 +271,11 @@ struct Arena: View {
                 let u = preview == nil ? settled : drag
                 for d in [u,u-6,u+6] {
                     let q = CGPoint(x:p.x+Double(s.dx)*100*d,y:p.y+Double(s.dy)*100*d)
-                    item?.drawBadge(c, at:q, scale:1)
+                    item?.drawBadge(c, at:q, scale:1, legacy:b.oldLinks)
                     if stone != 0 { disc(c,q,stone,1,1) }
                 }
             } else {
-                item?.drawBadge(c, at:p, scale:scale)
+                item?.drawBadge(c, at:p, scale:scale, legacy:b.oldLinks)
                 if stone != 0 {
                     if lift > 0 {
                         let shadow = CGRect(x:p.x-35,y:p.y+8,width:70,height:22)
@@ -421,6 +421,13 @@ extension Item {
             }
         }
 
+        if self == .relay {
+            var bolt = c.resolve(Image(systemName:"bolt.fill"))
+            bolt.shading = .color(neon)
+            c.draw(bolt,in:CGRect(x:102,y:27,width:84,height:107))
+            c.draw(Text("NEXT").font(.lubri(80)).foregroundColor(ivory),at:CGPoint(x:144,y:174))
+            return
+        }
         // A dot is a capsule with zero extension. Use the same outer diameter,
         // ink weight and cap radius for every orientation.
         let diameter: CGFloat = 60
@@ -453,6 +460,7 @@ extension Item {
 
     var artwork: Image {
         switch self {
+        case .relay: return Image("PowerRight")
         case .rainbow: return piece(-1)
         case .twin: return Image("PowerTwin")
         case .steal: return Image("PowerSteal")
@@ -496,7 +504,7 @@ extension Item {
         }
     }
 
-    func drawBadge(_ context: GraphicsContext, at p: CGPoint, scale: CGFloat, monoWild: Bool = false) {
+    func drawBadge(_ context: GraphicsContext, at p: CGPoint, scale: CGFloat, monoWild: Bool = false, legacy:Bool = false) {
         var c = context
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
@@ -526,10 +534,10 @@ extension Item {
             return
         }
         switch self {
-        case .lift, .down, .left, .right: drawLineShift(c)
+        case .relay, .lift, .down, .left, .right: drawLineShift(c)
         default: c.draw(artwork,in:box)
         }
-        if linksNext {
+        if legacy && oldLink {
             let center = CGPoint(x:26,y:-26)
             c.fill(Path(ellipseIn:CGRect(x:8,y:-44,width:36,height:36)),with:.color(ink))
             var bolt = c.resolve(Image(systemName:"bolt.fill"))
