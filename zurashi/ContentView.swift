@@ -374,7 +374,7 @@ private struct MatchScreen: View {
                             localWhiteFirst = false
                             choosingLocal = true
                         }
-                        modeButton("", "CPU vs CPU 観戦", icon:"person.2.fill", color:ivory) {
+                        modeButton("", "観戦", icon:"person.2.fill", color:ivory) {
                             if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
                             if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
                             choosingSpectator = true
