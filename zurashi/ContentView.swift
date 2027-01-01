@@ -1424,7 +1424,6 @@ struct CharmScreen:View {
             slots.padding(.horizontal,14).padding(.top,6)
             ScrollView {
                 VStack(alignment:.leading,spacing:15) {
-                    oddsPanel
                     Text(GameText.text("チャーム")).font(.lubri(20)).foregroundStyle(neon)
                     grid(CharmReward.catalog.filter { !$0.isSecret })
                     Text(GameText.text("シークレット")).font(.lubri(20)).foregroundStyle(neon)
@@ -1467,29 +1466,6 @@ struct CharmScreen:View {
             Text(GameText.text("次の1P対局で自分のズラしに反映されます。")).font(.caption2).foregroundStyle(ivory.opacity(0.75))
         }.padding(10).background(ink,in:RoundedRectangle(cornerRadius:15))
             .overlay { RoundedRectangle(cornerRadius:15).stroke(neon.opacity(0.35)) }
-    }
-    private var oddsPanel:some View {
-        let odds = progress.charmOdds
-        return VStack(alignment:.leading,spacing:7) {
-            Text(GameText.text("共有スキル出現率")).font(.lubri(19)).foregroundStyle(neon)
-            if odds.isStandard { Text(GameText.text("標準の出現率")).font(.caption) }
-            ForEach(odds.effects,id:\.family) { effect in
-                HStack {
-                    Text(GameText.text(effect.label)).foregroundStyle(neon)
-                    Spacer()
-                    Text(GameText.text(odds.rateLabel(effect.family))).monospacedDigit().font(.caption)
-                }
-            }
-            if odds.stoneDrops > 0 {
-                HStack {
-                    Text(GameText.text("白黒駒出現")).foregroundStyle(neon)
-                    Spacer()
-                    Text(GameText.text(odds.rateLabel(.stone))).font(.caption.monospacedDigit())
-                }
-            }
-            Text(GameText.text("＋%は基本率に対する増加。白黒駒は合計の追加確率（色は半々）。同系統は合算・上限+160%、白黒駒は15%。増えた分は他の種類から差し引きます。CPUのズラしは標準率。盤上に出たアイテムは両者が使えます。クラシック・ミッション・2P・観戦は対象外。"))
-                .font(.caption2).foregroundStyle(ivory.opacity(0.8))
-        }.padding(12).background(cocoa,in:RoundedRectangle(cornerRadius:12))
     }
     private func grid(_ charms:[CharmReward]) -> some View {
         LazyVGrid(columns:[GridItem(.adaptive(minimum:96),spacing:8)],spacing:8) {
@@ -2098,7 +2074,6 @@ struct ItemDemo: View {
     var onVariantTap: (() -> Void)? = nil
     private var card: Item { nextMode ? item.nextVariant : item }
     @State private var playback = Playback()
-    @State private var playing = true
     @State private var caption = ""
     @State private var example = 0
     @State private var focus: Int?
@@ -2108,7 +2083,7 @@ struct ItemDemo: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
-    private var running: Bool { playing && phase == .active }
+    private var running: Bool { phase == .active }
     private var skillHeader: some View {
         HStack(spacing:14) {
             card.badge.frame(width:66,height:66)
@@ -2160,8 +2135,6 @@ struct ItemDemo: View {
                     .background(ink.opacity(0.8),in:Capsule())
                     .accessibilityElement(children:.ignore)
                     .accessibilityLabel(GameText.text("着手前は" + openingScore + "、現在は" + score(playback.board)))
-                Button(GameText.text(playing ? "一時停止" : "最初から再生")) { playing.toggle() }
-                    .buttonStyle(.bordered)
                 Text(GameText.text("左右にスワイプして出現済みのスキルを表示")).font(.footnote)
             }.padding(.vertical)
         }.background {
