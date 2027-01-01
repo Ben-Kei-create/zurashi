@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct Arena: View {
-    @AppStorage("monoWild") private var monoWild = false
     let board:Board
     let frame:Frame?
     let progress:Double
@@ -309,11 +308,11 @@ struct Arena: View {
                 let u = preview == nil ? settled : drag
                 for d in [u,u-Double(side),u+Double(side)] {
                     let q = CGPoint(x:p.x+Double(s.dx)*100*d,y:p.y+Double(s.dy)*100*d)
-                    item?.drawBadge(c, at:q, scale:1, legacy:b.oldLinks)
+                    item?.drawBadge(c, at:q, scale:1, monoWild:appearance.monoWild, legacy:b.oldLinks)
                     if stone != 0 { disc(c,q,stone,1,1) }
                 }
             } else {
-                item?.drawBadge(c, at:p, scale:scale, legacy:b.oldLinks)
+                item?.drawBadge(c, at:p, scale:scale, monoWild:appearance.monoWild, legacy:b.oldLinks)
                 if stone != 0 {
                     if lift > 0 {
                         let shadow = CGRect(x:p.x-35,y:p.y+8,width:70,height:22)
@@ -359,7 +358,7 @@ struct Arena: View {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale*squash,y:scale)
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
-        if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:monoWild) }
+        if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:appearance.monoWild) }
         else {
             MissionArt.drawPiece(c,player:stone,appearance:appearance)
             if stone == 1 && appearance.piece == "piece.original" {
@@ -625,12 +624,15 @@ extension Item {
         }
     }
 
-    var badge: some View { ItemBadge(item:self) }
+    var badge: some View { ItemBadge(item:self,monoWild:false) }
+    func badge(appearance:MissionAppearance) -> some View {
+        ItemBadge(item:self,monoWild:appearance.monoWild)
+    }
 }
 
 private struct ItemBadge: View {
     let item: Item
-    @AppStorage("monoWild") private var monoWild = false
+    let monoWild: Bool
     var body: some View {
         Canvas { context,size in
             item.drawBadge(context,at:CGPoint(x:size.width/2,y:size.height/2),scale:min(size.width,size.height)/92,monoWild:monoWild)

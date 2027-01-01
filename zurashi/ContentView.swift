@@ -62,7 +62,7 @@ private struct MatchScreen: View {
     @State private var localWhiteFirst = false
     @AppStorage("humanWhite") private var humanWhite = false
     @State private var confirmRefresh = false
-    @State private var settingsOpen = false
+    @State private var showRules = false
     @AppStorage("cpuDifficulty") private var difficulty: Level = .normal
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
@@ -131,12 +131,9 @@ private struct MatchScreen: View {
         }
         .animation(guideFade(reduced),value:atTitle)
         .foregroundStyle(ivory)
-        .sheet(isPresented:$settingsOpen) {
+        .sheet(isPresented:$showRules) {
             NavigationStack {
-                List { preferences }
-                    .font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
-                    .navigationTitle("設定")
-                    .toolbar { Button("閉じる") { settingsOpen = false } }
+                rules.toolbar { Button("閉じる") { showRules = false } }
             }.tint(neon)
         }
         .background { Paper() }
@@ -246,13 +243,11 @@ private struct MatchScreen: View {
                                     .font(.lubri(16)).foregroundStyle(ivory)
                             }
                         }
-                        modeButton("", "チュートリアル", icon:"graduationcap.fill", color:ivory) {
-                            reel = Reel(moments:Lesson.moments,tutorial:true)
-                        }
+                        modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory) { showRules = true }
                         modeButton("", "ミッション", icon:"flag.checkered", color:ivory) { showMissions = true }
                         modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory) { showArcade = true }
                         modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory) { showSkills = true }
-                        modeButton("", "設定", icon:"gearshape.fill", color:ivory) { settingsOpen = true }
+                        modeButton("", "設定", icon:"gearshape.fill", color:ivory) { menu = true }
                     } else if choosingCPU || choosingLocal {
                         matchSetup
                     } else {
@@ -265,10 +260,12 @@ private struct MatchScreen: View {
                         }
                         Button("タイトルに戻る") { choosingMode = false }.frame(minHeight:44)
                     }
-                    Divider().overlay(ivory.opacity(0.35))
-                    Button { menu = true } label: {
-                        Label("遊び方・ミッション・戦績",systemImage:"trophy.fill").frame(minHeight:44)
-                    }.font(.lubri(16))
+                    if choosingMode {
+                        Divider().overlay(ivory.opacity(0.35))
+                        Button { menu = true } label: {
+                            Label("遊び方・ミッション・戦績",systemImage:"gearshape.fill").frame(minHeight:44)
+                        }.font(.lubri(16))
+                    }
                 }.animation(guideFade(reduced),value:choosingCPU)
                     .animation(guideFade(reduced),value:choosingMode)
                     .animation(guideFade(reduced),value:choosingLocal)
@@ -378,13 +375,7 @@ private struct MatchScreen: View {
                 }
                 if choosingCPU {
                     VStack(alignment:.leading,spacing:7) {
-                        HStack {
-                            Text("CPUの強さ")
-                            Spacer()
-                            if !archive.ultraUnlocked {
-                                Text("「強い」に勝つとウルトラ解放").font(.lubri(14)).foregroundStyle(neon)
-                            }
-                        }
+                        Text("CPUの強さ")
                         HStack(spacing:6) {
                             ForEach(archive.cpuLevels,id:\.self) { choice in
                                 setupOption(choice.rawValue,selected:choice == difficulty) { difficulty = choice }
@@ -442,6 +433,14 @@ private struct MatchScreen: View {
         save()
         returnToTitle()
     }
+    // Restart the same match configuration without recording an unfinished game.
+    private func restartMatch() {
+        guard !playback.busy, !turns.finished else { return }
+        let previous = archive.active
+        reset(previous.level,whiteFirst:previous.startsWhite,asWhite:previous.playsWhite,
+              size:previous.boardSize == 7 ? 8 : previous.boardSize,
+              classic:previous.classic,classicShift:previous.classicShift)
+    }
     private var table: some View {
         GeometryReader { geo in
             let w = min(geo.size.width*0.98,(geo.size.height-52)*0.54,680)
@@ -475,7 +474,7 @@ private struct MatchScreen: View {
         let freeSpace = max(0,height-fixedHeight)
         return VStack(spacing:0) {
             Color.clear.frame(height:freeSpace*0.5).accessibilityHidden(true)
-            Wordmark(activeGlitch:!menu && reel == nil && !settingsOpen && !turns.finished)
+            Wordmark(activeGlitch:!menu && reel == nil && !showRules && !turns.finished)
                 .frame(width:w*0.57).frame(width:w,height:headerHeight)
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
@@ -564,7 +563,7 @@ private struct MatchScreen: View {
                         Image(systemName:"gobackward").frame(width:44,height:44)
                     }.accessibilityLabel("直前の一手を再生")
                 }
-                Button("ミッション・戦績"){ menu = true }.accessibilityLabel("遊び方・戦績・ミッション").lineLimit(1).minimumScaleFactor(0.7)
+                Button("設定・戦績"){ menu = true }.accessibilityLabel("設定・戦績").lineLimit(1).minimumScaleFactor(0.7)
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
@@ -583,7 +582,7 @@ private struct MatchScreen: View {
                 if hidden {
                     Text("？").font(.lubri(w*0.105)).frame(height:w*0.155)
                 } else {
-                    skill.badge.frame(width:w*0.155,height:w*0.155)
+                    skill.badge(appearance:appearance).frame(width:w*0.155,height:w*0.155)
                 }
             }.lineLimit(1).minimumScaleFactor(0.68)
                 .foregroundStyle(usingPreview ? ink : ivory)
@@ -638,15 +637,15 @@ private struct MatchScreen: View {
                     Button(action:returnToTitle) {
                         Label("タイトルに戻る",systemImage:"house.fill")
                     }.disabled(playback.busy)
-                    if canResume {
+                    if !turns.finished {
                         Button(role:.destructive) { confirmRefresh = true } label: {
-                            Label("対局をリフレッシュ",systemImage:"arrow.clockwise")
+                            Label("最初から",systemImage:"arrow.clockwise")
                         }.disabled(playback.busy)
-                            .confirmationDialog("進行中の対局を終了しますか？",isPresented:$confirmRefresh,titleVisibility:.visible) {
-                                Button("終了してタイトルへ",role:.destructive,action:refreshMatch)
+                            .confirmationDialog("この対局を最初からやり直しますか？",isPresented:$confirmRefresh,titleVisibility:.visible) {
+                                Button("最初から始める",role:.destructive,action:restartMatch)
                                 Button("キャンセル",role:.cancel) {}
                             } message: {
-                                Text("この対局は再開できなくなります。戦績・図鑑・設定は残ります。")
+                                Text("同じモード・盤面・先手で新しい対局を始めます。戦績・図鑑・設定は残ります。")
                             }
                     }
                 }
@@ -662,7 +661,7 @@ private struct MatchScreen: View {
                     }
                     NavigationLink("遊び方") { rules }
                 }
-                MissionLinks()
+                MissionLinks(showMission:atTitle)
                 preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
@@ -683,12 +682,7 @@ private struct MatchScreen: View {
                                 .accessibilityLabel("\(l.rawValue)、" + (unlocked ? row.rateLabel + "、\(row.played)局、\(row.wins)勝、\(row.losses)敗、\(row.draws)分、最高\(row.best)連鎖" : "未解放"))
                         }
                     }.padding(.vertical,3)
-                    let local = archive.stats[Level.local.rawValue] ?? Stats()
-                    HStack {
-                        Text("2P").font(.lubri(15))
-                        Spacer()
-                        Text("\(local.played)局・最高\(local.best)連鎖").font(.lubri(15)).foregroundStyle(ivory)
-                    }.accessibilityElement(children:.combine)
+
                 }
                 Section("リプレイ・直近\(Archive.replayLimit)戦") {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
@@ -697,7 +691,7 @@ private struct MatchScreen: View {
                         ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) }, showPeak:{ show(r,highlight:true) })
                     }
                 }
-            }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
+            }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("設定").toolbar { Button("戻る"){menu = false} }
         }.tint(neon)
     }
     var rules:some View {
@@ -852,18 +846,21 @@ private struct MatchScreen: View {
 }
 
 private struct MissionLinks: View {
+    let showMission: Bool
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
     var body: some View {
         Section {
-            NavigationLink {
-                MissionScreen()
-            } label: {
-                HStack {
-                    Label("ミッション",systemImage:"flag.checkered")
-                    Spacer()
-                    Text(progress.nextIndex.map { "#\($0+1)" } ?? "全クリア").foregroundStyle(neon)
+            if showMission {
+                NavigationLink {
+                    MissionScreen()
+                } label: {
+                    HStack {
+                        Label("ミッション",systemImage:"flag.checkered")
+                        Spacer()
+                        Text(progress.nextIndex.map { "#\($0+1)" } ?? "全クリア").foregroundStyle(neon)
+                    }
                 }
             }
             NavigationLink {
@@ -937,10 +934,17 @@ private struct MissionCustomization: View {
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
+    private var previewBoard: Board {
+        var board = Board(seed:1)
+        if let index = board.stones.indices.first(where:{ board.stones[$0] == 0 && board.items[$0] == nil }) {
+            board.stones[index] = Board.wild
+        }
+        return board
+    }
     var body: some View {
         List {
             Section("対局プレビュー") {
-                let board = Board(seed:1)
+                let board = previewBoard
                 let state = TurnState()
                 VStack(spacing:4) {
                     Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
@@ -1011,6 +1015,8 @@ private struct MissionRewardPreview: View {
                 g.scaleBy(x:0.53,y:0.53)
                 MissionArt.drawArrow(g,edge:0,appearance:appearance,hot:false)
             }
+        case .rainbow:
+            Item.rainbow.badge(appearance:appearance).frame(width:43,height:43)
         }
     }
 }
@@ -1337,7 +1343,6 @@ private struct Honors: View {
 
 private struct PieceSettings: View {
     @AppStorage("fastFlips") private var fast = false
-    @AppStorage("monoWild") private var mono = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var run = 0
     @State private var progress = 1.0
@@ -1374,14 +1379,7 @@ private struct PieceSettings: View {
                     do { try await Task.sleep(for:.milliseconds(16)) } catch { return }
                 } while progress < 1
             }
-            HStack {
-                Item.rainbow.badge.frame(width:38,height:38)
-                Text("虹駒")
-                Picker("虹駒の見た目",selection:$mono) {
-                    Text("虹色").tag(false)
-                    Text("白黒").tag(true)
-                }.pickerStyle(.segmented)
-            }
+
         }
     }
 }
