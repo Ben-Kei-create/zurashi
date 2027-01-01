@@ -49,7 +49,7 @@ struct Wordmark:View {
                 }.frame(width:w*0.247)
                 WordmarkLetters(activeGlitch:activeGlitch)
             }.frame(width:w,height:geo.size.height)
-        }.aspectRatio(4.55,contentMode:.fit).accessibilityLabel("ズラーシ")
+        }.aspectRatio(4.55,contentMode:.fit).accessibilityLabel(GameText.text("ズラーシ"))
     }
 }
 
@@ -349,7 +349,7 @@ struct PrintedFlipButton<Content:View>: View {
                     guard abs(x) >= 36,abs(x) > abs(y)*1.5 else { return }
                     activate(swiping:true,direction:x > 0 ? 1 : -1)
                 })
-            .accessibilityHint("タップまたは左右にスワイプ")
+            .accessibilityHint(GameText.text("タップまたは左右にスワイプ"))
             .sensoryFeedback(.impact(weight:.light),trigger:feedback)
             .opacity(enabled ? 1:0.55)
             .onDisappear { cancel(preserveVisual:navigates && departureStarted) }
@@ -625,20 +625,20 @@ struct PrintedDialog: View {
             VStack(spacing:14) {
                 MenuEmblem(name:symbol).frame(width:50,height:50)
                     .foregroundStyle(neon)
-                Text(title).font(.lubri(23)).foregroundStyle(ivory)
+                Text(GameText.text(title)).font(.lubri(23)).foregroundStyle(ivory)
                     .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Rectangle().fill(vermilion).frame(height:2)
-                Text(message).font(.lubri(17)).foregroundStyle(ivory.opacity(0.88))
+                Text(GameText.text(message)).font(.lubri(17)).foregroundStyle(ivory.opacity(0.88))
                     .multilineTextAlignment(.center).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
                 PrintedFlipButton(groupBusy:$flipping,face:destructive ? vermilion : neon,
                                   lightFace:true,height:46,effects:effects,action:confirm) {
-                    Text(primary).font(.lubri(19)).lineLimit(1).minimumScaleFactor(0.75)
-                }.accessibilityLabel(Text(primary))
+                    Text(GameText.text(primary)).font(.lubri(19)).lineLimit(1).minimumScaleFactor(0.75)
+                }.accessibilityLabel(Text(GameText.text(primary)))
                 if let cancel {
                     PrintedFlipButton(groupBusy:$flipping,face:cocoa,lightFace:false,height:42,
                                       compact:true,effects:effects,action:dismiss) {
-                        Text(cancel).font(.lubri(17))
-                    }.accessibilityLabel(Text(cancel))
+                        Text(GameText.text(cancel)).font(.lubri(17))
+                    }.accessibilityLabel(Text(GameText.text(cancel)))
                 }
             }.padding(19).frame(maxWidth:310)
                 .background {

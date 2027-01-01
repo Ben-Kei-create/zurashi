@@ -2577,3 +2577,566 @@ struct TapRush {
         return true
     }
 }
+
+
+enum GameLanguage: String, CaseIterable, Codable {
+    case ja, en, zh = "zh-Hans", ko, fr, es, de
+    static let storageKey = "zurashi.language"
+    static var systemDefault: Self {
+        let first = Locale.preferredLanguages.first ?? "en"
+        return allCases.first { first.lowercased().hasPrefix($0 == .zh ? "zh" : $0.rawValue) } ?? .en
+    }
+    static var current: Self {
+        UserDefaults.standard.string(forKey:storageKey).flatMap(Self.init(rawValue:)) ?? systemDefault
+    }
+    var locale: Locale { Locale(identifier:rawValue) }
+    var nativeName: String {
+        switch self {
+        case .ja: return "日本語"
+        case .en: return "English"
+        case .zh: return "简体中文"
+        case .ko: return "한국어"
+        case .fr: return "Français"
+        case .es: return "Español"
+        case .de: return "Deutsch"
+        }
+    }
+    var column: Int { Self.allCases.firstIndex(of:self) ?? 0 }
+}
+
+/// Display-only localization; raw values, save keys and game logic remain unchanged.
+enum GameText {
+    private struct Template {
+        let regex: NSRegularExpression
+        let captureKeys: [String]
+        let values: [String]
+    }
+    private static let rows: [[String]] = catalogue.split(separator:"\n").map {
+        $0.split(separator:"|",omittingEmptySubsequences:false).map(String.init)
+    }.filter { $0.count == 7 }
+    private static let exact = Dictionary(uniqueKeysWithValues: rows.filter { !$0[0].contains("{0}") }.map { ($0[0],$0) })
+    private static let templates: [Template] = rows.filter { $0[0].contains("{0}") }
+        .sorted { $0[0].count > $1[0].count }.compactMap { row in
+            let source = row[0]
+            let pattern = try! NSRegularExpression(pattern: "\\{[0-9]+\\}")
+            var previous = source.startIndex
+            var parts = "^"
+            var keys = [String]()
+            for match in pattern.matches(in:source,range:NSRange(source.startIndex...,in:source)) {
+                guard let range = Range(match.range,in:source) else { continue }
+                parts += NSRegularExpression.escapedPattern(for:String(source[previous..<range.lowerBound]))
+                parts += "(.+?)"
+                keys.append(String(source[range]))
+                previous = range.upperBound
+            }
+            parts += NSRegularExpression.escapedPattern(for:String(source[previous...])) + "$"
+            guard let regex = try? NSRegularExpression(pattern:parts,options:[.dotMatchesLineSeparators]) else { return nil }
+            return Template(regex:regex,captureKeys:keys,values:row)
+        }
+    static var supportedEntryCount: Int { rows.count }
+    static func text(_ source: String, language: GameLanguage = .current) -> String {
+        translate(source,language:language,depth:0)
+    }
+    private static func translate(_ source: String, language: GameLanguage, depth: Int) -> String {
+        guard language != .ja, !source.isEmpty, depth < 5 else { return source }
+        let column = language.column
+        if let values = exact[source] { return values[column] }
+        if source.hasSuffix(" NEXT") {
+            return translate(String(source.dropLast(5)),language:language,depth:depth+1) + " NEXT"
+        }
+        if source.hasPrefix("CPU・") {
+            return "CPU · " + translate(String(source.dropFirst(4)),language:language,depth:depth+1)
+        }
+        for entry in templates {
+            guard let match = entry.regex.firstMatch(in:source,range:NSRange(source.startIndex...,in:source)) else { continue }
+            var translated = entry.values[column]
+            for (index,key) in entry.captureKeys.enumerated() {
+                guard let range = Range(match.range(at:index+1),in:source) else { continue }
+                let value = translate(String(source[range]),language:language,depth:depth+1)
+                translated = translated.replacingOccurrences(of:key,with:value)
+            }
+            return translated
+        }
+        // A few display-only labels are assembled from already catalogued terms.
+        for separator in ["\n","・","  /  ","   /   ","  "] where source.contains(separator) {
+            let components = source.components(separatedBy:separator)
+            let translated = components.map { translate($0,language:language,depth:depth+1) }
+            if components != translated { return translated.joined(separator:separator == "・" ? " · " : separator) }
+        }
+        return source
+    }
+    private static let catalogue = #"""
+言語|Language|语言|언어|Langue|Idioma|Sprache
+設定|Settings|设置|설정|Paramètres|Ajustes|Einstellungen
+スタート|Start|开始|시작|Jouer|Empezar|Start
+つづきから|Continue|继续|계속하기|Continuer|Continuar|Fortsetzen
+タイトルへ|Home|返回首页|타이틀로|Accueil|Inicio|Startseite
+タイトルに戻る|Back to home|返回首页|타이틀로 돌아가기|Retour à l’accueil|Volver al inicio|Zur Startseite
+閉じる|Close|关闭|닫기|Fermer|Cerrar|Schließen
+戻る|Back|返回|뒤로|Retour|Atrás|Zurück
+キャンセル|Cancel|取消|취소|Annuler|Cancelar|Abbrechen
+遊び方|How to play|玩法|플레이 방법|Comment jouer|Cómo jugar|Spielanleitung
+ミッション|Missions|任务|미션|Missions|Misiones|Missionen
+ミニゲーム|Mini-games|小游戏|미니게임|Mini-jeux|Minijuegos|Minispiele
+スキル一覧|Skills|技能列表|스킬 목록|Compétences|Habilidades|Fähigkeiten
+タップ / 左右スワイプ|Tap / Swipe left or right|点击 / 左右滑动|탭 / 좌우 스와이프|Toucher / Balayer|Toca / Desliza|Tippen / Wischen
+CPU対戦|Vs CPU|人机对战|CPU 대전|Contre IA|Contra CPU|Gegen CPU
+ふたり対戦|Two players|双人对战|2인 대전|Deux joueurs|Dos jugadores|Zwei Spieler
+CPU vs CPU 観戦|Watch CPU vs CPU|观看电脑对战|CPU 대전 관전|Observer deux IA|Ver CPU vs CPU|CPU-Duell ansehen
+CPU観戦|Watch CPU|观看电脑|CPU 관전|Observer l’IA|Ver CPU|CPU zuschauen
+ふたり|Two players|双人|2인|Deux joueurs|Dos jugadores|Zwei Spieler
+遊び方・ミッション・戦績|Guide · Missions · Stats|玩法 · 任务 · 战绩|방법 · 미션 · 전적|Guide · Missions · Stats|Guía · Misiones · Datos|Anleitung · Missionen · Statistik
+盤面|Board|棋盘|보드|Plateau|Tablero|Spielfeld
+CPU戦で6×6に勝つと8×8解放|Win on 6×6 vs CPU to unlock 8×8|在人机6×6获胜后解锁8×8|CPU 6×6 승리로 8×8 해금|Gagnez en 6×6 contre l’IA pour débloquer 8×8|Gana en 6×6 contra CPU para desbloquear 8×8|Gewinne 6×6 gegen CPU für 8×8
+シークレット・クラシック|Secret Classic|隐藏经典|시크릿 클래식|Classique secret|Clásico secreto|Geheimer Klassiker
+クラシックのルール|Classic rules|经典规则|클래식 규칙|Règles classiques|Reglas clásicas|Klassische Regeln
+ズラしあり|With shifts|允许移动|밀기 있음|Avec décalage|Con desplazamientos|Mit Verschieben
+ズラしなし|No shifts|不移动|밀기 없음|Sans décalage|Sin desplazamientos|Ohne Verschieben
+8×8・スキルなし・列の移動あり|8×8 · No skills · Shifts enabled|8×8 · 无技能 · 可移动行列|8×8 · 스킬 없음 · 밀기 가능|8×8 · Sans compétences · Avec décalage|8×8 · Sin habilidades · Con desplazamiento|8×8 · Keine Fähigkeiten · Verschieben
+8×8・スキルなし・石を置くだけ|8×8 · No skills · Place pieces only|8×8 · 无技能 · 仅落子|8×8 · 스킬 없음 · 돌 놓기만|8×8 · Sans compétences · Pose seule|8×8 · Sin habilidades · Solo colocar|8×8 · Keine Fähigkeiten · Nur setzen
+アシスト|Assist|辅助|어시스트|Assistance|Ayuda|Assistenz
+アシストあり|Assist on|开启辅助|어시스트 켜기|Assistance active|Ayuda activada|Assistenz an
+アシストなし|Assist off|关闭辅助|어시스트 끄기|Assistance inactive|Ayuda desactivada|Assistenz aus
+置けるマスを表示|Show legal squares|显示可落子位置|놓을 수 있는 칸 표시|Afficher les cases valides|Mostrar casillas válidas|Gültige Felder zeigen
+矢印と置けるマスを表示|Show arrows and legal squares|显示箭头和可落子位置|화살표와 놓을 칸 표시|Afficher flèches et cases valides|Mostrar flechas y casillas válidas|Pfeile und gültige Felder zeigen
+盤面を広げて操作|Use a larger board|扩大棋盘操作|넓은 보드로 플레이|Agrandir le plateau|Ampliar el tablero|Größeres Spielfeld
+先手の色|First player|先手颜色|선공 색상|Premier joueur|Primer jugador|Startfarbe
+あなたの色|Your color|你的颜色|내 색상|Votre couleur|Tu color|Deine Farbe
+黒から|Black first|黑方先手|흑 선공|Noir commence|Negras primero|Schwarz beginnt
+白から|White first|白方先手|백 선공|Blanc commence|Blancas primero|Weiß beginnt
+白・後手|White · Second|白方 · 后手|백 · 후공|Blanc · Second|Blancas · Segundo|Weiß · Zweiter
+黒・先手|Black · First|黑方 · 先手|흑 · 선공|Noir · Premier|Negras · Primero|Schwarz · Erster
+CPUの強さ|CPU difficulty|电脑难度|CPU 난이도|Difficulté IA|Dificultad CPU|CPU-Stärke
+やさしい|Easy|简单|쉬움|Facile|Fácil|Einfach
+ふつう|Normal|普通|보통|Normal|Normal|Normal
+強い|Hard|困难|어려움|Difficile|Difícil|Schwer
+ウルトラ|Ultra|超难|울트라|Ultra|Ultra|Ultra
+チャーム|Charms|护符|참|Talismans|Amuletos|Talismane
+モード選択に戻る|Back to modes|返回模式选择|모드 선택으로|Retour aux modes|Volver a modos|Zur Moduswahl
+対戦スタイル|Match style|对战方式|대전 방식|Style de partie|Estilo de partida|Duellart
+隣で対戦|Side by side|并排对战|나란히 대전|Côte à côte|Lado a lado|Nebeneinander
+向かい合って対戦|Face to face|面对面对战|마주 보고 대전|Face à face|Cara a cara|Gegenüber
+処理中|Resolving|处理中|처리 중|Résolution|Procesando|Wird verarbeitet
+あなたの手番|Your turn|你的回合|내 차례|À vous|Tu turno|Du bist dran
+相手の手番|Opponent’s turn|对手回合|상대 차례|Tour adverse|Turno rival|Gegner am Zug
+クラシック|Classic|经典|클래식|Classique|Clásico|Klassisch
+1手戻る|Undo|悔棋|한 수 되돌리기|Annuler le coup|Deshacer|Zug zurück
+置くと2回に回復|Place a piece to restore two shifts|落子后恢复两次移动|돌을 놓으면 2회 회복|Poser un pion rétablit deux décalages|Coloca una ficha para recuperar dos movimientos|Setzen stellt zwei Verschiebungen wieder her
+両者共通|Shared|双方共用|양쪽 공통|Partagé|Compartido|Gemeinsam
+黒の手番|Black’s turn|黑方回合|흑 차례|Tour des noirs|Turno de negras|Schwarz am Zug
+白の手番|White’s turn|白方回合|백 차례|Tour des blancs|Turno de blancas|Weiß am Zug
+黒|Black|黑|흑|Noir|Negro|Schwarz
+白|White|白|백|Blanc|Blanco|Weiß
+あなた|You|你|나|Vous|Tú|Du
+再開|Resume|继续|재개|Reprendre|Reanudar|Fortsetzen
+一時停止|Pause|暂停|일시정지|Pause|Pausa|Pause
+観戦を再開|Resume watching|继续观看|관전 재개|Reprendre l’observation|Reanudar observación|Zuschauen fortsetzen
+観戦を一時停止|Pause watching|暂停观看|관전 일시정지|Suspendre l’observation|Pausar observación|Zuschauen pausieren
+観戦速度|Watch speed|观看速度|관전 속도|Vitesse d’observation|Velocidad de observación|Zuschautempo
+標準|Normal|标准|기본|Normal|Normal|Normal
+2倍|2×|2倍|2배|2×|2×|2×
+1倍|1×|1倍|1배|1×|1×|1×
+0.5倍|0.5×|0.5倍|0.5배|0,5×|0,5×|0,5×
+発動先を選択|Select a target|选择发动目标|발동 대상 선택|Choisir une cible|Elige un objetivo|Ziel wählen
+タップで説明|Tap for details|点击查看说明|탭하여 설명 보기|Toucher pour les détails|Toca para ver detalles|Tippen für Details
+未出現|Unseen|未出现|미출현|Non apparu|No visto|Ungesehen
+未発見|Undiscovered|未发现|미발견|Non découvert|Sin descubrir|Unentdeckt
+起動アニメーション|Intro animation|启动动画|시작 애니메이션|Animation de lancement|Animación de inicio|Startanimation
+BGM音量|Music volume|音乐音量|음악 볼륨|Volume musique|Volumen de música|Musiklautstärke
+効果音|Sound effects|音效|효과음|Effets sonores|Efectos sonoros|Soundeffekte
+効果音量|Effects volume|音效音量|효과음 볼륨|Volume des effets|Volumen de efectos|Effektlautstärke
+振動|Haptics|振动|진동|Vibrations|Vibración|Vibration
+最初から|Restart|重新开始|처음부터|Recommencer|Reiniciar|Neu starten
+実績|Achievements|成就|업적|Succès|Logros|Erfolge
+称号コレクション|Titles|称号收藏|칭호 컬렉션|Titres|Títulos|Titel
+戦績|Stats|战绩|전적|Statistiques|Estadísticas|Statistik
+リプレイ|Replay|回放|리플레이|Replay|Repetición|Wiederholung
+対局が終わるとここに記録されます|Finished matches appear here|结束的对局将在此记录|완료한 대국이 여기에 기록됩니다|Les parties terminées s’affichent ici|Las partidas terminadas aparecen aquí|Beendete Partien erscheinen hier
+この対局を最初からやり直しますか？|Restart this match?|重新开始本局？|이 대국을 다시 시작할까요?|Recommencer cette partie ?|¿Reiniciar esta partida?|Diese Partie neu starten?
+同じモード・盤面・先手で新しい対局を始めます。戦績・図鑑・設定は残ります。|Start a new match with the same mode, board and first player. Stats, collection and settings are kept.|以相同模式、棋盘和先手重新开始。战绩、图鉴和设置保留。|같은 모드, 보드, 선공으로 새 대국을 시작합니다. 전적과 도감, 설정은 유지됩니다.|Nouvelle partie avec le même mode, plateau et premier joueur. Statistiques, collection et réglages sont conservés.|Nueva partida con el mismo modo, tablero y primer jugador. Se conservan estadísticas, colección y ajustes.|Neue Partie mit gleichem Modus, Feld und Startspieler. Statistik, Sammlung und Einstellungen bleiben.
+最初から始める|Start over|重新开始|다시 시작|Recommencer|Empezar de nuevo|Neu beginnen
+この手を保存できませんでした。|Could not save this move.|无法保存此步。|이번 수를 저장하지 못했습니다.|Impossible d’enregistrer ce coup.|No se pudo guardar esta jugada.|Dieser Zug konnte nicht gespeichert werden.
+全クリア|All cleared|全部完成|모두 클리어|Tout terminé|Todo completado|Alles geschafft
+カスタマイズ|Customize|自定义|커스터마이즈|Personnaliser|Personalizar|Anpassen
+ミッション・ロード|Mission road|任务之路|미션 로드|Parcours de missions|Ruta de misiones|Missionspfad
+ミッション一覧|All missions|任务列表|미션 목록|Toutes les missions|Todas las misiones|Alle Missionen
+前のミッションをクリアすると解放|Clear the previous mission to unlock|完成上一任务后解锁|이전 미션 클리어 시 해금|Terminez la mission précédente|Completa la misión anterior|Vorherige Mission abschließen
+チャームを装備|Equip charms|装备护符|참 장착|Équiper des talismans|Equipar amuletos|Talismane ausrüsten
+対局プレビュー|Match preview|对局预览|대국 미리보기|Aperçu de partie|Vista previa|Partievorschau
+選択と同時に反映|Changes apply instantly|选择后立即生效|선택 즉시 반영|Modifications instantanées|Cambios instantáneos|Änderungen sofort sichtbar
+シークレット|Secret|隐藏|시크릿|Secret|Secreto|Geheim
+使用中|In use|使用中|사용 중|Actif|En uso|Aktiv
+解放済み|Unlocked|已解锁|해금 완료|Débloqué|Desbloqueado|Freigeschaltet
+装備中|Equipped|已装备|장착 중|Équipé|Equipado|Ausgerüstet
+タップで外す|Tap to remove|点击卸下|탭하여 해제|Toucher pour retirer|Toca para quitar|Tippen zum Ablegen
+空き枠|Empty slot|空槽|빈 슬롯|Emplacement libre|Ranura vacía|Freier Platz
+共有スキル出現率|Shared skill odds|共享技能出现率|공유 스킬 출현율|Probabilités des compétences|Probabilidad de habilidades|Fähigkeitschancen
+標準の出現率|Base odds|基础出现率|기본 출현율|Probabilités de base|Probabilidad base|Grundchance
+白黒駒出現|Black/white piece spawn|黑白棋子出现|흑백 돌 출현|Apparition de pions noirs/blancs|Aparición de fichas blancas/negras|Schwarz/Weiß-Erscheinen
+枠が満杯|Slots full|槽位已满|슬롯이 가득 참|Emplacements pleins|Ranuras llenas|Plätze voll
+装備する|Equip|装备|장착|Équiper|Equipar|Ausrüsten
+自力で逆転|Turn it around|独立逆转|스스로 역전|Renverser la partie|Remonta|Selbst wenden
+操作ガイド|Controls|操作指南|조작 가이드|Commandes|Controles|Steuerung
+カスタマイズで使う|Use in customization|在自定义中使用|커스터마이즈에서 사용|Utiliser en personnalisation|Usar en personalización|In Anpassung verwenden
+ヒント|Hint|提示|힌트|Indice|Pista|Hinweis
+ヒントあり|With hints|有提示|힌트 있음|Avec indices|Con pistas|Mit Hinweisen
+ヒントなし|No hints|无提示|힌트 없음|Sans indices|Sin pistas|Ohne Hinweise
+もう一度|Try again|再试一次|다시 하기|Réessayer|Reintentar|Erneut versuchen
+共有|Share|分享|공유|Partager|Compartir|Teilen
+次のミッション|Next mission|下一任务|다음 미션|Mission suivante|Siguiente misión|Nächste Mission
+オープニングをスキップ|Skip intro|跳过开场|오프닝 건너뛰기|Passer l’intro|Saltar intro|Intro überspringen
+駒の設定|Piece settings|棋子设置|돌 설정|Réglage des pions|Ajustes de fichas|Steineinstellungen
+反転速度|Flip speed|翻转速度|뒤집기 속도|Vitesse de retournement|Velocidad de giro|Wendegeschwindigkeit
+高速|Fast|高速|빠름|Rapide|Rápido|Schnell
+反転を試す|Test flip|试用翻转|뒤집기 테스트|Tester le retournement|Probar giro|Wenden testen
+出現済みだけ表示|Show seen only|仅显示已出现|출현한 것만|Afficher les apparues|Mostrar vistas|Nur gesehene
+習得済みだけ表示|Show mastered only|仅显示已掌握|습득한 것만|Afficher les maîtrisées|Mostrar dominadas|Nur gemeisterte
+習得済み|Mastered|已掌握|습득 완료|Maîtrisé|Dominado|Gemeistert
+出現済み|Seen|已出现|출현 완료|Apparu|Visto|Gesehen
+NEXT 未出現|NEXT unseen|NEXT 未出现|NEXT 미출현|NEXT non apparu|NEXT no visto|NEXT ungesehen
+通常版あり|Base version available|有普通版|일반판 있음|Version normale disponible|Versión normal disponible|Basisversion verfügbar
+NEXT版あり|NEXT version available|有NEXT版|NEXT판 있음|Version NEXT disponible|Versión NEXT disponible|NEXT-Version verfügbar
+通常へ|Base|普通版|일반으로|Normal|Normal|Basis
+NEXTへ|NEXT|NEXT|NEXT|NEXT|NEXT|NEXT
+前のスキル|Previous skill|上一技能|이전 스킬|Compétence précédente|Habilidad anterior|Vorherige Fähigkeit
+次のスキル|Next skill|下一技能|다음 스킬|Compétence suivante|Siguiente habilidad|Nächste Fähigkeit
+最初から再生|Replay from start|从头播放|처음부터 재생|Rejouer du début|Repetir desde inicio|Von Anfang abspielen
+前へ|Previous|上一步|이전|Précédent|Anterior|Zurück
+次へ|Next|下一步|다음|Suivant|Siguiente|Weiter
+遊び方を閉じる|Close guide|关闭指南|플레이 방법 닫기|Fermer le guide|Cerrar guía|Anleitung schließen
+NEXT予告|Upcoming NEXT|NEXT预告|NEXT 예고|NEXT à venir|Próximo NEXT|Nächstes NEXT
+ズラしサバイバル|Shift Survival|移动生存|밀기 서바이벌|Survie décalage|Supervivencia|Schiebe-Überleben
+ズラしタップ|Shift Tap|移动点击|밀기 탭|Décalage tactile|Toque móvil|Schiebe-Tap
+空き|Empty|空位|빈칸|Vide|Vacío|Leer
+光った駒|Glowing piece|发光棋子|빛나는 돌|Pion lumineux|Ficha luminosa|Leuchtender Stein
+残り時間|Time left|剩余时间|남은 시간|Temps restant|Tiempo restante|Restzeit
+終了|End|结束|종료|Terminé|Fin|Ende
+時間切れ|Time up|时间到|시간 초과|Temps écoulé|Tiempo agotado|Zeit abgelaufen
+ミスタップ|Wrong tap|误触|잘못 누름|Erreur de touche|Toque erróneo|Fehltipp
+引き分け|Draw|平局|무승부|Égalité|Empate|Unentschieden
+黒の勝ち|Black wins|黑方获胜|흑 승리|Les noirs gagnent|Ganan negras|Schwarz gewinnt
+白の勝ち|White wins|白方获胜|백 승리|Les blancs gagnent|Ganan blancas|Weiß gewinnt
+勝利！|Victory!|胜利！|승리!|Victoire !|¡Victoria!|Sieg!
+完全勝利！|Perfect victory!|完胜！|완승!|Victoire parfaite !|¡Victoria perfecta!|Perfekter Sieg!
+逆転勝利！|Comeback victory!|逆转获胜！|역전승!|Victoire renversante !|¡Victoria remontando!|Comeback-Sieg!
+手番交代|Turn change|回合交替|차례 변경|Changement de tour|Cambio de turno|Zugwechsel
+CPU 思考中|CPU thinking|电脑思考中|CPU 생각 중|IA réfléchit|CPU pensando|CPU denkt
+観戦一時停止中|Watching paused|观看已暂停|관전 일시정지 중|Observation en pause|Observación pausada|Zuschauen pausiert
+進行中の対局は終了します|The current match will end|当前对局将结束|진행 중인 대국이 종료됩니다|La partie en cours se terminera|La partida actual terminará|Die laufende Partie endet
+モードを選択します|Choose a mode|选择模式|모드를 선택하세요|Choisissez un mode|Elige un modo|Modus auswählen
+対局データ|Match data|对局数据|대국 데이터|Données de partie|Datos de partida|Partiedaten
+再生速度|Playback speed|播放速度|재생 속도|Vitesse de lecture|Velocidad de reproducción|Wiedergabetempo
+スキップ|Skip|跳过|건너뛰기|Passer|Saltar|Überspringen
+対局へ|Play match|开始对局|대국으로|Jouer|Jugar|Zur Partie
+前の手|Previous move|上一步|이전 수|Coup précédent|Jugada anterior|Vorheriger Zug
+次の手|Next move|下一步|다음 수|Coup suivant|Siguiente jugada|Nächster Zug
+再生中|Playing|播放中|재생 중|Lecture|Reproduciendo|Wiedergabe
+再生終了|Playback ended|播放结束|재생 종료|Lecture terminée|Reproducción finalizada|Wiedergabe beendet
+もう一局|Rematch|再来一局|한 판 더|Revanche|Revancha|Revanche
+メニュー|Menu|菜单|메뉴|Menu|Menú|Menü
+結果画像|Result image|结果图片|결과 이미지|Image du résultat|Imagen del resultado|Ergebnisbild
+点差の推移|Score gap over time|分差走势|점수 차이 추이|Évolution de l’écart|Evolución de diferencia|Punktedifferenz
+出現|Seen|出现|출현|Apparition|Aparición|Erscheinen
+習得|Mastered|掌握|습득|Maîtrise|Dominio|Meisterung
+通常|Base|普通|일반|Normal|Normal|Basis
+大逆転|Comeback|大逆转|대역전|Remontée|Remontada|Aufholjagd
+全手を再生|Replay all moves|播放所有步|모든 수 재생|Rejouer tous les coups|Repetir todas las jugadas|Alle Züge abspielen
+対局|Match|对局|대국|Partie|Partida|Partie
+ズラーシ|ZURASHI|ZURASHI|ZURASHI|ZURASHI|ZURASHI|ZURASHI
+上|Up|上|위|Haut|Arriba|Oben
+下|Down|下|아래|Bas|Abajo|Unten
+左|Left|左|왼쪽|Gauche|Izquierda|Links
+右|Right|右|오른쪽|Droite|Derecha|Rechts
+アクセントカラー|Accent color|强调色|강조 색상|Couleur d’accent|Color de acento|Akzentfarbe
+駒の側面|Piece edge|棋子侧面|돌 측면|Tranche du pion|Borde de ficha|Steinrand
+表面の色|Face color|表面颜色|표면 색상|Couleur de face|Color de cara|Oberflächenfarbe
+表面の柄|Face pattern|表面图案|표면 무늬|Motif de face|Patrón de cara|Oberflächenmuster
+矢印|Arrows|箭头|화살표|Flèches|Flechas|Pfeile
+背景|Background|背景|배경|Arrière-plan|Fondo|Hintergrund
+無地|Plain|纯色|무늬 없음|Uni|Liso|Einfarbig
+シークレット背景|Secret backgrounds|隐藏背景|시크릿 배경|Fonds secrets|Fondos secretos|Geheime Hintergründe
+シークレット駒|Secret pieces|隐藏棋子|시크릿 돌|Pions secrets|Fichas secretas|Geheime Steine
+シークレットチャーム|Secret charms|隐藏护符|시크릿 참|Talismans secrets|Amuletos secretos|Geheime Talismane
+列移動|Line shift|行列移动|줄 이동|Décalage de ligne|Desplazar línea|Reihe verschieben
+全体移動|Board shift|全盘移动|전체 이동|Décalage du plateau|Desplazar tablero|Feld verschieben
+制圧|Capture|占领|제압|Capture|Captura|Erobern
+消去|Erase|消除|제거|Effacement|Borrado|Entfernen
+希少スキル|Rare skill|稀有技能|희귀 스킬|Compétence rare|Habilidad rara|Seltene Fähigkeit
+着手|Place|落子|착수|Pose|Colocar|Setzen
+黒先手|Black first|黑方先手|흑 선공|Noir commence|Negras primero|Schwarz beginnt
+白先手|White first|白方先手|백 선공|Blanc commence|Blancas primero|Weiß beginnt
+未対局|No matches|尚未对局|대국 없음|Aucune partie|Sin partidas|Keine Partien
+クラシック・ズラしあり|Classic · Shifts|经典 · 可移动|클래식 · 밀기 있음|Classique · Avec décalage|Clásico · Con desplazamiento|Klassisch · Mit Verschieben
+クラシック・ズラしなし|Classic · No shifts|经典 · 不移动|클래식 · 밀기 없음|Classique · Sans décalage|Clásico · Sin desplazamiento|Klassisch · Ohne Verschieben
+解放|Unlock|解锁|해금|Déblocage|Desbloqueo|Freischalten
+横にズラそう|Shift horizontally|横向移动|가로로 밀기|Décaler horizontalement|Desplaza horizontalmente|Waagerecht verschieben
+縦にズラそう|Shift vertically|纵向移动|세로로 밀기|Décaler verticalement|Desplaza verticalmente|Senkrecht verschieben
+スキルのないマスに置こう|Place on a square without a skill|落在无技能的格子|스킬 없는 칸에 놓기|Poser hors compétence|Coloca en casilla sin habilidad|Auf Feld ohne Fähigkeit setzen
+スキルに置こう|Place on a skill|落在技能上|스킬에 놓기|Poser sur une compétence|Coloca sobre habilidad|Auf Fähigkeit setzen
+黒の石が0枚|Black has no pieces|黑方棋子为零|흑 돌이 0개|Aucun pion noir|Sin fichas negras|Keine schwarzen Steine
+白の石が0枚|White has no pieces|白方棋子为零|백 돌이 0개|Aucun pion blanc|Sin fichas blancas|Keine weißen Steine
+両者とも打てる手なし|Neither player can move|双方均无合法步|양쪽 모두 수 없음|Aucun coup possible|Ningún jugador puede mover|Kein Spieler kann ziehen
+盤面がすべて埋まりました|The board is full|棋盘已满|보드가 가득 찼습니다|Le plateau est plein|Tablero lleno|Das Feld ist voll
+分身|Clone|分身|분신|Clone|Clon|Doppelgänger
+逆転|Reversal|逆转|역전|Renversement|Inversión|Umkehr
+全体・上|Board up|全盘上移|전체·위|Plateau haut|Tablero arriba|Feld hoch
+全体・下|Board down|全盘下移|전체·아래|Plateau bas|Tablero abajo|Feld runter
+全体・左|Board left|全盘左移|전체·왼쪽|Plateau gauche|Tablero izquierda|Feld links
+全体・右|Board right|全盘右移|전체·오른쪽|Plateau droite|Tablero derecha|Feld rechts
+虹駒|Rainbow|彩虹棋|무지개 돌|Arc-en-ciel|Arcoíris|Regenbogen
+黒駒|Black piece|黑棋|흑돌|Pion noir|Ficha negra|Schwarzer Stein
+白駒|White piece|白棋|백돌|Pion blanc|Ficha blanca|Weißer Stein
+斜め分身|Diagonal clone|斜向分身|대각선 분신|Clone diagonal|Clon diagonal|Diagonalklon
+横分身|Row clone|横向分身|가로 분신|Clone horizontal|Clon horizontal|Reihenklon
+縦分身|Column clone|纵向分身|세로 분신|Clone vertical|Clon vertical|Spaltenklon
+桂馬|Knight|马步|나이트|Cavalier|Caballo|Springer
+四隅|Four corners|四角|네 모서리|Quatre coins|Cuatro esquinas|Vier Ecken
+飛び石|Leap|跳棋|도약|Saut|Salto|Sprung
+八方分身|Omni-clone|八方分身|팔방 분신|Omniclone|Omniclon|Allseitenklon
+十字制圧|Cross capture|十字占领|십자 제압|Capture en croix|Captura cruzada|Kreuzeroberung
+斜め制圧|Diagonal capture|斜向占领|대각선 제압|Capture diagonale|Captura diagonal|Diagonal erobern
+横一閃|Row slash|横闪|가로 일섬|Frappe horizontale|Tajo horizontal|Reihenschlag
+縦一閃|Column slash|纵闪|세로 일섬|Frappe verticale|Tajo vertical|Spaltenschlag
+昇り斬り|Rising slash|升斩|올려베기|Frappe ascendante|Tajo ascendente|Aufwärtsschlag
+下り斬り|Falling slash|落斩|내려베기|Frappe descendante|Tajo descendente|Abwärtsschlag
+外周制圧|Border capture|外圈占领|외곽 제압|Capture du bord|Captura del borde|Randeroberung
+八方制圧|Omni-capture|八方占领|팔방 제압|Omnicapture|Omnicaptura|Allseiteneroberung
+十字消去|Cross erase|十字消除|십자 제거|Effacement en croix|Borrado en cruz|Kreuzlöschen
+斜め消去|Diagonal erase|斜向消除|대각선 제거|Effacement diagonal|Borrado diagonal|Diagonal löschen
+横消去|Row erase|横行消除|가로 제거|Effacement de ligne|Borrado de fila|Reihe löschen
+縦消去|Column erase|纵列消除|세로 제거|Effacement de colonne|Borrado de columna|Spalte löschen
+鏡分身|Mirror clone|镜像分身|거울 분신|Clone miroir|Clon espejo|Spiegelklon
+飛び斜め|Diagonal leap|斜向跃迁|대각선 도약|Saut diagonal|Salto diagonal|Diagonalsprung
+桂馬消去|Knight erase|马步消除|나이트 제거|Effacement cavalier|Borrado caballo|Springer löschen
+中央制圧|Center capture|中央占领|중앙 제압|Capture centrale|Captura central|Mitte erobern
+四隅制圧|Corner capture|四角占领|모서리 제압|Capture des coins|Captura de esquinas|Ecken erobern
+双斜一閃|Double diagonal|双斜闪|쌍대각 일섬|Double diagonale|Doble diagonal|Doppeldiagonale
+十字一閃|Cross slash|十字闪|십자 일섬|Frappe en croix|Tajo cruzado|Kreuzschlag
+八方天翔|Heaven’s sweep|八方天翔|팔방천상|Balayage céleste|Barrido celestial|Himmelsstreich
+天衣無縫|Divine weave|天衣无缝|천의무봉|Tissage divin|Trama divina|Himmelsgewebe
+ゲームチェンジャー|Game changer|逆局者|게임 체인저|Coup décisif|Cambio de juego|Spielwende
+消去する相手の石を1つ選択|Choose one opposing piece to erase|选择一枚要消除的敌棋|제거할 상대 돌 하나 선택|Choisissez un pion adverse à effacer|Elige una ficha rival para borrar|Wähle einen gegnerischen Stein zum Löschen
+反転する相手の石を1つ選択|Choose one opposing piece to flip|选择一枚要翻转的敌棋|뒤집을 상대 돌 하나 선택|Choisissez un pion adverse à retourner|Elige una ficha rival para voltear|Wähle einen gegnerischen Stein zum Wenden
+自分の石を1つ選択|Choose one of your pieces|选择一枚己方棋子|내 돌 하나 선택|Choisissez un de vos pions|Elige una de tus fichas|Wähle einen eigenen Stein
+相手の石をランダムに最大3枚消す|Erase up to three random opposing pieces|随机消除最多三枚敌棋|상대 돌을 무작위로 최대 3개 제거|Efface jusqu’à trois pions adverses au hasard|Borra hasta tres fichas rivales al azar|Löscht bis zu drei zufällige gegnerische Steine
+両色の挟む端に使える。得点・生存には含まない|Can bracket either color; counts for neither score nor survival|可作为双方夹棋端点，不计分也不计存活|양쪽 색의 포위 끝에 사용 가능. 점수와 생존에는 제외|Peut encadrer les deux couleurs, sans compter pour le score ni la survie|Sirve de extremo para ambos colores; no cuenta para puntos ni supervivencia|Kann beide Farben einschließen; zählt weder für Punkte noch Überleben
+上下左右の空きマスに自分の石を作る|Create your pieces in adjacent orthogonal empty squares|在上下左右空格生成己方棋子|상하좌우 빈칸에 내 돌 생성|Crée vos pions sur les cases orthogonales libres|Crea fichas propias en casillas ortogonales vacías|Erzeugt eigene Steine auf freien Nachbarfeldern
+縦一列を下に1マス動かす|Shift a column down one square|将一列向下移动一格|한 열을 아래로 한 칸 이동|Décale une colonne d’une case vers le bas|Desplaza una columna una casilla abajo|Verschiebt eine Spalte ein Feld nach unten
+横一列を左に1マス動かす|Shift a row left one square|将一行向左移动一格|한 행을 왼쪽으로 한 칸 이동|Décale une ligne d’une case à gauche|Desplaza una fila una casilla a la izquierda|Verschiebt eine Reihe ein Feld nach links
+縦一列を上に1マス動かす|Shift a column up one square|将一列向上移动一格|한 열을 위로 한 칸 이동|Décale une colonne d’une case vers le haut|Desplaza una columna una casilla arriba|Verschiebt eine Spalte ein Feld nach oben
+横一列を右に1マス動かす|Shift a row right one square|将一行向右移动一格|한 행을 오른쪽으로 한 칸 이동|Décale une ligne d’une case à droite|Desplaza una fila una casilla a la derecha|Verschiebt eine Reihe ein Feld nach rechts
+盤の中心を挟んで反対側のマスが空きなら自分の石を作る|Clone to the opposite square across the board center if empty|中心对称格为空时生成己方棋子|보드 중심 대칭 칸이 비어 있으면 내 돌 생성|Clone sur la case opposée au centre si libre|Clona en la casilla simétrica al centro si está vacía|Klont auf das gegenüberliegende freie Feld
+斜め4方向の2マス先の空きに自分の石を作る|Create your pieces two squares away diagonally if empty|在四个斜向两格远的空格生成己棋|대각선 4방향 두 칸 떨어진 빈칸에 내 돌 생성|Crée vos pions à deux cases en diagonale si libres|Crea fichas propias a dos casillas diagonales vacías|Erzeugt eigene Steine zwei freie Diagonalfelder entfernt
+縦横に2マスと1マス離れた地点の相手の石を消す|Erase opposing pieces a knight’s move away|消除马步位置的敌棋|나이트 이동 위치의 상대 돌 제거|Efface les pions adverses à portée de cavalier|Borra fichas rivales a salto de caballo|Löscht gegnerische Steine im Springerschritt
+盤の中央4マスを自分の石にする|Turn the four central squares into your pieces|将中央四格变为己方棋子|중앙 4칸을 내 돌로 변경|Transforme les quatre cases centrales en vos pions|Convierte las cuatro casillas centrales en fichas propias|Macht die vier mittleren Felder zu eigenen Steinen
+盤の四隅を自分の石にする|Turn all four corners into your pieces|将四角变为己棋|네 모서리를 내 돌로 변경|Transforme les quatre coins en vos pions|Convierte las cuatro esquinas en fichas propias|Macht alle vier Ecken zu eigenen Steinen
+斜め4方向を盤の端まで自分の石にする|Claim all four diagonals to the edges|占领四个斜向直至边缘|대각선 4방향으로 끝까지 내 돌로 변경|Capture les quatre diagonales jusqu’aux bords|Captura las cuatro diagonales hasta los bordes|Erobert alle vier Diagonalen bis zum Rand
+上下左右を盤の端まで自分の石にする|Claim all four orthogonal rays to the edges|占领上下左右直至边缘|상하좌우 끝까지 내 돌로 변경|Capture les quatre axes jusqu’aux bords|Captura los cuatro ejes hasta los bordes|Erobert alle vier geraden Richtungen bis zum Rand
+縦横の列をランダムに10回ズラす|Randomly shift rows or columns ten times|随机移动行列十次|행과 열을 무작위로 10회 이동|Décale dix fois des lignes ou colonnes au hasard|Desplaza filas o columnas diez veces al azar|Verschiebt zehnmal zufällige Reihen oder Spalten
+縦横斜めの端まで相手の石を奪い、空きにも自分の石を置く|Capture opponents and fill empties in all eight directions to the edges|沿八个方向夺取敌棋并填满空格|8방향 끝까지 상대 돌을 빼앗고 빈칸도 채움|Capture les adversaires et remplit les cases libres dans les huit directions|Captura rivales y llena huecos en ocho direcciones|Erobert gegnerische und füllt freie Felder in acht Richtungen
+縦・横・斜めの8方向を盤の端まで自分の石にする|Claim all eight rays to the board edges|八个方向占领至边缘|8방향 끝까지 내 돌로 변경|Capture les huit directions jusqu’aux bords|Captura las ocho direcciones hasta los bordes|Erobert alle acht Richtungen bis zum Rand
+斜め4方向の隣の空きに自分の石を作る|Create your pieces in adjacent diagonal empty squares|在四个斜向相邻空格生成己棋|대각선 네 방향 빈칸에 내 돌 생성|Crée vos pions sur les cases diagonales adjacentes libres|Crea fichas propias en huecos diagonales adyacentes|Erzeugt eigene Steine auf freien diagonalen Nachbarfeldern
+左右の隣の空きに自分の石を作る|Clone into empty squares to the left and right|在左右相邻空格生成己棋|좌우 빈칸에 내 돌 생성|Clone sur les cases libres à gauche et à droite|Clona en huecos a izquierda y derecha|Klont auf freie Felder links und rechts
+上下の隣の空きに自分の石を作る|Clone into empty squares above and below|在上下相邻空格生成己棋|상하 빈칸에 내 돌 생성|Clone sur les cases libres en haut et en bas|Clona en huecos arriba y abajo|Klont auf freie Felder oben und unten
+縦横に2マスと1マス離れた地点の空きに自分の石を作る|Clone to empty squares a knight’s move away|在马步空格生成己棋|나이트 이동 위치의 빈칸에 내 돌 생성|Clone sur les cases libres à portée de cavalier|Clona en huecos a salto de caballo|Klont auf freie Felder im Springerschritt
+盤の四隅の空きに自分の石を作る|Clone into empty corners|在空的四角生成己棋|빈 모서리에 내 돌 생성|Clone dans les coins libres|Clona en esquinas vacías|Klont auf freie Ecken
+上下左右の2マス先の空きに自分の石を作る|Clone two squares away orthogonally if empty|在四个直向两格远的空格生成己棋|상하좌우 두 칸 떨어진 빈칸에 내 돌 생성|Clone à deux cases orthogonales si libres|Clona a dos casillas ortogonales vacías|Klont zwei freie orthogonale Felder entfernt
+周囲8マスの空きに自分の石を作る|Clone into all eight surrounding empty squares|在周围八格的空位生成己棋|주변 8칸의 빈칸에 내 돌 생성|Clone sur les huit cases voisines libres|Clona en las ocho casillas vecinas vacías|Klont auf alle acht freien Nachbarfelder
+上下左右の隣を自分の石にする|Claim adjacent orthogonal squares|占领上下左右相邻格|상하좌우 이웃 칸을 내 돌로 변경|Capture les cases orthogonales voisines|Captura casillas ortogonales adyacentes|Erobert gerade Nachbarfelder
+斜め4方向の隣を自分の石にする|Claim adjacent diagonal squares|占领斜向相邻格|대각선 이웃 칸을 내 돌로 변경|Capture les cases diagonales voisines|Captura casillas diagonales adyacentes|Erobert diagonale Nachbarfelder
+横一列を自分の石にする|Claim the entire row|占领整行|한 행을 내 돌로 변경|Capture toute la ligne|Captura toda la fila|Erobert die ganze Reihe
+縦一列を自分の石にする|Claim the entire column|占领整列|한 열을 내 돌로 변경|Capture toute la colonne|Captura toda la columna|Erobert die ganze Spalte
+右上と左下に伸びる斜め一列を自分の石にする|Claim the rising diagonal|占领右上至左下的斜线|오른쪽 위와 왼쪽 아래 대각선을 내 돌로 변경|Capture la diagonale montante|Captura la diagonal ascendente|Erobert die steigende Diagonale
+左上と右下に伸びる斜め一列を自分の石にする|Claim the falling diagonal|占领左上至右下的斜线|왼쪽 위와 오른쪽 아래 대각선을 내 돌로 변경|Capture la diagonale descendante|Captura la diagonal descendente|Erobert die fallende Diagonale
+盤の外周を自分の石にする|Claim the entire border|占领整个外圈|보드 외곽을 내 돌로 변경|Capture tout le pourtour|Captura todo el borde|Erobert den gesamten Rand
+周囲8マスを自分の石にする|Claim all eight surrounding squares|占领周围八格|주변 8칸을 내 돌로 변경|Capture les huit cases voisines|Captura las ocho casillas vecinas|Erobert alle acht Nachbarfelder
+上下左右の隣の相手の石を消す|Erase opposing pieces in adjacent orthogonal squares|消除上下左右相邻敌棋|상하좌우 이웃 상대 돌 제거|Efface les pions adverses orthogonaux voisins|Borra rivales en casillas ortogonales adyacentes|Löscht gegnerische Steine auf geraden Nachbarfeldern
+斜め4方向の隣の相手の石を消す|Erase opposing pieces in adjacent diagonal squares|消除四个斜向相邻敌棋|대각선 이웃 상대 돌 제거|Efface les pions adverses diagonaux voisins|Borra rivales en casillas diagonales adyacentes|Löscht gegnerische Steine auf diagonalen Nachbarfeldern
+横一列の相手の石を消す|Erase opposing pieces in the row|消除整行敌棋|한 행의 상대 돌 제거|Efface les pions adverses de la ligne|Borra rivales de la fila|Löscht gegnerische Steine der Reihe
+縦一列の相手の石を消す|Erase opposing pieces in the column|消除整列敌棋|한 열의 상대 돌 제거|Efface les pions adverses de la colonne|Borra rivales de la columna|Löscht gegnerische Steine der Spalte
+近い相手の石を最大3枚裏返す|Flip up to three nearby opposing pieces|翻转最多三枚附近敌棋|가까운 상대 돌 최대 3개 뒤집기|Retourne jusqu’à trois pions adverses proches|Voltea hasta tres fichas rivales cercanas|Wendet bis zu drei nahe gegnerische Steine
+相手の石を1枚指定して消し、さらにランダムで最大2枚消す|Erase one selected opponent and up to two random opposing pieces|消除指定敌棋，再随机消除最多两枚|선택한 상대 돌 하나와 무작위로 최대 두 개 제거|Efface un pion adverse choisi puis jusqu’à deux au hasard|Borra una ficha rival elegida y hasta dos al azar|Löscht einen gewählten und bis zu zwei zufällige Gegnersteine
+置いた後、自分の石を選んで発動。|After placing, choose your piece to activate. |落子后选择己棋发动。|돌을 놓고 내 돌을 선택하여 발동. |Après la pose, choisissez votre pion. |Tras colocar, elige tu ficha para activar. |Wähle nach dem Setzen einen eigenen Stein. 
+相手の石1枚を自分の色に変え、そこから挟んで反転。その後|Convert one opponent’s piece, flip from it, then: |将一枚敌棋变为己色并夹翻，然后：|상대 돌 하나를 내 색으로 바꾸고 뒤집은 후: |Convertissez un pion adverse, retournez ses prises, puis : |Convierte una ficha rival, voltea desde ella y después: |Wandle einen Gegnerstein um, wende von dort, dann: 
+ここに置き、自分の石を選んで右下のスキルを発動。虹駒とNEXTは対象外|Place here, then choose your piece to activate the lower-right skill. Rainbow and NEXT are excluded.|落子后选择己棋发动右下技能。彩虹棋及NEXT除外。|여기에 놓고 내 돌을 선택해 오른쪽 아래 스킬 발동. 무지개 돌과 NEXT 제외.|Posez ici, puis choisissez votre pion pour activer la compétence en bas à droite. Arc-en-ciel et NEXT exclus.|Coloca aquí y elige tu ficha para activar la habilidad inferior derecha. No incluye arcoíris ni NEXT.|Setze hier, wähle dann einen eigenen Stein für die Fähigkeit unten rechts. Regenbogen und NEXT ausgeschlossen.
+盤面全体を{0}に1マス動かす|Shift the whole board one square {0}|将全盘向{0}移动一格|보드 전체를 {0}로 한 칸 이동|Décale tout le plateau d’une case : {0}|Desplaza todo el tablero una casilla: {0}|Verschiebt das ganze Feld um ein Feld: {0}
+ズラした列の空きに{0}の駒が直接出現。得点に加わるが、出現時は反転しない。|A {0} piece appears in an empty shifted square. Counts for score but does not flip on spawn.|{0}棋直接出现在移动行列的空格，计分但不会翻转。|이동한 줄의 빈칸에 {0} 돌이 출현. 점수에 포함되지만 출현 시 뒤집지 않음.|Un pion {0} apparaît dans une case libre décalée. Compte au score mais ne retourne rien à son apparition.|Aparece una ficha {0} en un hueco desplazado. Cuenta para el puntaje pero no voltea al aparecer.|Ein {0}-Stein erscheint auf einem freien verschobenen Feld. Zählt für Punkte, wendet aber beim Erscheinen nicht.
+観戦|Watch|观战|관전|Observer|Observar|Zuschauen
+発見|Discovered|发现|발견|Découvert|Descubierto|Entdeckt
+プレゼントあり|Gift available|有奖励|선물 있음|Cadeau disponible|Regalo disponible|Geschenk verfügbar
+#{0}でプレゼント|Gift at #{0}|第#{0}关有奖励|#{0}에서 선물|Cadeau au #{0}|Regalo en #{0}|Geschenk bei #{0}
+ミッション #{0} に挑戦|Play mission #{0}|挑战任务 #{0}|미션 #{0} 도전|Jouer mission #{0}|Jugar misión #{0}|Mission #{0} spielen
+ミッション #{0}|Mission #{0}|任务 #{0}|미션 #{0}|Mission #{0}|Misión #{0}|Mission #{0}
+{0} / {1} クリア|{0} / {1} cleared|已完成 {0} / {1}|{0} / {1} 클리어|{0} / {1} terminées|{0} / {1} completadas|{0} / {1} geschafft
+チャーム  {0}/3|Charms  {0}/3|护符  {0}/3|참  {0}/3|Talismans  {0}/3|Amuletos  {0}/3|Talismane  {0}/3
+ズラし 残り{0}回|Shifts left: {0}|剩余移动 {0} 次|남은 밀기 {0}회|Décalages restants : {0}|Desplazamientos: {0}|Verschiebungen: {0}
+ズラし残り {0}回|Shifts left: {0}|剩余移动 {0} 次|남은 밀기 {0}회|Décalages restants : {0}|Desplazamientos: {0}|Verschiebungen: {0}
+両者共通の連続ズラし残り{0}回|Shared shifts left: {0}|双方共享剩余移动 {0} 次|공유 연속 밀기 {0}회 남음|Décalages partagés : {0}|Desplazamientos compartidos: {0}|Gemeinsame Verschiebungen: {0}
+残り{0}マス|{0} empty squares|剩余 {0} 格|빈칸 {0}개|{0} cases libres|{0} casillas libres|{0} freie Felder
+残り{0}マス（スキル含む）|{0} empty squares (incl. skills)|剩余 {0} 格（含技能）|빈칸 {0}개 (스킬 포함)|{0} cases libres (compétences incluses)|{0} casillas libres (incluye habilidades)|{0} freie Felder (inkl. Fähigkeiten)
+{0}手|{0} moves|{0} 步|{0}수|{0} coups|{0} jugadas|{0} Züge
+{0}局|{0} matches|{0} 局|{0}국|{0} parties|{0} partidas|{0} Partien
+{0}種|{0} types|{0} 种|{0}종|{0} types|{0} tipos|{0} Arten
+黒 {0}  白 {1}|Black {0}  White {1}|黑 {0}  白 {1}|흑 {0}  백 {1}|Noir {0}  Blanc {1}|Negro {0}  Blanco {1}|Schwarz {0}  Weiß {1}
+黒 {0} 対 白 {1}|Black {0} vs White {1}|黑 {0} 对 白 {1}|흑 {0} 대 백 {1}|Noir {0} contre Blanc {1}|Negro {0} contra Blanco {1}|Schwarz {0} gegen Weiß {1}
+黒  {0}     VS     {1}  白|Black  {0}  VS  {1}  White|黑  {0}  VS  {1}  白|흑  {0}  VS  {1}  백|Noir  {0}  VS  {1}  Blanc|Negro  {0}  VS  {1}  Blanco|Schwarz  {0}  VS  {1}  Weiß
+黒  {0}    VS    {1}  白|Black  {0}  VS  {1}  White|黑  {0}  VS  {1}  白|흑  {0}  VS  {1}  백|Noir  {0}  VS  {1}  Blanc|Negro  {0}  VS  {1}  Blanco|Schwarz  {0}  VS  {1}  Weiß
+{0}行{1}列|Row {0}, column {1}|第{0}行第{1}列|{0}행 {1}열|Ligne {0}, colonne {1}|Fila {0}, columna {1}|Reihe {0}, Spalte {1}
+基本出現率  {0}|Base odds  {0}|基础出现率  {0}|기본 출현율  {0}|Probabilité de base  {0}|Probabilidad base  {0}|Grundchance  {0}
+黒 {0}|Black {0}|黑 {0}|흑 {0}|Noir {0}|Negro {0}|Schwarz {0}
+白 {0}|White {0}|白 {0}|백 {0}|Blanc {0}|Blanco {0}|Weiß {0}
+{0}のカスタマイズ|Customize {0}|自定义{0}|{0} 커스터마이즈|Personnaliser {0}|Personalizar {0}|{0} anpassen
+{0}のカスタム|Customize {0}|自定义{0}|{0} 커스텀|Personnaliser {0}|Personalizar {0}|{0} anpassen
+{0}を外す|Remove {0}|卸下{0}|{0} 해제|Retirer {0}|Quitar {0}|{0} ablegen
+カスタム解放！ {0}|New customization! {0}|自定义已解锁！{0}|커스텀 해금! {0}|Nouvelle personnalisation ! {0}|¡Nueva personalización! {0}|Neue Anpassung! {0}
+習得済み {0}種|{0} mastered|已掌握 {0} 种|{0}종 습득|{0} maîtrisées|{0} dominadas|{0} gemeistert
+ゴールは石の数|The goal: most pieces|目标：棋子数量|목표는 돌 개수|Objectif : le plus de pions|Objetivo: más fichas|Ziel: die meisten Steine
+黒と白が交互に手を進め、最後に自分の色の石が多い方が勝ち。CPU戦では黒が先手、ふたり対戦では先手の色を選べます。|Black and white take turns. Whoever has more pieces at the end wins. In CPU play black starts; in two-player mode choose who starts.|黑白轮流行动，结束时棋子多的一方获胜。人机对战黑方先行，双人对战可选先手。|흑과 백이 번갈아 두고 마지막에 돌이 많은 쪽이 승리합니다. CPU전은 흑 선공, 2인전은 선공 선택 가능.|Noir et blanc jouent à tour de rôle. Le plus de pions gagne. Contre l’IA, noir commence ; à deux, choisissez.|Negras y blancas alternan. Gana quien tenga más fichas al final. Contra CPU empiezan negras; entre dos, elige.|Schwarz und Weiß wechseln sich ab. Mehr Steine am Ende gewinnen. Gegen CPU beginnt Schwarz; zu zweit frei wählbar.
+挟んで裏返す|Bracket and flip|夹住并翻转|끼워 뒤집기|Encadrer et retourner|Encierra y voltea|Einschließen und wenden
+縦・横・斜めで相手の石を挟める空きマスに置きます。一度に複数の方向を挟んで裏返すこともできます。|Place in an empty square that brackets opposing pieces vertically, horizontally or diagonally. You can flip in several directions at once.|在能纵向、横向或斜向夹住敌棋的空格落子。可同时翻转多个方向。|세로, 가로, 대각선으로 상대 돌을 끼울 수 있는 빈칸에 놓습니다. 여러 방향을 동시에 뒤집을 수 있습니다.|Posez sur une case libre pour encadrer l’adversaire verticalement, horizontalement ou en diagonale. Plusieurs directions à la fois sont possibles.|Coloca en una casilla libre que encierre rivales vertical, horizontal o diagonalmente. Puedes voltear varias direcciones a la vez.|Setze auf ein freies Feld, das gegnerische Steine senkrecht, waagerecht oder diagonal einschließt. Mehrere Richtungen sind möglich.
+行をズラす|Shift a row|移动横行|행 밀기|Décaler une ligne|Desplaza una fila|Reihe verschieben
+左右にスワイプ、または矢印をタップすると横一列が1マス移動。移動した自分の石を起点に相手を挟むと裏返ります。|Swipe sideways or tap an arrow to shift a row one square. Opposing pieces bracketed from your moved pieces flip.|左右滑动或点击箭头，整行移动一格。以移动后的己棋为起点夹住敌棋即可翻转。|좌우 스와이프 또는 화살표 탭으로 한 행을 한 칸 이동합니다. 이동한 내 돌로 상대 돌을 끼우면 뒤집힙니다.|Balayez latéralement ou touchez une flèche pour décaler une ligne d’une case. Les pions encadrés depuis vos pions déplacés se retournent.|Desliza lateralmente o toca una flecha para mover una fila una casilla. Voltea rivales encerrados desde fichas desplazadas.|Wische seitlich oder tippe auf einen Pfeil, um eine Reihe um ein Feld zu verschieben. Eingeschlossene Gegnersteine werden gewendet.
+列と盤の端|Columns and edges|纵列与边缘|열과 보드 끝|Colonnes et bords|Columnas y bordes|Spalten und Ränder
+上下にもズラせます。石もスキルも端を越えると反対側へ戻ります。ただし、挟む判定は盤の端で止まります。|You can shift vertically too. Pieces and skills wrap around edges, but bracketing stops at the board edge.|也可上下移动。棋子和技能越过边缘后回到另一侧，但夹棋判定在边缘停止。|상하로도 밀 수 있습니다. 돌과 스킬은 끝을 넘어 반대편으로 돌아오지만 끼우기는 끝에서 멈춥니다.|Décalez aussi verticalement. Pions et compétences réapparaissent de l’autre côté, mais l’encadrement s’arrête au bord.|También puedes desplazar en vertical. Fichas y habilidades reaparecen al otro lado, pero el encierro se detiene en el borde.|Auch senkrecht verschieben. Steine und Fähigkeiten springen zum anderen Rand; Einschließen endet am Rand.
+残り2回とロック|Two shifts and lock|两次移动与锁定|남은 2회와 잠금|Deux décalages et verrou|Dos desplazamientos y bloqueo|Zwei Verschiebungen und Sperre
+ズラしは両者合わせて連続2回まで。直前の移動を逆に戻す手は禁止。石を置けば残り2回に回復し、双方とも置けない場合は動かせる列があれば1回追加されます。|Both players share two consecutive shifts. You cannot immediately reverse the last shift. Placing restores two shifts; if neither can place, an available shift is added.|双方共享连续两次移动，禁止立即逆转上一步。落子恢复两次移动，若双方都不能落子但仍可移动，则追加一次。|양쪽이 연속 2회 밀기를 공유합니다. 직전 이동을 되돌릴 수 없습니다. 돌을 놓으면 2회 회복하며 양쪽 모두 놓을 수 없고 이동 가능하면 1회 추가됩니다.|Deux décalages consécutifs partagés. Impossible d’inverser immédiatement le dernier. Une pose rétablit deux décalages ; si aucune pose n’est possible, un décalage disponible est ajouté.|Dos desplazamientos consecutivos compartidos. No se puede invertir el anterior. Colocar restaura dos; si nadie puede colocar, se añade un desplazamiento disponible.|Zwei gemeinsame Verschiebungen in Folge. Die vorige darf nicht sofort umgekehrt werden. Setzen stellt zwei wieder her; wenn keiner setzen kann, wird eine mögliche Verschiebung ergänzt.
+スキルが出現|Skills appear|技能出现|스킬 출현|Les compétences apparaissent|Aparecen habilidades|Fähigkeiten erscheinen
+空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは手番ごとの出現予告。チャーム装備者とCPUでは予告が変わることがあります。|Manually shift a line with empty squares to spawn a random skill there. NEXT previews the upcoming spawn for each turn. A player with charms and the CPU may see different previews.|手动移动有空格的行列，会在空格随机出现技能。右下NEXT预告当前回合的出现内容。装备护符的玩家和电脑预告可能不同。|빈칸이 있는 줄을 직접 밀면 그 줄에 스킬이 무작위로 출현합니다. 오른쪽 아래 NEXT는 차례별 예고이며 참 장착자와 CPU의 예고가 다를 수 있습니다.|Décalez une ligne avec des cases libres pour y faire apparaître une compétence aléatoire. NEXT annonce la prochaine apparition par tour ; talismans et IA peuvent différer.|Desplaza una línea con huecos para generar una habilidad al azar. NEXT anuncia la próxima aparición por turno. Amuletos y CPU pueden tener previsiones distintas.|Verschiebe eine Reihe mit freien Feldern, um dort eine zufällige Fähigkeit zu erzeugen. NEXT zeigt die nächste Erscheinung pro Zug; Talismane und CPU können sich unterscheiden.
+スキルを発動|Activate a skill|发动技能|스킬 발동|Activer une compétence|Activa una habilidad|Fähigkeit aktivieren
+合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。|Place legally on a skill to activate it. Tap an unavailable skill or hold a playable skill to read its details.|合法落子于技能格即发动。无法落子的技能点击查看，能落子的技能长按查看说明。|스킬에 합법적으로 돌을 놓으면 발동합니다. 놓을 수 없는 스킬은 탭, 가능한 스킬은 길게 눌러 설명을 봅니다.|Posez légalement sur une compétence pour l’activer. Touchez une compétence inaccessible, ou maintenez une jouable pour lire ses détails.|Coloca legalmente sobre una habilidad para activarla. Toca una no disponible o mantén pulsada una jugable para leer detalles.|Setze regelkonform auf eine Fähigkeit. Tippe auf eine nicht verfügbare oder halte eine spielbare Fähigkeit für Details.
+つながる連鎖|Chain reactions|连锁反应|연쇄 반응|Réactions en chaîne|Reacciones en cadena|Kettenreaktionen
+分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。|Clones or shifts that activate another skill create a chain. Automatic shifts cost no shared shifts. Activate a skill yourself to master it.|分身或移动触发其他技能时形成连锁。自动移动不消耗次数。自己发动技能即可在图鉴中掌握。|분신이나 이동으로 다른 스킬을 발동하면 연쇄됩니다. 자동 밀기는 횟수를 소비하지 않습니다. 직접 발동하면 도감에서 습득합니다.|Clones ou décalages déclenchant d’autres compétences créent une chaîne. Les décalages automatiques sont gratuits. Activez vous-même pour maîtriser.|Clones o desplazamientos que activan otras habilidades crean cadenas. Los movimientos automáticos no consumen turnos de desplazamiento. Activa tú para dominar.|Klone oder Verschiebungen, die weitere Fähigkeiten auslösen, bilden eine Kette. Automatische Verschiebungen kosten nichts. Selbst auslösen bedeutet meistern.
+NEXT版を使う|Use NEXT skills|使用NEXT版|NEXT판 사용|Utiliser NEXT|Usa NEXT|NEXT verwenden
+金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の基本出現率は全種類合わせて5％。駒の効果によって増減します。|Place on a gold N card, flip, then choose a glowing piece. For position-based skills select your own; for board shifts and similar skills select an opponent’s. Base NEXT odds total 5%; charms can modify them.|在金色N牌落子翻转后选择一枚发光棋子。位置相关技能选己棋，全盘移动等选敌棋。NEXT基础总出现率为5%，护符可调整。|금색 N 카드에 놓고 뒤집은 후 빛나는 돌을 선택합니다. 위치 관련 스킬은 내 돌, 전체 이동 등은 상대 돌을 선택합니다. NEXT 기본 총 출현율은 5%이며 참으로 조정됩니다.|Posez sur une carte N dorée, retournez puis choisissez un pion lumineux. Votre pion pour les compétences de position, celui de l’adversaire pour les décalages globaux. NEXT : 5 % au total, modulables par talismans.|Coloca en una carta N dorada, voltea y elige una ficha luminosa. Propia para habilidades de posición, rival para desplazamientos globales. Probabilidad NEXT total: 5%, modificable por amuletos.|Setze auf eine goldene N-Karte, wende und wähle einen leuchtenden Stein. Eigener für ortsbezogene Fähigkeiten, gegnerischer für Feldverschiebungen. NEXT insgesamt 5 %, Talismane ändern dies.
+虹駒は特別|Rainbow pieces|特殊彩虹棋|특별한 무지개 돌|Pions arc-en-ciel|Fichas arcoíris|Regenbogensteine
+虹駒は4％で出現。どちらの色でも挟む端に使えますが、裏返し・消去・得点の対象外です。自分の通常石が0枚なら負けです。|Rainbow pieces spawn at 4%. Either color can use them as a bracket endpoint. They cannot be flipped, erased or scored. Having no regular pieces means defeat.|彩虹棋出现率4%。双方均可作为夹棋端点，但不可翻转、消除或计分。普通己棋为零则败。|무지개 돌 출현율은 4%입니다. 양쪽 모두 끼우는 끝으로 사용 가능하지만 뒤집기, 제거, 점수에서 제외됩니다. 일반 돌이 0개면 패배합니다.|Les pions arc-en-ciel apparaissent à 4 %. Les deux couleurs peuvent les utiliser pour encadrer. Ni retournables, ni effaçables, ni comptés. Sans pion normal, vous perdez.|Las fichas arcoíris aparecen al 4%. Ambos colores pueden usarlas para encerrar. No se voltean, borran ni puntúan. Sin fichas normales, pierdes.|Regenbogensteine erscheinen zu 4 %. Beide Farben können sie einschließen lassen. Sie werden nicht gewendet, gelöscht oder gewertet. Ohne normale Steine verlierst du.
+盤サイズとアシスト|Board size and assist|棋盘大小与辅助|보드 크기와 어시스트|Taille et assistance|Tamaño y ayuda|Feldgröße und Assistenz
+新規対局は6×6と8×8。アシストありは置けるマスと矢印を表示し、なしは盤を広げて操作できます。CPU戦で6×6に勝つと8×8が解放されます。|Play on 6×6 or 8×8. Assist shows legal squares and arrows; disabling it expands the board. Win on 6×6 vs CPU to unlock 8×8.|新对局提供6×6和8×8。辅助显示合法格和箭头，关闭后扩大棋盘。人机6×6获胜后解锁8×8。|새 대국은 6×6과 8×8입니다. 어시스트는 놓을 칸과 화살표를 표시하고 끄면 보드가 넓어집니다. CPU 6×6 승리로 8×8 해금.|Jouez en 6×6 ou 8×8. L’assistance affiche cases et flèches ; désactivée, le plateau grandit. Gagnez en 6×6 contre l’IA pour débloquer 8×8.|Juega en 6×6 u 8×8. La ayuda muestra casillas válidas y flechas; desactivarla amplía el tablero. Gana 6×6 contra CPU para desbloquear 8×8.|Spiele 6×6 oder 8×8. Assistenz zeigt gültige Felder und Pfeile; ohne sie ist das Feld größer. Gewinne 6×6 gegen CPU für 8×8.
+パスと決着|Passing and the end|跳过与结束|패스와 종료|Passe et fin|Pases y final|Passen und Ende
+置くこともズラすこともできなければ自動パス。盤が埋まる、双方とも動けない、または片方の石が0枚になった時点で決着です。|If you can neither place nor shift, you automatically pass. The game ends when the board is full, neither can move, or one side has zero pieces.|无法落子或移动时自动跳过。棋盘填满、双方无法行动或一方棋子为零时结束。|놓기와 밀기 모두 불가능하면 자동 패스합니다. 보드가 가득 차거나 양쪽 모두 움직일 수 없거나 한쪽 돌이 0개면 종료합니다.|Sans pose ni décalage possible, vous passez automatiquement. Fin si le plateau est plein, aucun joueur ne peut jouer, ou un camp n’a plus de pions.|Si no puedes colocar ni desplazar, pasas automáticamente. Termina si el tablero se llena, nadie puede mover o un lado no tiene fichas.|Wenn weder Setzen noch Verschieben möglich ist, passt du automatisch. Ende bei vollem Feld, keinem möglichen Zug oder null Steinen einer Seite.
+朱金|Vermilion Gold|朱金|주금|Or vermillon|Oro bermellón|Zinnobergold
+版画駒|Woodblock|版画棋|판화 돌|Gravure|Grabado|Holzschnitt
+墨・生成り|Ink & Ivory|墨与本白|먹·아이보리|Encre et ivoire|Tinta y marfil|Tusche & Elfenbein
+木目|Woodgrain|木纹|나뭇결|Veines du bois|Veta de madera|Holzmaserung
+虹色|Rainbow|彩虹色|무지개|Arc-en-ciel|Arcoíris|Regenbogen
+氷青|Ice blue|冰蓝|아이스 블루|Bleu glacier|Azul hielo|Eisblau
+黒曜石|Obsidian|黑曜石|흑요석|Obsidienne|Obsidiana|Obsidian
+深緑|Forest green|深绿|딥 그린|Vert forêt|Verde bosque|Waldgrün
+シェブロン|Chevron|山形纹|셰브론|Chevron|Chevron|Chevron
+濃藍・淡藍|Deep & pale indigo|深蓝与浅蓝|진한 쪽빛·연한 쪽빛|Indigo foncé et pâle|Índigo oscuro y claro|Dunkel- & Hellindigo
+白黒|Monochrome|黑白|흑백|Monochrome|Monocromo|Monochrom
+日輪|Sun disc|日轮|태양륜|Disque solaire|Disco solar|Sonnenscheibe
+桜|Sakura|樱花|벚꽃|Sakura|Sakura|Sakura
+紅・薄紅|Crimson & blush|绯红与浅红|진홍·연홍|Carmin et rose|Carmesí y rosa|Karmin & Rosa
+陶器|Ceramic|陶瓷|도자기|Céramique|Cerámica|Keramik
+青海波|Seigaiha|青海波|청해파|Seigaiha|Seigaiha|Seigaiha
+藍|Indigo|靛蓝|쪽빛|Indigo|Índigo|Indigo
+深緑・白緑|Forest & mint|墨绿与薄绿|진녹·민트|Forêt et menthe|Bosque y menta|Waldgrün & Minze
+ライン|Lines|线纹|라인|Lignes|Líneas|Linien
+市松|Checker|市松纹|체커|Damier|Damas|Schachmuster
+雷神|Raijin|雷神|뇌신|Raijin|Raijin|Raijin
+翡翠|Jade|翡翠|비취|Jade|Jade|Jade
+風神|Fūjin|风神|풍신|Fūjin|Fūjin|Fūjin
+金属|Metal|金属|금속|Métal|Metal|Metall
+焦茶・黄金|Umber & gold|深褐与黄金|고동·황금|Brun et or|Marrón y oro|Braun & Gold
+石畳|Cobblestone|石板路|돌길|Pavés|Adoquines|Pflasterstein
+風巻|Wind swirl|风卷|바람 소용돌이|Tourbillon|Remolino|Windwirbel
+ネオン|Neon|霓虹|네온|Néon|Neón|Neon
+富士紋|Fuji crest|富士纹|후지 문양|Emblème Fuji|Emblema Fuji|Fuji-Wappen
+龍鱗|Dragon scales|龙鳞|용비늘|Écailles de dragon|Escamas de dragón|Drachenschuppen
+紫紺・藤|Violet & wisteria|紫绀与藤紫|자주·등나무|Violet et glycine|Violeta y glicinia|Violett & Glyzinie
+紫水晶|Amethyst|紫水晶|자수정|Améthyste|Amatista|Amethyst
+月紋|Moon crest|月纹|달 문양|Emblème lunaire|Emblema lunar|Mondwappen
+寄木|Marquetry|寄木|쪽모이|Marqueterie|Marquetería|Intarsie
+砂岩|Sandstone|砂岩|사암|Grès|Arenisca|Sandstein
+ダイヤ|Diamond|钻石|다이아|Diamant|Diamante|Diamant
+月蝕|Lunar eclipse|月食|월식|Éclipse lunaire|Eclipse lunar|Mondfinsternis
+夕映え|Sunset glow|晚霞|노을|Lueur du crépuscule|Resplandor del ocaso|Abendglühen
+水晶|Crystal|水晶|수정|Cristal|Cristal|Kristall
+深夜|Midnight|深夜|한밤|Minuit|Medianoche|Mitternacht
+トライアングル|Triangle|三角纹|트라이앵글|Triangle|Triángulo|Dreieck
+墨色|Ink black|墨色|먹색|Noir d’encre|Negro tinta|Tuschschwarz
+墨流|Ink flow|墨流|먹의 흐름|Flux d’encre|Flujo de tinta|Tuschefluss
+藍波|Indigo wave|蓝波|쪽빛 파도|Vague indigo|Ola índigo|Indigowelle
+錆金|Patina gold|锈金|녹슨 금|Or patiné|Oro patinado|Patinagold
+翠竹|Green bamboo|翠竹|푸른 대나무|Bambou vert|Bambú verde|Grüner Bambus
+夜桜|Night sakura|夜樱|밤 벚꽃|Sakura nocturne|Sakura nocturna|Nacht-Sakura
+鉄紋|Iron crest|铁纹|철 문양|Emblème de fer|Emblema de hierro|Eisenwappen
+砂紋|Sand ripples|砂纹|모래 물결|Ondulations de sable|Ondas de arena|Sandwellen
+紫霞|Violet mist|紫霞|보랏빛 안개|Brume violette|Niebla violeta|Violetter Nebel
+紅蓮|Crimson lotus|红莲|홍련|Lotus écarlate|Loto carmesí|Roter Lotus
+雪夜|Snowy night|雪夜|눈 내린 밤|Nuit enneigée|Noche nevada|Schneenacht
+雷霆|Thunderbolt|雷霆|천둥|Foudre|Rayo|Donnerschlag
+富嶽|Mount Fuji|富岳|후지산|Mont Fuji|Monte Fuji|Fujiberg
+日蝕|Solar eclipse|日食|일식|Éclipse solaire|Eclipse solar|Sonnenfinsternis
+若葉紋|Fresh leaf|嫩叶纹|새잎 문양|Jeune feuille|Hoja joven|Junges Blatt
+風車|Windmill|风车|풍차|Moulin|Molino|Windrad
+朱印|Red seal|朱印|주인|Sceau rouge|Sello rojo|Rotes Siegel
+黒曜の欠片|Obsidian shard|黑曜碎片|흑요석 조각|Fragment d’obsidienne|Esquirla de obsidiana|Obsidiansplitter
+連札|Link talisman|连札|연결 부적|Talisman de lien|Talismán de enlace|Verbindungstalisman
+彩珠|Color bead|彩珠|채색 구슬|Perle colorée|Cuenta de color|Farbperle
+風切|Wind cutter|破风|바람 가르기|Tranche-vent|Cortaviento|Windschneider
+星砂|Star sand|星砂|별 모래|Sable d’étoile|Arena estelar|Sternensand
+白黒鈴|Twin bells|黑白铃|흑백 방울|Cloches jumelles|Campanas gemelas|Zwillingsglocken
+分身札|Clone talisman|分身札|분신 부적|Talisman clone|Talismán clon|Klon-Talisman
+風雷の紐|Storm cord|风雷之绳|풍뢰 끈|Cordon d’orage|Cordón de tormenta|Sturmschnur
+墨刃|Ink blade|墨刃|먹 칼날|Lame d’encre|Hoja de tinta|Tuscheklinge
+印籠|Inrō|印笼|인롱|Inrō|Inrō|Inrō
+双門|Twin gates|双门|쌍문|Portes jumelles|Puertas gemelas|Zwillingstore
+渦紋|Vortex crest|涡纹|소용돌이 문양|Emblème vortex|Emblema vórtice|Wirbelwappen
+玉響|Jewel echo|玉响|옥의 울림|Écho de jade|Eco de joya|Juwelenecho
+千鳥|Chidori|千鸟|치도리|Chidori|Chidori|Chidori
+双珠|Twin beads|双珠|쌍구슬|Perles jumelles|Cuentas gemelas|Zwillingsperlen
+龍紋|Dragon crest|龙纹|용 문양|Emblème dragon|Emblema dragón|Drachenwappen
+方陣|Square formation|方阵|방진|Formation carrée|Formación cuadrada|Quadratformation
+天雷|Sky thunder|天雷|천뢰|Tonnerre céleste|Trueno celeste|Himmelsdonner
+神風|Divine wind|神风|신풍|Vent divin|Viento divino|Götterwind
+龍王|Dragon king|龙王|용왕|Roi dragon|Rey dragón|Drachenkönig
+星喰|Star eater|噬星|별 포식자|Dévoreur d’étoiles|Devorador de estrellas|Sternenfresser
+月の双生|Moon twins|月之双生|달의 쌍둥이|Jumeaux lunaires|Gemelos lunares|Mondzwillinge
+CPU同士の対局を観戦中|Watching a CPU match|正在观看电脑对决|CPU끼리 대국 관전 중|Observation d’une partie IA|Viendo una partida CPU|CPU-Partie ansehen
+相手の石を挟めるマスをタップ|Tap a square that brackets opposing pieces|点击可夹住敌棋的格子|상대 돌을 끼울 수 있는 칸 탭|Touchez une case qui encadre l’adversaire|Toca una casilla que encierre rivales|Tippe auf ein Feld, das Gegner einschließt
+黒が先手です|Black starts|黑方先手|흑 선공입니다|Noir commence|Empiezan negras|Schwarz beginnt
+白が先手です|White starts|白方先手|백 선공입니다|Blanc commence|Empiezan blancas|Weiß beginnt
+金枠のNに置くと、発動する石を選べます|Place on a gold N to choose the target piece|在金框N落子可选择发动棋子|금색 N에 놓으면 발동할 돌을 선택합니다|Posez sur un N doré pour choisir le pion cible|Coloca en N dorada para elegir la ficha objetivo|Setze auf goldenes N zum Zielwählen
+右下が虹駒・NEXTのときは連携なし|No link if the preview is Rainbow or NEXT|右下预告为彩虹或NEXT时无联动|오른쪽 아래가 무지개 또는 NEXT면 연계 없음|Pas de liaison si l’aperçu est arc-en-ciel ou NEXT|Sin enlace si la previsión es arcoíris o NEXT|Keine Verknüpfung bei Regenbogen oder NEXT
+盤上のNEXTに置いて、光る石を選択|Place on NEXT, then select a glowing piece|落在NEXT后选择发光棋子|NEXT에 놓고 빛나는 돌 선택|Posez sur NEXT puis choisissez un pion lumineux|Coloca en NEXT y elige una ficha luminosa|Setze auf NEXT, dann einen leuchtenden Stein wählen
+稲妻マークに置くと、自分の石でNEXT発動|Place on the lightning mark to activate NEXT with your piece|落在闪电标记上以己棋发动NEXT|번개 표식에 놓고 내 돌로 NEXT 발동|Posez sur l’éclair pour activer NEXT avec votre pion|Coloca en el rayo para activar NEXT con tu ficha|Setze auf Blitz, um NEXT mit eigenem Stein zu aktivieren
+石を置くと、また2回ズラせます|Place a piece to restore two shifts|落子后再次获得两次移动|돌을 놓으면 다시 2회 밀 수 있습니다|Posez un pion pour retrouver deux décalages|Coloca una ficha para recuperar dos movimientos|Setzen stellt zwei Verschiebungen wieder her
+虹駒は得点外。通常の石が0枚で負け|Rainbow pieces do not score. Zero normal pieces means defeat.|彩虹棋不计分，普通己棋为零则败|무지개 돌은 점수 제외. 일반 돌 0개면 패배|Arc-en-ciel hors score. Aucun pion normal = défaite.|Arcoíris no puntúa. Sin fichas normales, pierdes.|Regenbogen zählt nicht. Null normale Steine bedeutet Niederlage.
+置けないスキルはタップ、置けるものは長押し|Tap unavailable skills; hold playable skills|不能落子的技能点击，能落子的长按|놓을 수 없는 스킬은 탭, 가능한 스킬은 길게 누르기|Toucher compétence inaccessible, maintenir compétence jouable|Toca habilidades no disponibles; mantén las jugables|Nicht verfügbare Fähigkeiten tippen, spielbare halten
+光るマスに置くか、矢印でズラす|Place on a glowing square or shift with arrows|在发光格落子或使用箭头移动|빛나는 칸에 놓거나 화살표로 밀기|Posez sur une case lumineuse ou décalez avec les flèches|Coloca en casilla luminosa o desplaza con flechas|Auf leuchtendes Feld setzen oder mit Pfeilen verschieben
+タップで置く・スワイプでズラす|Tap to place · Swipe to shift|点击落子 · 滑动移动|탭으로 놓기 · 스와이프로 밀기|Toucher pour poser · Balayer pour décaler|Toca para colocar · Desliza para mover|Tippen zum Setzen · Wischen zum Verschieben
+最新の保存を読み込めず、前回の保存から復元しました。|Latest save could not be loaded. Restored the previous save.|无法读取最新存档，已恢复上次存档。|최근 저장을 읽지 못해 이전 저장을 복원했습니다.|Dernière sauvegarde illisible. Précédente restaurée.|No se pudo cargar el último guardado. Se restauró el anterior.|Letzter Spielstand nicht lesbar. Vorheriger wiederhergestellt.
+保存を読み込めませんでした。元のデータを別に保管し、新しい対局を開始します。|Save could not be loaded. Original data is retained separately; starting a new match.|无法读取存档。原始数据另行保留，开始新对局。|저장을 읽지 못했습니다. 원본 데이터를 따로 보관하고 새 대국을 시작합니다.|Sauvegarde illisible. Données originales conservées à part ; nouvelle partie.|No se pudo cargar. Se conserva el original por separado y se inicia una nueva partida.|Spielstand nicht lesbar. Original separat gesichert; neue Partie beginnt.
+観戦した対局は戦績・図鑑・習得に加算されません。|Watched matches do not count toward stats, collection or mastery.|观战对局不计入战绩、图鉴或掌握。|관전 대국은 전적, 도감, 습득에 반영되지 않습니다.|Les parties observées ne comptent pas pour les statistiques, la collection ou la maîtrise.|Las partidas observadas no cuentan para estadísticas, colección ni dominio.|Beobachtete Partien zählen nicht für Statistik, Sammlung oder Meisterung.
+それぞれ外見を選べます。出現率は標準です。|Each player can choose their appearance. Spawn odds are standard.|双方可选择外观，出现率为标准值。|각자 외형을 선택할 수 있습니다. 출현율은 기본입니다.|Chaque joueur choisit son apparence. Probabilités standard.|Cada jugador elige apariencia. Probabilidades estándar.|Jeder wählt sein Aussehen. Standardchancen.
+ミッションクリア、または通常対局でスキルの出現・習得を増やすと外見が解放されます。|Unlock appearances by clearing missions or discovering and mastering skills in regular play.|完成任务或在普通对局发现、掌握技能，可解锁外观。|미션 클리어 또는 일반 대국에서 스킬 출현·습득을 늘리면 외형 해금.|Débloquez des apparences avec les missions ou en découvrant et maîtrisant des compétences en partie normale.|Desbloquea apariencias con misiones o descubriendo y dominando habilidades en partidas normales.|Schalte Aussehen durch Missionen oder Entdecken und Meistern im normalen Spiel frei.
+次の1P対局で自分のズラしに反映されます。|Applies to your shifts in the next 1P match.|将在下一场单人对局中影响己方移动。|다음 1P 대국에서 내 밀기에 반영됩니다.|S’applique à vos décalages lors de la prochaine partie solo.|Se aplica a tus desplazamientos en la siguiente partida 1P.|Gilt für deine Verschiebungen in der nächsten Einzelpartie.
+通常対局の戦績・図鑑には影響しません|Does not affect regular match stats or collection|不影响普通对局战绩与图鉴|일반 대국 전적과 도감에는 영향 없음|Sans effet sur les statistiques ou la collection normales|No afecta estadísticas ni colección normales|Kein Einfluss auf normale Statistik oder Sammlung
+前のミッションをクリアしてください|Clear the previous mission first|请先完成上一任务|이전 미션을 먼저 클리어하세요|Terminez d’abord la mission précédente|Completa primero la misión anterior|Schließe zuerst die vorherige Mission ab
+自分の手でスキルを発動すると、ここに並びます。|Skills you activate yourself appear here.|自己发动的技能显示在这里。|직접 발동한 스킬이 여기에 표시됩니다.|Vos compétences activées apparaissent ici.|Las habilidades que activas aparecen aquí.|Selbst ausgelöste Fähigkeiten erscheinen hier.
+対局でスキルが出現すると、ここに並びます。|Skills that appear in matches are listed here.|对局中出现的技能显示在这里。|대국에서 출현한 스킬이 여기에 표시됩니다.|Les compétences apparues en partie s’affichent ici.|Las habilidades que aparecen en partidas se listan aquí.|In Partien erschienene Fähigkeiten werden hier angezeigt.
+カード右上で通常版とNEXT版を切り替え|Switch between base and NEXT at the card’s upper right|在卡片右上切换普通版与NEXT版|카드 오른쪽 위에서 일반판과 NEXT판 전환|Alternez version normale et NEXT en haut à droite|Cambia entre normal y NEXT arriba a la derecha|Oben rechts zwischen Basis und NEXT wechseln
+通常版に切り替え|Switch to base|切换普通版|일반판으로 전환|Passer à la version normale|Cambiar a versión normal|Zur Basis wechseln
+NEXT版に切り替え|Switch to NEXT|切换NEXT版|NEXT판으로 전환|Passer à NEXT|Cambiar a NEXT|Zu NEXT wechseln
+左右にスワイプしてページを切り替え|Swipe left or right to change pages|左右滑动切换页面|좌우 스와이프로 페이지 전환|Balayez pour changer de page|Desliza para cambiar de página|Wischen zum Seitenwechsel
+クラシックはスキルなしで、ズラしあり／なしの2種類。|Classic has no skills and two variants: with or without shifts.|经典模式无技能，有移动与无移动两种。|클래식은 스킬 없이 밀기 있음·없음 두 종류입니다.|Classique sans compétences, avec ou sans décalage.|Clásico sin habilidades, con o sin desplazamientos.|Klassisch ohne Fähigkeiten, mit oder ohne Verschiebungen.
+1操作で、どこまで行ける？|How far can one move take you?|一次操作能走多远？|한 번의 조작으로 어디까지?|Jusqu’où en un geste ?|¿Hasta dónde con un gesto?|Wie weit mit einem Zug?
+本編とは別の、短いスコアアタック。|Short score challenges apart from main play.|与主模式独立的短时分数挑战。|본편과 별개의 짧은 점수 도전.|Courts défis de score hors jeu principal.|Desafíos breves de puntuación independientes.|Kurze Punktjagd abseits des Hauptspiels.
+スワイプで増える駒を3つ並べて消す|Swipe to add pieces and match three|滑动增加棋子，连成三个消除|스와이프로 늘어난 돌 3개를 맞춰 제거|Balayez pour ajouter et aligner trois pions|Desliza para añadir y juntar tres fichas|Wischen, Steine hinzufügen und drei kombinieren
+自動で動く光った駒をタップ|Tap the glowing moving piece|点击自动移动的发光棋子|자동 이동하는 빛나는 돌 탭|Touchez le pion lumineux en mouvement|Toca la ficha luminosa móvil|Tippe auf den bewegten leuchtenden Stein
+盤がいっぱいになりました。|The board is full.|棋盘已满。|보드가 가득 찼습니다.|Le plateau est plein.|El tablero está lleno.|Das Feld ist voll.
+列や行をスワイプしてズラそう|Swipe rows or columns to shift|滑动行列进行移动|행과 열을 스와이프로 밀기|Balayez les lignes ou colonnes|Desliza filas o columnas|Reihen oder Spalten wischen
+1スワイプで1個追加。縦横3個以上で消去。手数が伸びるほど種類が増えます。点線が次の出現位置です。|One piece per swipe. Match three or more in a row or column to remove them. More types appear as moves increase. Dotted outline marks the next spawn.|每滑动一次增加一枚棋子，横竖三个以上即可消除。步数越多种类越多，虚线标记下个出现位置。|스와이프당 돌 하나 추가. 가로·세로 3개 이상 제거. 수가 늘수록 종류가 증가합니다. 점선은 다음 출현 위치입니다.|Un pion par balayage. Alignez trois pions ou plus. Plus de types avec les coups. Les pointillés indiquent la prochaine apparition.|Una ficha por deslizamiento. Junta tres o más en línea. Más tipos con más jugadas. El contorno punteado indica la próxima aparición.|Ein Stein pro Wischen. Drei oder mehr in Reihe oder Spalte entfernen. Mehr Typen mit mehr Zügen. Gestrichelte Linie zeigt das nächste Feld.
+盤が自動でズレる。光る星の駒だけをタップ！|The board shifts automatically. Tap only the glowing star!|棋盘自动移动，只点击发光星形棋子！|보드가 자동으로 밀립니다. 빛나는 별 돌만 탭!|Le plateau bouge seul. Touchez uniquement l’étoile lumineuse !|El tablero se mueve solo. ¡Toca solo la estrella luminosa!|Das Feld verschiebt sich automatisch. Tippe nur auf den leuchtenden Stern!
+光った星の駒をタップ|Tap the glowing star piece|点击发光星形棋子|빛나는 별 돌 탭|Touchez l’étoile lumineuse|Toca la estrella luminosa|Leuchtenden Stern antippen
+成功すると駒が増え、ズレる速さも上がります。ミスタップか時間切れで終了。|Each success adds pieces and increases shift speed. A wrong tap or timeout ends the game.|成功后棋子增加且移动加速，误触或超时结束。|성공할수록 돌과 이동 속도가 증가합니다. 오탭 또는 시간 초과 시 종료.|Chaque succès ajoute des pions et accélère le décalage. Erreur ou délai expiré : fin.|Cada acierto añade fichas y aumenta la velocidad. Error o tiempo agotado: fin.|Jeder Treffer fügt Steine hinzu und erhöht das Tempo. Fehltipp oder Zeitablauf beendet das Spiel.
+広告とプライバシー|Ads & Privacy|广告与隐私|광고 및 개인정보|Publicité et confidentialité|Anuncios y privacidad|Werbung & Datenschutz
+購入を復元|Restore purchases|恢复购买|구매 복원|Restaurer les achats|Restaurar compras|Käufe wiederherstellen
+プライバシー設定|Privacy settings|隐私设置|개인정보 설정|Paramètres de confidentialité|Privacidad|Datenschutzeinstellungen
+広告の同意設定を確認|Review ad consent|检查广告同意设置|광고 동의 설정 확인|Vérifier le consentement publicitaire|Revisar consentimiento de anuncios|Werbeeinwilligung prüfen
+広告解除済み|Ads removed|已移除广告|광고 제거됨|Publicités supprimées|Anuncios eliminados|Werbung entfernt
+シェア|Share|分享|공유|Partager|Compartir|Teilen
+"""#
+}
