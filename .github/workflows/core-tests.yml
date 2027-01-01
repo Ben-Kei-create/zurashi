@@ -16,3 +16,12 @@ jobs:
           swift --version
           swiftc -O -assert-config Debug zurashi/Game.swift Tests/main.swift -o /tmp/zurashi-tests
           /tmp/zurashi-tests
+  ios-build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS simulator app
+        run: |
+          xcodebuild -version
+          xcodebuild -project zurashi.xcodeproj -scheme zurashi -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
