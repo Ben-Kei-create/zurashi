@@ -234,7 +234,6 @@ struct FeatureView: View {
     @State private var speed = 1.0
     @State private var practiceComplete = false
     @State private var showingPractice = false
-    @State private var showingMoves = false
     @State private var ready = false
 
     var done:Bool { index == moments.count }
@@ -273,18 +272,14 @@ struct FeatureView: View {
                     Text(tutorial ? "逆転レッスン" : "REPLAY").font(.lubri(24,relativeTo:.title2))
                     Spacer()
                     if !tutorial {
-                        Button("棋譜") { showingMoves = true }.disabled(playback.busy)
-                            .frame(minWidth:44,minHeight:44)
-                        Menu {
-                            Picker("再生速度",selection:$speed) {
-                                Text("0.5倍").tag(0.5)
-                                Text("1倍").tag(1.0)
-                                Text("2倍").tag(2.0)
-                            }
+                        Button {
+                            speed = speed == 1 ? 2 : speed == 2 ? 0.5:1
+                            playback.effects.pop()
                         } label: {
                             Text(speed == 0.5 ? "0.5×" : speed == 1 ? "1×" : "2×")
                                 .monospacedDigit().frame(minWidth:44,minHeight:44)
-                        }.accessibilityIdentifier("replaySpeed")
+                        }.buttonStyle(.plain).accessibilityIdentifier("replaySpeed")
+                            .accessibilityLabel("再生速度").accessibilityValue(speed == 0.5 ? "0.5倍" : speed == 1 ? "1倍" : "2倍")
                     }
                     Button(tutorial && !done ? "スキップ" : "閉じる"){dismiss()}.frame(height:44)
                 }.padding(.horizontal)
@@ -328,49 +323,28 @@ struct FeatureView: View {
                             Button(index == n ? "一手再生" : "もう一度") {
                                 begin(n,n+1)
                             }.disabled(playback.busy)
-                            Button(index == moments.count ? "全手再生" : "続きへ") {
+                            Button(index == moments.count ? "REPLAY" : "続きへ") {
                                 featuring = false
                                 begin(done ? 0 : index,moments.count,continuous:true)
                             }.disabled(playback.busy)
                         } else if playback.busy && continuous {
                             Button("一時停止"){ endIndex = index + 1 }
                         } else {
-                            Button("前の手"){seek(index-1)}.disabled(index==0 || playback.busy)
+                            Button { seek(index-1); playback.effects.pop() } label: {
+                                MenuEmblem(name:"chevron.left").frame(width:24,height:24).frame(width:44,height:44)
+                            }.disabled(index==0 || playback.busy).accessibilityLabel("前の手")
                             Button(done ? "最初から" : "連続再生"){
                                 begin(done ? 0:index,moments.count, continuous:true)
                             }.disabled(playback.busy)
-                            Button("次の手"){begin(index,index+1)}.disabled(done || playback.busy)
+                            Button { begin(index,index+1) } label: {
+                                MenuEmblem(name:"chevron.right").frame(width:24,height:24).frame(width:44,height:44)
+                            }.disabled(done || playback.busy).accessibilityLabel("次の手")
                         }
                     }.buttonStyle(.bordered).frame(height:44)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.bottom,8)
         }
         .font(.lubri(18)).foregroundStyle(ivory).background { Paper() }.tint(neon)
-        .sheet(isPresented:$showingMoves) {
-            NavigationStack {
-                List(moments.indices,id:\.self) { n in
-                    Button {
-                        featuring = false
-                        seek(n)
-                        showingMoves = false
-                    } label: {
-                        HStack {
-                            Text("\(n+1)手目").foregroundStyle(neon)
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(moments[n].moveLabel).foregroundStyle(ivory)
-                                Text(moments[n].replaySummary).font(.lubri(15))
-                                    .foregroundStyle(moments[n].comebackCaption == nil ? ivory.opacity(0.72) : neon)
-                            }
-                            if spotlight == n { Image(systemName:"star.fill").accessibilityLabel("見せ場") }
-                            Spacer()
-                            if n == index { Image(systemName:"play.fill") }
-                        }.lineLimit(1).minimumScaleFactor(0.7)
-                    }.accessibilityIdentifier("replayMove\(n+1)").accessibilityHint("この手の直前へ移動")
-                }.scrollContentBackground(.hidden).background { Paper() }
-                    .navigationTitle("棋譜")
-                    .toolbar { Button("閉じる") { showingMoves = false } }
-            }.tint(neon).preferredColorScheme(.dark)
-        }
         .onAppear {
             guard !ready else { return }
             ready = true

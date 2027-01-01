@@ -655,8 +655,12 @@ private struct MatchScreen: View {
                         Image(systemName:assisted ? "eye.fill" : "eye.slash")
                             .frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("アシスト")
+                    Button(action:undoMove) {
+                        MenuEmblem(name:"arrow.counterclockwise").frame(width:23,height:23)
+                            .frame(minWidth:44,minHeight:44)
+                    }.accessibilityLabel("1手戻る").disabled(!canUndoMove)
                     Button { menu = true } label: {
-                        Image(systemName:"pause.fill").frame(minWidth:44,minHeight:44)
+                        MenuEmblem(name:"gearshape.fill").frame(width:26,height:26).frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("設定").disabled(busy)
                 }.buttonStyle(.plain)
             }.frame(maxWidth:.infinity)
@@ -675,8 +679,8 @@ private struct MatchScreen: View {
                 .frame(width:w*0.57).frame(width:w,height:headerHeight)
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
-                        Image(systemName:"pause.fill").font(.title3).frame(width:44,height:44)
-                    }.disabled(busy && !spectating).accessibilityLabel("メニュー")
+                        MenuEmblem(name:"gearshape.fill").frame(width:29,height:29).frame(width:44,height:44)
+                    }.disabled(busy && !spectating).accessibilityLabel("設定")
                 }
                 .overlay(alignment:.leading) {
                     if board.size >= 6 {
@@ -762,20 +766,37 @@ private struct MatchScreen: View {
                         Text(spectatorSpeed == 1 ? "1×":"2×").monospacedDigit().foregroundStyle(neon)
                     }.accessibilityLabel("観戦速度").accessibilityValue(spectatorSpeed == 1 ? "標準":"2倍")
                 } else {
-                    Button {menu = true} label: {
-                        Text(archive.active.modeLabel).lineLimit(1).minimumScaleFactor(0.65)
-                    }
+                    Text(archive.active.modeLabel).lineLimit(1).minimumScaleFactor(0.65)
                 }
                 Spacer()
-                if !archive.active.moves.isEmpty && (!spectating || spectatorPaused && !busy) {
-                    Button { show(archive.active,highlight:false,last:true) } label: {
-                        Image(systemName:"gobackward").frame(width:44,height:44)
-                    }.accessibilityLabel("直前の一手を再生")
+                if !spectating {
+                    Button(action:undoMove) {
+                        MenuEmblem(name:"arrow.counterclockwise").frame(width:26,height:26)
+                            .frame(width:44,height:44)
+                    }.buttonStyle(.plain).accessibilityLabel("1手戻る").disabled(!canUndoMove)
+                        .opacity(canUndoMove ? 1:0.28)
                 }
-                Button("設定・戦績"){ menu = true }.accessibilityLabel("設定・戦績").lineLimit(1).minimumScaleFactor(0.7)
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
+    }
+    private var canUndoMove:Bool {
+        !spectating && !busy && !turns.finished && !cpuTurn &&
+            (archive.active.pendingLanding != nil || archive.active.moves.count > (archive.active.playsWhite ? 1:0))
+    }
+    private func undoMove() {
+        guard canUndoMove,archive.undoActive() else { return }
+        let history = archive.active.timeline()
+        linkOrigin = nil
+        animatingNext = nil
+        playback.explain(nil)
+        playback.frame = nil
+        playback.board = history.last?.frames.last?.after ?? archive.active.initialBoard
+        turns = history.last?.after ?? archive.active.initialTurn
+        best = archive.active.personalBest(in:history)
+        note = ""
+        playback.effects.pop()
+        save()
     }
     private func nextBox(_ w:CGFloat) -> some View {
         let skill = playback.autoDeal ?? animatingNext ?? board.nextSkill(for:turn)
@@ -908,7 +929,7 @@ private struct MatchScreen: View {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]
-                        ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) }, showPeak:{ show(r,highlight:true) })
+                        ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) })
                     }
                 }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("設定").toolbar { Button("戻る"){ if atTitle && titleDestination == .settings { closeTitleDestination() } else { menu = false } } }
@@ -1189,8 +1210,10 @@ private struct MissionScreen: View {
     }
     private func missionRow(_ index:Int) -> some View {
         HStack {
-            Image(systemName:progress.isCleared(index) ? "checkmark.circle.fill" : progress.canPlay(index) ? "play.circle" : "lock.fill")
-                .foregroundStyle(progress.canPlay(index) ? neon : ivory.opacity(0.45))
+            Group {
+                if progress.canPlay(index) { Image(systemName:progress.isCleared(index) ? "checkmark.circle.fill" : "play.circle") }
+                else { MenuEmblem(name:"lock.fill").frame(width:18,height:18) }
+            }.foregroundStyle(progress.canPlay(index) ? neon : ivory.opacity(0.45))
             Text("ミッション #\(index+1)").font(.lubri(17))
             Spacer()
             let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
@@ -1297,7 +1320,7 @@ private struct MissionCustomization: View {
                 }
                 if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
                 else if unlocked { Text("解放済み").foregroundStyle(neon) }
-                else { Label("#\(reward.required)",systemImage:"lock.fill") }
+                else { HStack(spacing:3) { MenuEmblem(name:"lock.fill").frame(width:13,height:13); Text("#\(reward.required)") } }
             }.font(.caption).frame(width:112,height:reward.category == .background ? 132:96)
                 .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : reward.isSecret ? neon.opacity(0.63) : ivory.opacity(0.25)))
@@ -1759,7 +1782,7 @@ private struct Honors: View {
                         selected = selected == row.name ? "" : row.name
                     } label: {
                         HStack {
-                            Image(systemName: row.earned ? "medal.fill" : "lock.fill")
+                            if row.earned { Image(systemName:"medal.fill") } else { MenuEmblem(name:"lock.fill").frame(width:20,height:20) }
                             VStack(alignment:.leading) {
                                 Text(row.name)
                                 Text(row.goal).font(.caption).foregroundStyle(.secondary)
@@ -1912,7 +1935,7 @@ private struct ItemBook: View {
                     }.buttonStyle(.plain)
                 } else {
                     VStack(spacing:6) {
-                        Image(systemName:"lock.fill").font(.title2).frame(height:64)
+                        MenuEmblem(name:"lock.fill").frame(width:28,height:28).frame(height:64)
                         Text(next ? "NEXT 未出現" : "未出現").font(.subheadline.bold())
                         if otherFound { Text(next ? "通常版あり" : "NEXT版あり").font(.caption) }
                     }.opacity(0.65)
@@ -1966,8 +1989,10 @@ struct SkillBrowser: View {
         let title: String = card.isNext ? "通常へ" : "NEXTへ"
         let symbol: String = alternateFound ? "arrow.triangle.2.circlepath" : "lock.fill"
         return Button { switchVariant() } label: {
-            Label(title,systemImage:symbol)
-                .padding(.horizontal,12).frame(height:34)
+            HStack(spacing:5) {
+                if alternateFound { Image(systemName:symbol) } else { MenuEmblem(name:"lock.fill").frame(width:18,height:18) }
+                Text(title)
+            }.padding(.horizontal,12).frame(height:34)
                 .background(skillGold.opacity(0.13),in:Capsule()).frame(minHeight:44)
         }.disabled(!alternateFound)
     }

@@ -1248,6 +1248,31 @@ struct Record: Codable {
             }
         }
     }
+    // One human decision in CPU play, one move in local play. Pending NEXT
+    // selection first cancels without consuming a committed move.
+    func undoCut() -> Int? {
+        guard !isSpectating,completedAt == nil else { return nil }
+        if pendingLanding != nil { return moves.count }
+        guard let history = checkedTimeline(),let last = history.last,!last.after.finished else { return nil }
+        if level == .local { return moves.count-1 }
+        return history.lastIndex { !isCPU($0.player) }
+    }
+    mutating func truncate(to count:Int) {
+        guard (0...moves.count).contains(count) else { return }
+        moves = Array(moves.prefix(count))
+        pendingLanding = nil
+        discoveries = discoveries?.filter { $0.turn <= count }
+        masteries = masteries?.filter { $0.turn <= count }
+        edgeSpawnCount = edgeSpawnCount.map { min($0,count) }
+        classicItemCount = classicItemCount.map { min($0,count) }
+        legacyTwinCount = legacyTwinCount.map { min($0,count) }
+        oldDrawCount = oldDrawCount.map { min($0,count) }
+        previousOddsCount = previousOddsCount.map { min($0,count) }
+        beforeSecretCount = beforeSecretCount.map { min($0,count) }
+        beforeNextCount = beforeNextCount.map { min($0,count) }
+        beforeChangerCount = beforeChangerCount.map { min($0,count) }
+        beforeEnemyNextCount = beforeEnemyNextCount.map { min($0,count) }
+    }
     func timeline() -> [Moment] {
         checkedTimeline(validating:false) ?? []
     }
@@ -1494,6 +1519,26 @@ struct Archive: Codable {
         personalBests = true
     }
 
+    // Restore board, random stream and turn through the retained canonical
+    // replay. Rewind only first-seen/mastered entries from the removed suffix.
+    @discardableResult mutating func undoActive() -> Bool {
+        guard let cut = active.undoCut() else { return false }
+        let removedFinds = (active.discoveries ?? []).filter { $0.turn > cut }
+        let removedMasteries = (active.masteries ?? []).filter { $0.turn > cut }
+        var candidate = active
+        candidate.truncate(to:cut)
+        guard candidate.checkedTimeline() != nil else { return false }
+        for entry in removedFinds {
+            if entry.nextMode { nextDiscoveries = nextCollection.subtracting([entry.item]) }
+            else { discovered = collection.subtracting([entry.item]) }
+        }
+        for entry in removedMasteries {
+            if entry.nextMode { nextMastered = nextMastery.subtracting([entry.item]) }
+            else { mastered = mastery.subtracting([entry.item]) }
+        }
+        active = candidate
+        return true
+    }
     mutating func complete(_ board:Board, best:Int, at date:Date? = Date()) {
         guard active.completedAt == nil, recent.first?.seed != active.seed else { return }
         active.completedAt = date
