@@ -35,3 +35,15 @@ jobs:
           cd "$project"
           xcodegen generate
           xcodebuild -project ZTest.xcodeproj -scheme ZTest -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  ads-build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify ad policy regression suite
+        run: |
+          swiftc -O -assert-config Debug zurashi/AdPolicy.swift Tests/Ads/main.swift -o /tmp/zurashi-ads-test
+          /tmp/zurashi-ads-test
+      - name: Build actual Google Mobile Ads target
+        run: |
+          xcodebuild -project ZurashiAds.xcodeproj -scheme ZurashiAds -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
