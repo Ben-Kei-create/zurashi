@@ -172,9 +172,12 @@ private struct MatchScreen: View {
                 MissionCustomization(localSide:side).toolbar { Button("閉じる") { localCustomizationSide = nil } }
             }.tint(neon)
         }
-        .alert("対局データの復元", isPresented: Binding(
-            get: { !notice.isEmpty }, set: { if !$0 { notice = "" } }
-        )) { Button("OK") { notice = "" } } message: { Text(notice) }
+        .accessibilityHidden(!notice.isEmpty && !menu && titleDestination != .settings)
+        .overlay {
+            if !notice.isEmpty && !menu && titleDestination != .settings {
+                PrintedDialog(title:"対局データ",message:notice,primary:"OK",effects:menuEffects,confirm:{ notice = "" })
+            }
+        }
         .task {
             guard !ready else {return}
             #if ZURASHI_ADS && os(iOS)
@@ -262,7 +265,10 @@ private struct MatchScreen: View {
                     if !choosingMode && canResume {
                         PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
                             VStack(spacing:2) {
-                                Label("つづきから",systemImage:"play.circle.fill").font(.lubri(21))
+                                HStack(spacing:6) {
+                                    MenuEmblem(name:"play.circle.fill").frame(width:26,height:26)
+                                    Text("つづきから").font(.lubri(21))
+                                }
                                 Text("\(level == .local ? "ふたり" : "CPU・" + level.rawValue + (archive.active.playsWhite ? "・白" : "・黒"))  \(archive.active.sizeLabel)  \(archive.active.moves.count)手")
                                     .font(.lubri(13)).lineLimit(1)
                             }
@@ -326,11 +332,10 @@ private struct MatchScreen: View {
         PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:compact ? 46:54,
                           compact:compact,effects:menuEffects,navigates:true,action:{ movingBack=false; action() }) {
             HStack(spacing:compact ? 7:12) {
-                Image(systemName:icon).font(.system(size:compact ? 15:20,weight:.semibold))
-                    .frame(width:compact ? 20:28)
+                MenuEmblem(name:icon).frame(width:compact ? 27:33,height:compact ? 27:33)
                 if !mode.isEmpty { Text(mode).font(.lubri(26)) }
                 Text(name).font(.lubri(compact ? 16:22)).lineLimit(1).minimumScaleFactor(0.7)
-                if !compact { Spacer(minLength:4); Image(systemName:"chevron.right").font(.subheadline.bold()) }
+                if !compact { Spacer(minLength:4); MenuEmblem(name:"chevron.right").frame(width:15,height:15) }
             }.frame(maxWidth:.infinity)
         }.accessibilityLabel(Text(mode.isEmpty ? name : mode + " " + name))
     }
@@ -339,8 +344,8 @@ private struct MatchScreen: View {
         PrintedFlipButton(groupBusy:$flippingMenu,face:selected ? neon : cocoa,lightFace:selected,
                           height:44,compact:true,selected:selected,effects:menuEffects,navigates:navigates,action:action) {
             HStack(spacing:4) {
-                if locked { Image(systemName:"lock.fill").font(.caption) }
-                else if let symbol { Image(systemName:symbol).font(.caption) }
+                if locked { MenuEmblem(name:"lock.fill").frame(width:17,height:17) }
+                else if let symbol { MenuEmblem(name:symbol).frame(width:20,height:20) }
                 Text(title).font(.lubri(15)).lineLimit(1).minimumScaleFactor(0.65)
             }.frame(maxWidth:.infinity)
         }.disabled(locked).accessibilityLabel(Text(title))
@@ -370,7 +375,10 @@ private struct MatchScreen: View {
                                   face:Color(red:0.035,green:0.40,blue:0.27),lightFace:false,
                                   height:44,compact:true,selected:classic,effects:menuEffects,
                                   action:{ selectedSize = 8; classic = true }) {
-                    Label("シークレット・クラシック",systemImage:"circle.lefthalf.filled").font(.lubri(16))
+                    HStack(spacing:5) {
+                        MenuEmblem(name:"circle.lefthalf.filled").frame(width:24,height:24)
+                        Text("シークレット・クラシック").font(.lubri(16))
+                    }
                 }.accessibilityAddTraits(classic ? .isSelected : [])
             }
             if classic {
@@ -754,18 +762,18 @@ private struct MatchScreen: View {
             List {
                 if !atTitle {
                     Button(action:returnToTitle) {
-                        Label("タイトルに戻る",systemImage:"house.fill")
+                        HStack(spacing:9) {
+                            MenuEmblem(name:"house.fill").frame(width:26,height:26)
+                            Text("タイトルに戻る")
+                        }
                     }.disabled(playback.busy)
                     if !turns.finished {
-                        Button(role:.destructive) { confirmRefresh = true } label: {
-                            Label("最初から",systemImage:"arrow.clockwise")
-                        }.disabled(playback.busy)
-                            .confirmationDialog("この対局を最初からやり直しますか？",isPresented:$confirmRefresh,titleVisibility:.visible) {
-                                Button("最初から始める",role:.destructive,action:restartMatch)
-                                Button("キャンセル",role:.cancel) {}
-                            } message: {
-                                Text("同じモード・盤面・先手で新しい対局を始めます。戦績・図鑑・設定は残ります。")
+                        Button { confirmRefresh = true } label: {
+                            HStack(spacing:9) {
+                                MenuEmblem(name:"arrow.clockwise").frame(width:26,height:26)
+                                Text("最初から").foregroundStyle(vermilion)
                             }
+                        }.disabled(playback.busy)
                     }
                 }
                 Section {
@@ -773,12 +781,20 @@ private struct MatchScreen: View {
                         ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
                     } label: {
                         HStack {
-                            Label("スキル一覧", systemImage:"book.closed.fill")
+                            HStack(spacing:7) {
+                                MenuEmblem(name:"square.grid.2x2.fill").frame(width:26,height:26)
+                                Text("スキル一覧")
+                            }
                             Spacer()
                             Text("発見 \(archive.bookProgress)・習得 \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
                         }
                     }
-                    NavigationLink("遊び方") { rules }
+                    NavigationLink { rules } label: {
+                        HStack(spacing:7) {
+                            MenuEmblem(name:"graduationcap.fill").frame(width:26,height:26)
+                            Text("遊び方")
+                        }
+                    }
                 }
                 MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local)
                 preferences
@@ -812,6 +828,21 @@ private struct MatchScreen: View {
                 }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("設定").toolbar { Button("戻る"){ if atTitle && titleDestination == .settings { closeTitleDestination() } else { menu = false } } }
         }.tint(neon)
+            .allowsHitTesting(!confirmRefresh && notice.isEmpty)
+            .accessibilityHidden(confirmRefresh || !notice.isEmpty)
+            .overlay {
+                if confirmRefresh {
+                    PrintedDialog(title:"この対局を最初からやり直しますか？",
+                         message:"同じモード・盤面・先手で新しい対局を始めます。戦績・図鑑・設定は残ります。",
+                         symbol:"arrow.clockwise",primary:"最初から始める",cancel:"キャンセル",
+                         destructive:true,effects:menuEffects,
+                         confirm:{ confirmRefresh = false; restartMatch() },
+                         dismiss:{ confirmRefresh = false })
+                } else if !notice.isEmpty {
+                    PrintedDialog(title:"対局データ",message:notice,primary:"OK",effects:menuEffects,confirm:{ notice = "" })
+                }
+            }
+            .onDisappear { confirmRefresh = false }
     }
     var rules:some View {
         RuleGuideView(classicUnlocked:archive.classicUnlocked)
@@ -980,7 +1011,10 @@ private struct MissionLinks: View {
                     MissionScreen()
                 } label: {
                     HStack {
-                        Label("ミッション",systemImage:"flag.checkered")
+                        HStack(spacing:7) {
+                            MenuEmblem(name:"flag.checkered").frame(width:26,height:26)
+                            Text("ミッション")
+                        }
                         Spacer()
                         Text(progress.nextIndex.map { "#\($0+1)" } ?? "全クリア").foregroundStyle(neon)
                     }
@@ -995,7 +1029,10 @@ private struct MissionLinks: View {
                 MissionCustomization()
             } label: {
                 HStack {
-                    Label("カスタマイズ",systemImage:"paintpalette.fill")
+                    HStack(spacing:7) {
+                        MenuEmblem(name:"paintpalette.fill").frame(width:26,height:26)
+                        Text("カスタマイズ")
+                    }
                     Spacer()
                     Text("\(MissionReward.unlocked(after:progress.count).count) / \(MissionReward.catalog.count)")
                         .font(.caption).foregroundStyle(neon)
