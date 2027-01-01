@@ -1,31 +1,14 @@
 ---
-layout: default
+layout: null
+permalink: /
 ---
-
-# ズラーシ サポート
-
-石を置くか、一列ズラすか。黒と白の石で相手を挟むボードゲームです。
-
-## 石を置ける場所がわからないとき
-
-アシストをオンにすると、石を置けるマスが光ります。縦、横、斜めに相手の石を挟める空きマスをタップしてください。スキルのあるマスでも、相手の石を挟めることが条件です。
-
-## 列をズラせないとき
-
-直前と同じ列を逆向きに戻すことはできません。ズラしの残り回数は両者で共有し、石を置くと回復します。クラシックの「ズラしなし」では石を置く操作だけで遊べます。
-
-## スキルを習得するには
-
-盤上に出たスキルは図鑑に記録されます。自分の手で発動すると習得済みになります。CPUの発動や観戦は習得の対象外です。通常版とNEXT版は別々に記録します。
-
-## 広告の解除と復元
-
-設定の「広告とプライバシー」から、再戦時の全画面広告を買い切りで解除できます。購入済みの場合は、購入時と同じApple Accountを使い「購入を復元」を押してください。戦績や図鑑のデータは購入の復元対象に含まれません。
-
-## お問い合わせ
-
-[メールでサポートに連絡する](mailto:fsmall.worldm@gmail.com)
-
-不具合については端末の機種、OSのバージョン、直前の操作をお知らせください。パスワードや決済情報は送らないでください。
-
-[プライバシーポリシー](./privacy.html)
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ズラーシ サポート</title>
+<meta http-equiv="refresh" content="0;url=https://www.givetex.org/apps/zurashi/support/">
+<link rel="canonical" href="https://www.givetex.org/apps/zurashi/support/">
+</head>
+<body><a href="https://www.givetex.org/apps/zurashi/support/">ズラーシ サポート（GiveTex）</a></body>
+</html>
