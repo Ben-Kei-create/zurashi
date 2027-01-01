@@ -18,6 +18,7 @@ extension Font {
 }
 
 @main struct MyApp: App {
+    @AppStorage(GameLanguage.storageKey) private var language: GameLanguage = .systemDefault
     #if os(iOS)
     @UIApplicationDelegateAdaptor(PortraitDelegate.self) private var portraitDelegate
     #endif
@@ -35,7 +36,7 @@ extension Font {
     }
     var body: some Scene {
         WindowGroup {
-            ContentView().font(.lubri(18))
+            ContentView().font(.lubri(18)).environment(\.locale,language.locale)
         }
     }
 }
