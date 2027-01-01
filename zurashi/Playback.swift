@@ -8,9 +8,12 @@ import SwiftUI
     var chain = 0
     var label = ""
     private var skillName = ""
+    private(set) var autoDeal:Item?
+    private(set) var swipeProgress = ""
     private(set) var accent: TurnAccent?
     var feedback: String {
         if let accent { return accent.detail }
+        if !swipeProgress.isEmpty { return swipeProgress }
         guard chain > 0, !skillName.isEmpty else { return label }
         let score = "黒 \(board.count(1))  白 \(board.count(-1))"
         return "\(skillName)  ·  \(score)"
@@ -48,17 +51,19 @@ import SwiftUI
         explain(nil)
         chain = priorTriggers
         skillName = ""
-        defer { frame = nil; label = ""; chain = 0; accent = nil }
+        defer { frame = nil; label = ""; chain = 0; accent = nil; autoDeal = nil; swipeProgress = "" }
         for (index,step) in frames.enumerated() {
             carry = index == 0 ? released : 0
             released = 0
             if Task.isCancelled { return }
             var impact = 0.45
+            if step.swipeNumber == nil, case .slide = step.action { swipeProgress = "" }
             switch step.action {
             case .cast, .link:
                 label = step.castSkill?.nextVariant.rawValue ?? ("NEXT・" + step.before.nextSkill.rawValue)
                 duration = 0.24
             case .trigger(_,let item):
+                swipeProgress = ""
                 chain += 1
                 skillName = item.rawValue
                 label = item.detail
@@ -68,6 +73,11 @@ import SwiftUI
             case .slide(let s):
                 label = "\(["右","左","下","上"][s.edge])にズラす"
                 duration = carry > 0 ? 0.17 : 0.38
+                if let count = step.swipeNumber {
+                    autoDeal = step.before.nextSkill
+                    swipeProgress = "ゲームチェンジャー  \(count)/10  " + label
+                    duration = count == 10 ? 0.38 : 0.24
+                }
                 impact = 0.73
             case .flip(let ids):
                 label = "\(ids.count) 枚反転"
@@ -79,7 +89,7 @@ import SwiftUI
                 impact = 0.25
             case .spawn(let i):
                 label = "\(step.after.token(at:i)?.rawValue ?? "") 出現"
-                duration = 0.36
+                duration = swipeProgress.isEmpty ? 0.36 : 0.18
                 impact = 0.32
             }
             if chain >= 3 { duration *= 1.18 }
@@ -134,17 +144,25 @@ struct Stage: View {
     var blocked:Slide? = nil
     var guided = false
     var guides = true
+    var expanded = false
     var castCells: [Int] = []
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         TimelineView(.animation(paused:(playback.frame == nil && playback.accent == nil) || reduced)) { clock in
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
+            let n = CGFloat(playback.board.size)
+            let large = expanded || playback.board.size == 8
+            // Arena reserves one cell on each side for the controls.
+            let zoom = (n + 2) / (n + 0.28)
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
-                  blocked:blocked,guided:guided,guides:guides,castCells:castCells,selected:playback.selected,
+                  blocked:blocked,guided:guided,guides:guides && !large,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
+                .scaleEffect(large ? zoom : 1)
+                .animation(reduced ? nil : .spring(duration:0.40,bounce:0.12),value:large)
+                .clipped()
                 .overlay {
                     if let finish = playback.accent {
                         ImpactRim(progress:t,comeback:finish.comeback,reduced:reduced)

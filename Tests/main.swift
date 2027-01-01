@@ -340,7 +340,7 @@ assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
 assert(Item.catalog.count == 39 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 39 && Item.allCases.count == 80)
+assert(Set(Item.catalog).count == 39 && Item.allCases.count == 81)
 assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
 assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
 assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
@@ -835,7 +835,8 @@ let counts33 = Dictionary(grouping:(0..<91000).map { Item.directTicket(UInt64($0
 for base in Item.catalog {
     let card = base.nextVariant
     assert(card.isNext && card.baseItem == base && card.number == base.number + 39)
-    assert(counts33[card]?.count == weights[base])
+    // The normal-only card takes one twin ticket, leaving NEXT weights unchanged.
+    assert(counts33[card]?.count == weights[base]! + (base == .twin ? 1 : 0))
 }
 assert((0..<100000).allSatisfy { Item.directTicket(UInt64($0)) != .relay })
 var saved33 = 0
@@ -910,18 +911,27 @@ print("Invalid shifts rejected and CPU choices independent of private draws OK")
 assert(Comeback.shiftPractice?.solution == .slide(Slide(edge:0,line:5)))
 assert(Comeback.shiftPractice?.board.items.isEmpty == true)
 
-// Ultra is earned by a human win against Hard, including a white player.
+// CPU wins advance exactly one board, independent of color or difficulty.
 var unlocked = Archive()
-assert(!unlocked.ultraUnlocked && !unlocked.cpuLevels.contains(.ultra))
-for (seed,level) in [Level.normal,.hard,.hard].enumerated() {
-    unlocked.active = Record(level,seed:UInt64(seed+1),humanWhite:seed == 2)
-    var final = Board()
-    final.stones[0] = seed == 0 ? 1 : -1
+assert(unlocked.maxSize == 6 && !unlocked.cpuLevels.contains(.ultra))
+for (index,level) in [Level.local,.normal,.hard,.easy,.hard,.normal].enumerated() {
+    let n = index == 5 ? 7 : 6
+    unlocked.active = Record(level,seed:UInt64(index+1),humanWhite:index == 5,size:n)
+    var final = unlocked.active.initialBoard
+    final.stones[0] = [1,0,-1,1,1,-1][index]
     unlocked.complete(final,best:0)
-    assert(unlocked.ultraUnlocked == (seed == 2))
+    assert(unlocked.maxSize == [6,6,6,7,7,8][index])
+    assert(unlocked.unlockedThisMatch == [nil,nil,nil,7,nil,8][index])
 }
-let ultraSave = try JSONEncoder().encode(unlocked)
-assert(Archive.restore(ultraSave)?.cpuLevels.last == .ultra)
+let sizeSave = try JSONEncoder().encode(unlocked)
+assert(Archive.restore(sizeSave)?.maxSize == 8)
+var priorWins = Archive()
+priorWins.stats[Level.easy.rawValue] = Stats(wins:1)
+assert(priorWins.maxSize == 7)
+priorWins.stats[Level.ultra.rawValue] = Stats(wins:1)
+assert(priorWins.maxSize == 8)
+assert(Item.heart.area(from:0,size:8) == [27,28,35,36])
+assert(Slide.swipe(cell:63,dx:42,dy:0,unit:40,size:8) == Slide(edge:0,line:7))
 assert(Slide.swipe(cell:48,dx:42,dy:0,unit:40,size:7) == Slide(edge:0,line:6))
 assert(Item.border.area(from:24,size:7).count == 24)
 assert(Item.mirror.area(from:0,size:7) == [48])
@@ -936,9 +946,10 @@ for edge in 0..<4 {
     assert(field.items[line[0]] == .nextMirror)
 }
 for seed in 1...100 {
-    var game = Record(.ultra,seed:UInt64(seed))
+    let size = seed.isMultiple(of:2) ? 8 : 7
+    var game = size == 7 ? Record(.ultra,seed:UInt64(seed)) : Record(.easy,seed:UInt64(seed),size:8)
     var field = game.initialBoard, state = game.initialTurn
-    assert(field.stones.count == 49 && field.moves(1).count == 4)
+    assert(field.stones.count == size*size && field.moves(1).count == 4)
     assert(field.nextSkill == Record(.hard,seed:UInt64(seed)).initialBoard.nextSkill)
     var choices = DrawStream(value:UInt64(seed))
     while !state.finished {
@@ -954,11 +965,113 @@ for seed in 1...100 {
         field = turn.frames.last!.after
         state = turn.after
         game.moves.append(move)
-        assert(field.stones.count == 49 && field.items.keys.allSatisfy { field.stones[$0] == 0 })
+        assert(field.stones.count == size*size && field.items.keys.allSatisfy { field.stones[$0] == 0 })
         assert(game.moves.count < 300)
     }
     let saved = try JSONEncoder().encode(game)
     let loaded = try JSONDecoder().decode(Record.self,from:saved)
     assert(loaded.checkedTimeline()?.last?.frames.last?.after == field)
 }
-print("Ultra unlock, 7×7 wrapping, skill geometry, hard search and 100 match replays OK")
+print("Board unlocks, 7×7 and 8×8 wrapping, skill geometry, hard search and 100 match replays OK")
+
+// A shared shift limit cannot end a live board with no placements.
+for size in [6,7,8] {
+    var stuck = Board(seed:2,size:size)
+    stuck.stones = Array(repeating:0,count:size*size)
+    stuck.stones[size+1] = 1
+    stuck.stones[2*size+3] = -1
+    assert(stuck.moves(1).isEmpty && stuck.moves(-1).isEmpty)
+    var turn = TurnState()
+    _ = turn.finish(.slide(Slide(edge:0,line:1)),on:stuck)
+    var historical = turn
+    _ = historical.finish(.slide(Slide(edge:2,line:3)),on:stuck,allowBonus:false)
+    assert(historical.finished)
+    _ = turn.finish(.slide(Slide(edge:2,line:3)),on:stuck)
+    assert(!turn.finished && turn.bonusShift && turn.streak == 1 && turn.player == 1)
+    assert(!turn.slides(on:stuck).contains(Slide(edge:3,line:3)))
+    let rescue = turn.preview(.slide(Slide(edge:1,line:2)),on:stuck)!
+    let opened = rescue.frames.last!.after
+    assert(!rescue.after.finished && !rescue.after.bonusShift && rescue.after.streak == 2)
+    assert(rescue.after.actions(on:opened).contains(.land(0)))
+}
+assert(Item.gameChanger.number == 79 && Item.gameChanger.percent == "0.001%")
+assert(!Item.gameChanger.isPayload && Item.gameChanger.nextDemonstrations.isEmpty)
+assert(!counts33.keys.contains(.gameChanger))
+assert(Item.gameChanger.demonstrations.count == 2)
+for frames in Item.gameChanger.demonstrations {
+    assert(frames.compactMap(\.swipeNumber) == Array(1...10))
+    assert(frames.last!.after.scoreGap > 0)
+}
+var changerSave = Archive()
+changerSave.active = Record(.local,seed:165593)
+let gcStart = changerSave.active.initialBoard
+assert(gcStart.nextSkill == .gameChanger)
+let gcShift = TurnState().preview(first,on:gcStart)!
+let gcBoard = gcShift.frames.last!.after
+assert(gcBoard.items[17] == .gameChanger && !gcBoard.isLink(17))
+let gcDiscovery = changerSave.recordMove(first,frames:gcShift.frames)
+assert(gcDiscovery?.item == .gameChanger && gcDiscovery?.nextMode == false)
+assert(changerSave.collection == [.gameChanger] && changerSave.nextCollection.isEmpty)
+let gcMove = gcShift.after.preview(.land(17),on:gcBoard)!
+assert(gcMove.frames.compactMap(\.swipeNumber) == Array(1...10))
+assert(gcMove.after.streak == 0 && gcMove.combo == 1)
+for frame in gcMove.frames {
+    if let _ = frame.swipeNumber, case .slide(let s) = frame.action {
+        assert(frame.before.allows(s))
+    }
+    if case .spawn(let cell) = frame.action {
+        var before = frame.before.rng
+        assert(frame.after.token(at:cell) == Item.draw(using:&before))
+    }
+}
+changerSave.recordMove(.land(17),frames:gcMove.frames)
+let gcData = try JSONEncoder().encode(changerSave)
+let gcHistory = Archive.restore(gcData)!.active.timeline()
+assert(gcHistory.last!.frames.map(\.action) == gcMove.frames.map(\.action))
+assert(gcHistory.last!.frames.last!.after == gcMove.frames.last!.after)
+var legacyGC = Record(.local,seed:165593)
+legacyGC.moves = [first]
+legacyGC.beforeChangerCount = nil
+assert(legacyGC.timeline().first!.frames.last!.after.items[17] == .twin)
+print("Bonus shifts, normal-only Game Changer, ten swipes and pre-update replays OK")
+
+// Only a win on the 8×8 Ultra board reveals Reversi.
+var secretBoards = Archive()
+for (index,level) in [Level.hard,.ultra,.easy,.hard,.ultra,.ultra,.ultra].enumerated() {
+    let size = [6,6,7,8,8,8,8][index]
+    secretBoards.active = Record(level,seed:UInt64(index+1),humanWhite:index == 6,size:size)
+    var end = secretBoards.active.initialBoard
+    end.stones[0] = [1,1,1,1,-1,0,-1][index]
+    secretBoards.complete(end,best:0)
+    assert(secretBoards.ultraUnlocked)
+    assert(secretBoards.maxSize == (index < 2 ? 7 : 8))
+    assert(secretBoards.classicUnlocked == (index == 6))
+}
+let secretSave = try JSONEncoder().encode(secretBoards)
+assert(Archive.restore(secretSave)?.classicUnlocked == true)
+assert(!priorWins.classicUnlocked)
+var classicPasses = 0
+for seed in 1...32 {
+    var match = Record(.ultra,seed:UInt64(seed),classic:true)
+    var field = match.initialBoard, state = match.initialTurn
+    var rng = DrawStream(value:UInt64(seed))
+    assert(field.size == 8 && field.moves(1) == [19,26,37,44])
+    while !state.finished {
+        let legal = state.matchActions(on:field)
+        assert(state.slides(on:field).isEmpty && !legal.isEmpty)
+        let action = legal[Int(rng.next() % UInt64(legal.count))]
+        guard case .land = action else { fatalError("Unexpected classic shift") }
+        let moment = state.preview(action,on:field)!
+        field = moment.frames.last!.after
+        if moment.after.player == state.player && !moment.after.finished { classicPasses += 1 }
+        state = moment.after
+        match.moves.append(action)
+        assert(field.classic && field.items.isEmpty && match.moves.count <= 60)
+    }
+    assert(field.moves(1).isEmpty && field.moves(-1).isEmpty)
+    let saved = try JSONEncoder().encode(match)
+    let loaded = try JSONDecoder().decode(Record.self,from:saved)
+    assert(loaded.checkedTimeline()?.last?.frames.last?.after == field)
+}
+assert(classicPasses > 0)
+print("Secret unlock, 32 classic matches, auto-pass and replay OK")

@@ -56,6 +56,7 @@ enum Item: String, CaseIterable, Codable {
     case rook = "十字一閃"
     case nova = "八方天翔"
     case secret = "天衣無縫"
+    case gameChanger = "ゲームチェンジャー"
 
     case nextTwin = "分身 NEXT"
     case nextLift = "上 NEXT"
@@ -143,7 +144,7 @@ enum Item: String, CaseIterable, Codable {
     }
     var isNext: Bool { baseItem != self }
     var nextVariant: Item { Item(rawValue:rawValue + " NEXT") ?? self }
-    var number: Int { (Item.catalog.firstIndex(of:baseItem) ?? 0) + 1 + (isNext ? Item.catalog.count : 0) }
+    var number: Int { self == .gameChanger ? 79 : (Item.catalog.firstIndex(of:baseItem) ?? 0) + 1 + (isNext ? Item.catalog.count : 0) }
 
     enum Pattern { case grow, claim, clear }
     var pattern: Pattern? {
@@ -200,7 +201,7 @@ enum Item: String, CaseIterable, Codable {
             case .mirror: return j == size*size-1-i
             case .skipX: return dx == 2 && dy == 2
             case .knightBlast: return dx * dy == 2
-            case .heart: return (2...3).contains(x) && (2...3).contains(y)
+            case .heart: return (size/2-1...size/2).contains(x) && (size/2-1...size/2).contains(y)
             case .fortress: return (x == 0 || x == size-1) && (y == 0 || y == size-1)
             case .bishop: return dx == dy
             case .rook: return dx == 0 || dy == 0
@@ -272,13 +273,22 @@ enum Item: String, CaseIterable, Codable {
         (slot.item, slot.weight - (slot.item == .twin ? 1 : 0))
     } + [(Item.secret, 1)]
     // Keep the rare tickets (including No.39) and rainbow intact.
-    static let odds: [(item: Item, weight: Int)] = [(Item.relay,5000)] + originalOdds.map { slot in
+    private static let priorOdds: [(item: Item, weight: Int)] = [(Item.relay,5000)] + originalOdds.map { slot in
         let common: [Item] = [.twin,.lift,.down,.left,.right]
         return (slot.item,slot.weight - (common.contains(slot.item) ? 1000 : 0))
     }
-    var isPayload: Bool { self != .rainbow && self != .relay && !isNext }
+    // Split one ticket from ordinary twin without moving other skills or NEXT weights.
+    static let odds: [(item:Item,weight:Int)] = {
+        var table = priorOdds
+        let index = table.firstIndex { $0.item == .twin }!
+        table[index].weight -= 1
+        table.insert((.gameChanger,1),at:index+1)
+        return table
+    }()
+    var isCollectible: Bool { self == .gameChanger || isPayload }
+    var isPayload: Bool { self != .gameChanger && self != .rainbow && self != .relay && !isNext }
     static func visibleCatalog(known:Set<Item>) -> [Item] {
-        rankedCatalog.filter { $0 != .secret || known.contains(.secret) }
+        rankedCatalog.filter { $0 != .secret || known.contains(.secret) } + (known.contains(.gameChanger) ? [.gameChanger] : [])
     }
     static let catalog = odds.map { $0.item }.filter { $0.isPayload }
     // Sort only the library. Never reorder the replay ticket table.
@@ -310,7 +320,7 @@ enum Item: String, CaseIterable, Codable {
 
     // Reuse the old relay bucket, drawing its payload from the remaining
     // ordinary weights. Higher digits keep the preview on the same RNG step.
-    private static let payloadOdds = odds.filter { $0.item.isPayload }
+    private static let payloadOdds = priorOdds.filter { $0.item.isPayload }
     private static let payloadCount = payloadOdds.reduce(0) { $0 + $1.weight }
     static func directTicket(_ value: UInt64) -> Item {
         let token = ticket(Int(value % UInt64(ticketCount)))
@@ -319,12 +329,15 @@ enum Item: String, CaseIterable, Codable {
         return ticket(index,in:payloadOdds).nextVariant
     }
 
-    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false, direct:Bool = true) -> Item {
+    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false, direct:Bool = true, legacyDeals:Bool = false) -> Item {
         let value = rng.next()
         if !classic && !legacy {
             if previous { return ticket(Int(value % 10000), in:previousOdds) }
-            if direct && !beforeSecret && !oldLinks { return directTicket(value) }
-            return ticket(Int(value % UInt64(ticketCount)), in:beforeSecret ? odds38 : oldLinks ? originalOdds : odds)
+            if direct && !beforeSecret && !oldLinks {
+                let item = directTicket(value)
+                return legacyDeals && item == .gameChanger ? .twin : item
+            }
+            return ticket(Int(value % UInt64(ticketCount)), in:beforeSecret ? odds38 : oldLinks ? originalOdds : priorOdds)
         }
         if !classic {
             switch value % 100 {
@@ -361,6 +374,7 @@ enum Item: String, CaseIterable, Codable {
         case .fortress: return "盤の四隅を自分の石にする"
         case .bishop: return "斜め4方向を盤の端まで自分の石にする"
         case .rook: return "上下左右を盤の端まで自分の石にする"
+        case .gameChanger: return "縦横の列をランダムに10回ズラす"
         case .secret: return "縦横斜めの端まで相手の石を奪い、空きにも自分の石を置く"
         case .nova: return "縦・横・斜めの8方向を盤の端まで自分の石にする"
         case .diagonal: return "斜め4方向の隣の空きに自分の石を作る"
@@ -394,11 +408,13 @@ struct Frame {
     let before: Board, after: Board, action: Action
     let targets: [Int]
     var castSkill: Item? = nil
+    var swipeNumber: Int? = nil
 }
 struct Board: Codable, Equatable {
     var rng: DrawStream
     // Random removal must not reroll the shared NEXT slot.
     private var removalStream: DrawStream?
+    var classic = false
     var directNext = true
     var oldLinks = false
     func isLink(_ cell:Int) -> Bool {
@@ -425,7 +441,7 @@ struct Board: Codable, Equatable {
     var stones: [Int]
     var items: [Int:Item] = [:]
     init(seed: UInt64 = UInt64.random(in: 1...UInt64.max), size:Int = 6) {
-        precondition(size == 6 || size == 7)
+        precondition((6...8).contains(size))
         self.size = size
         rng = DrawStream(value:seed)
         stones = Array(repeating:0,count:size*size)
@@ -465,6 +481,13 @@ struct Board: Codable, Equatable {
     func moves(_ p:Int) -> [Int] {
         stones.indices.filter { canPlace($0, player: p) }
     }
+    func movableSlides(excludingInverseOf last:Slide?) -> [Slide] {
+        (0..<(size*4)).map { Slide(edge:$0/size,line:$0%size) }.filter { slide in
+            let inverse = Slide(edge:slide.edge ^ 1,line:slide.line)
+            return last != inverse && allows(slide)
+        }
+    }
+
     func allows(_ s:Slide) -> Bool {
         let line = s.cells(size:size)
         let first = line[0]
@@ -490,7 +513,7 @@ struct Board: Codable, Equatable {
     }
 
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true, search:Bool = false) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true, search:Bool = false, legacyDeals:Bool = false) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -505,7 +528,22 @@ struct Board: Codable, Equatable {
             queue = [.cast(target)]
             linked = true
         }
-        while !queue.isEmpty {
+        // Finish each slide (including captures and the deal) before choosing the next.
+        // Direction draws never advance the visible NEXT slot.
+        var remaining = 0
+        var previous: Slide?
+        var directions = DrawStream(value:search ? 1 : rng.value ^ 0xD72A6E51)
+        while !queue.isEmpty || remaining > 0 {
+            var swipeNumber: Int?
+            if queue.isEmpty {
+                let options = movableSlides(excludingInverseOf:previous)
+                guard !options.isEmpty else { break }
+                let slide = options[Int(directions.next() % UInt64(options.count))]
+                previous = slide
+                swipeNumber = 10 - (remaining-1)%10
+                remaining -= 1
+                queue.append(.slide(slide))
+            }
             let action = queue.removeFirst()
             let old = self
             var castSkill: Item?
@@ -538,7 +576,7 @@ struct Board: Codable, Equatable {
                         return .trigger(line[(index+1)%size],pending)
                     }
                 }
-                if canSpawn && frames.isEmpty {
+                if canSpawn && (frames.isEmpty || (swipeNumber != nil && !search)) {
                     let vacant = line.filter { stones[$0] == 0 && items[$0] == nil }
                     if legacySpawn {
                         if vacant.contains(line[0]) { queue.append(.spawn(line[0])) }
@@ -557,11 +595,13 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals)
                 if token == .rainbow { stones[i] = Self.wild }
                 else { items[i] = token }
             case .trigger(let i,let item):
                 switch item {
+                case .gameChanger:
+                    remaining += 10
                 case .allRight,.allLeft,.allUp,.allDown:
                     guard let edge = item.sweep else { continue }
                     for axis in 0..<size {
@@ -642,7 +682,7 @@ struct Board: Codable, Equatable {
                 if stones[i] == player || stones[i] == Self.wild { flips.formUnion(captures(i,player)) }
             }
             if !flips.isEmpty { queue.insert(.flip(flips.sorted()),at:0) }
-            frames.append(Frame(before:old,after:self,action:action,targets:targets,castSkill:castSkill))
+            frames.append(Frame(before:old,after:self,action:action,targets:targets,castSkill:castSkill,swipeNumber:swipeNumber))
         }
         return frames
     }
@@ -653,6 +693,8 @@ struct TurnState: Codable {
 
     func guidance(on board: Board) -> String? {
         if finished { return board.endReason }
+        if board.classic { return nil }
+        if bonusShift { return "両者とも置けないため、ズラしを1回追加" }
         let empty = board.stones.filter { $0 == 0 }.count
         let left = Self.limit - streak
         let slots = board.items.isEmpty ? "残り\(empty)マス" : "残り\(empty)マス（スキル含む）"
@@ -670,14 +712,12 @@ struct TurnState: Codable {
     private(set) var streak = 0
     private(set) var last: Slide?
     private(set) var finished = false
+    private(set) var bonusShift = false
     static let limit = 2
 
     func slides(on board: Board) -> [Slide] {
-        guard !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
-        return (0..<(board.size*4)).map { Slide(edge: $0/board.size, line: $0%board.size) }.filter { slide in
-            let inverse = Slide(edge: slide.edge ^ 1, line: slide.line)
-            return last != inverse && board.allows(slide)
-        }
+        guard !board.classic, !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
+        return board.movableSlides(excludingInverseOf:last)
     }
 
     func actions(on board: Board) -> [Action] {
@@ -710,7 +750,8 @@ struct TurnState: Codable {
     // Only the chosen action counts. Automatic item effects belong to that turn.
     // A recorded continuation proves this historical turn used the old survival rule.
     private var replayLegacyTurn = false
-    mutating func finish(_ action: Action, on board: Board, hasRecordedNext: Bool = false) -> Int? {
+    mutating func finish(_ action: Action, on board: Board, hasRecordedNext: Bool = false, allowBonus:Bool = true) -> Int? {
+        bonusShift = false
         replayLegacyTurn = hasRecordedNext && board.stones.contains(Board.wild)
         defer { replayLegacyTurn = false }
         switch action {
@@ -727,6 +768,12 @@ struct TurnState: Codable {
         guard board.hasBothColors || replayLegacyTurn else {
             finished = true
             return nil
+        }
+        if !board.classic && allowBonus && streak >= Self.limit && board.stones.contains(0),
+           board.moves(1).isEmpty && board.moves(-1).isEmpty,
+           !board.movableSlides(excludingInverseOf:last).isEmpty {
+            streak = Self.limit - 1
+            bonusShift = true
         }
         player = -player
         if !actions(on: board).isEmpty { return nil }
@@ -775,7 +822,7 @@ struct TurnState: Codable {
 
 enum Level: String, Codable, CaseIterable {
     case easy = "やさしい", normal = "ふつう", hard = "強い", ultra = "ウルトラ", local = "ふたり"
-    var boardSize: Int { self == .ultra ? 7 : 6 }
+    var legacySize: Int { self == .ultra ? 7 : 6 }
 }
 
 struct DrawStream: Codable, Equatable {
@@ -846,8 +893,15 @@ struct Record: Codable {
     // Records without targetedNext preserve the original relay and preview stream.
     private var targetedNext: Bool?
     private var standaloneNext: Bool?
+    // Saves from before board selection encoded the size in their difficulty.
+    private var chosenSize:Int?
+    private var classicMode:Bool?
+    var classic:Bool { classicMode == true }
+    var boardSize:Int { chosenSize ?? level.legacySize }
+    var sizeLabel:String { classic ? "リバーシ" : "\(boardSize)×\(boardSize)" }
     var initialBoard: Board {
-        var b = Board(seed:seed,size:level.boardSize)
+        var b = Board(seed:seed,size:boardSize)
+        b.classic = classic
         b.oldLinks = standaloneNext != true
         b.directNext = b.oldLinks || targetedNext == true
         return b
@@ -885,7 +939,9 @@ struct Record: Codable {
     var previousOddsCount: Int?
     var beforeSecretCount: Int?
     var beforeNextCount: Int?
+    var beforeChangerCount: Int?
     mutating func migrate() {
+        if beforeChangerCount == nil { beforeChangerCount = moves.count }
         if beforeNextCount == nil { beforeNextCount = moves.count }
         if beforeSecretCount == nil { beforeSecretCount = moves.count }
         if previousOddsCount == nil { previousOddsCount = moves.count }
@@ -894,11 +950,14 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false) {
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false) {
+        classicMode = classic ? true : nil
+        chosenSize = classic ? 8 : size
         targetedNext = true
         standaloneNext = true
         self.humanWhite = level != .local && humanWhite ? true : nil
         self.whiteFirst = level == .local && whiteFirst ? true : nil
+        beforeChangerCount = 0
         beforeNextCount = 0
         beforeSecretCount = 0
         previousOddsCount = 0
@@ -910,8 +969,9 @@ struct Record: Codable {
         self.seed = seed
     }
     var safeToReplay: Bool {
-        let size = level.boardSize
-        let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount]
+        let size = boardSize
+        guard (6...8).contains(size), !classic || size == 8 else { return false }
+        let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount,beforeChangerCount]
         guard bounds.compactMap({ $0 }).allSatisfy({ (0...moves.count).contains($0) }) else { return false }
         return moves.allSatisfy { action in
             switch action {
@@ -938,12 +998,13 @@ struct Record: Codable {
                 if case .land(let cell) = action, board.linkedLanding(cell,player:state.player) != nil { return nil }
             }
             let player = state.player
+            let legacy = index < (beforeChangerCount ?? moves.count)
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
                                        previousOdds:index < (previousOddsCount ?? moves.count),
                                        beforeSecret:index < (beforeSecretCount ?? moves.count),
-                                       legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true)
+                                       legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true,legacyDeals:legacy)
             guard !frames.isEmpty else { return nil }
-            _ = state.finish(action,on:board,hasRecordedNext:targetedNext != true && index + 1 < moves.count)
+            _ = state.finish(action,on:board,hasRecordedNext:targetedNext != true && index + 1 < moves.count,allowBonus:!legacy)
             result.append(Moment(player:player,frames:frames,after:state))
         }
         return result
@@ -1019,8 +1080,27 @@ struct Archive: Codable {
         return archive
     }
 
-    var ultraUnlocked: Bool { (stats[Level.hard.rawValue]?.wins ?? 0) > 0 }
-    var cpuLevels: [Level] { ultraUnlocked ? [.easy,.normal,.hard,.ultra] : [.easy,.normal,.hard] }
+    var ultraUnlocked:Bool { (stats[Level.hard.rawValue]?.wins ?? 0) > 0 || stats[Level.ultra.rawValue] != nil }
+    var cpuLevels: [Level] { [.easy,.normal,.hard] + (ultraUnlocked ? [.ultra] : []) }
+    var historyLevels: [Level] { cpuLevels + [.local] }
+    private(set) var classicSeed:UInt64?
+    var classicUnlocked:Bool { classicSeed != nil }
+    private(set) var ultraSeed:UInt64?
+    var unlockMessage:String? {
+        var names = [String]()
+        if let size = unlockedThisMatch { names.append("\(size)×\(size)") }
+        if ultraSeed == active.seed { names.append("ウルトラ") }
+        if classicSeed == active.seed { names.append("シークレット・リバーシ") }
+        return names.isEmpty ? nil : names.joined(separator:"・") + " 解放"
+    }
+    private var highestSize:Int?
+    var maxSize:Int {
+        if let highestSize { return min(8,max(6,highestSize)) }
+        if (stats[Level.ultra.rawValue]?.wins ?? 0) > 0 { return 8 }
+        return cpuLevels.contains { (stats[$0.rawValue]?.wins ?? 0) > 0 } ? 7 : 6
+    }
+    private(set) var unlockedBySeed: UInt64?
+    var unlockedThisMatch:Int? { unlockedBySeed == active.seed ? maxSize : nil }
     var active = Record(.normal)
     var stats: [String:Stats] = [:]
     var recent: [Record] = []
@@ -1069,7 +1149,7 @@ struct Archive: Codable {
                 }
             default: continue
             }
-            guard item.isPayload, !collection.contains(item) else { continue }
+            guard item.isCollectible, !collection.contains(item) else { continue }
             discovered = collection.union([item])
             if first == nil { first = item }
         }
@@ -1104,6 +1184,16 @@ struct Archive: Codable {
         let key = active.level.rawValue
         var row = stats[key] ?? Stats()
         let diff = active.resultGap(board)
+        if diff > 0 && !active.classic {
+            if active.level == .hard && !ultraUnlocked { ultraSeed = active.seed }
+            if active.level == .ultra && active.boardSize == 8 && !classicUnlocked { classicSeed = active.seed }
+        }
+        let priorSize = maxSize
+        highestSize = priorSize // Freeze legacy progression before adding size-independent stats.
+        if active.level != .local && diff > 0 && active.boardSize == priorSize && priorSize < 8 {
+            highestSize = priorSize + 1
+            unlockedBySeed = active.seed
+        }
         if diff > 0 { row.wins += 1 }
         else if diff < 0 { row.losses += 1 }
         else { row.draws += 1 }
@@ -1296,7 +1386,7 @@ struct FlipTiming {
 
 extension Item {
     var pairPercent: String {
-        let rate = Double(Self.odds.first { $0.item == self }?.weight ?? 0) / Double(Self.payloadCount)
+        let rate = Double(Self.payloadOdds.first { $0.item == self }?.weight ?? 0) / Double(Self.payloadCount)
         let relay = Double(Self.odds.first { $0.item == .relay }!.weight) / Double(Self.ticketCount)
         return String(format:"%.6f",rate * relay * 100)
             .replacingOccurrences(of:"0+$",with:"",options:.regularExpression)
@@ -1324,6 +1414,7 @@ extension Item {
 
     // * is the NEXT variant, T is an existing black stone selected after placement.
     var nextDemonstrations: [[Frame]] {
+        guard isPayload else { return [] }
         let (seed,positions) = nextLayouts
         return positions.compactMap { position -> [Frame]? in
             let cells = Array(position)
@@ -1421,6 +1512,7 @@ extension Item {
         case .bishop: return ["...W.....B.W..WW..WWB*W..B.WWW.WWWWW", "WWWBBWWWWBWBWWW.WWWB*WBWWW.WBWWW.B.W"]
         case .rook: return ["...*....WWB.WBW.W.WWW.WWBWW..WWW..W.", "W.*WWWWWWWWWBWWW.W.WWBBWW..BBWWBW.WW"]
         case .nova: return [".WWW..W.BB.WW.W.W..W*....WWWW..W.WWW", ".W.WWWWWWWWWWBWWWWWW.*WWWBWWBWWBWWWW"]
+        case .gameChanger: return ["WWB...BWWW.BBWW.*.B.....WB..W.WW..WB", ".WB.*.B..WB..WB.WW.BWW....WWB.WBWW.."]
         case .secret: return ["....BWB.WWWWW.*W.....WWWW....WW.WW..", "WWWWW..BWW.WW.W*..WW.WWWWWB.BBWWWWWW"]
         default: return []
         }

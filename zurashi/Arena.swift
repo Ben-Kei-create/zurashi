@@ -184,9 +184,20 @@ struct Arena: View {
         g.stroke(grid,with:.color(ivory.opacity(0.55)),lineWidth:3)
         for i in b.stones.indices {
             let p = point(i)
-            let cell = box(p,96,96,11)
+            let cell = b.classic ? box(p,98,98,0) : box(p,96,96,11)
+            if b.classic {
+                g.fill(cell,with:.color(Color(red:0.035,green:0.43,blue:0.29)))
+                continue
+            }
             g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
             g.stroke(cell,with:.color(ivory.opacity(0.24)),lineWidth:2)
+        }
+        if b.classic {
+            for x in [300,700] {
+                for y in [300,700] {
+                    g.fill(Path(ellipseIn:CGRect(x:x-7,y:y-7,width:14,height:14)),with:.color(ink))
+                }
+            }
         }
         if let s = candidate, touch != nil, frame == nil {
             let row = s.dx != 0
@@ -416,7 +427,7 @@ private enum ShiftMark {
 extension Item {
     var tint: Color {
         switch self {
-        case .allUp,.allDown,.allLeft,.allRight,.rainbow: return neon
+        case .allUp,.allDown,.allLeft,.allRight,.rainbow,.gameChanger: return neon
         case .erase: return vermilion
         case .lift,.down: return Color(red:0.37,green:0.68,blue:0.96)
         case .right,.left: return Color(red:0.27,green:0.83,blue:0.61)
@@ -491,6 +502,7 @@ extension Item {
 
     var artwork: Image {
         switch self {
+        case .gameChanger: return Image(systemName:"hurricane")
         case .relay: return Image("PowerRight")
         case .rainbow: return piece(-1)
         case .twin: return Image("PowerTwin")
@@ -541,6 +553,17 @@ extension Item {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
         let box = CGRect(x:-41,y:-41,width:82,height:82)
+        if self == .gameChanger {
+            let rim = Path(roundedRect:box.insetBy(dx:3,dy:3),cornerRadius:17)
+            c.fill(rim,with:.linearGradient(Gradient(colors:[.purple,ink,.indigo]),startPoint:CGPoint(x:-35,y:-40),endPoint:CGPoint(x:35,y:40)))
+            c.stroke(rim,with:.color(neon),lineWidth:4)
+            var swirl = c.resolve(artwork)
+            swirl.shading = .color(ivory)
+            c.draw(swirl,in:CGRect(x:-34,y:-33,width:66,height:66))
+            c.fill(Path(ellipseIn:CGRect(x:-20,y:-20,width:40,height:40)),with:.color(ink))
+            c.draw(Text("10").font(.system(size:28,weight:.black,design:.rounded)).foregroundColor(neon),at:.zero)
+            return
+        }
         if isNext {
             // Filter only the printed tile, keeping its texture and original silhouette.
             c.drawLayer { layer in
@@ -660,7 +683,8 @@ private struct DirectionGuide: View {
             }
         }
         .opacity(visible ? 1 : 0)
-        .animation(guideFade(reduced),value:visible)
+        .scaleEffect(visible || reduced ? 1 : 0.48)
+        .animation(reduced ? nil : (visible ? .spring(duration:0.32,bounce:0.24).delay(0.10) : .easeOut(duration:0.10)),value:visible)
         .animation(guideFade(reduced),value:enabled)
         .animation(guideFade(reduced),value:locked)
         .animation(guideFade(reduced),value:hot)

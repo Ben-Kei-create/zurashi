@@ -69,7 +69,7 @@ private struct DiscoveryStrip: View {
 }
 
 struct FinishPanel: View {
-    let ultraJustUnlocked:Bool
+    let unlockMessage:String?
     let known: Set<Item>, linked: Set<Item>
     let record: Record
     let board: Board
@@ -115,14 +115,14 @@ struct FinishPanel: View {
             Text(board.endReason + (wildCount == 0 ? "" : "  ・  虹駒\(wildCount)枚は得点外"))
                 .font(.lubri(17)).foregroundStyle(ivory).multilineTextAlignment(.center)
                 .accessibilityIdentifier("endReason")
-            if ultraJustUnlocked {
-                Label("ウルトラ解放  ・  CPU対戦で7×7に挑戦",systemImage:"lock.open.fill")
+            if let unlockMessage {
+                Label(unlockMessage,systemImage:"lock.open.fill")
                     .font(.lubri(17)).foregroundStyle(neon)
                     .padding(.horizontal,12).padding(.vertical,7)
                     .background(neon.opacity(0.12),in:Capsule())
             }
             if gaps.count > 1 { LeadGraph(gaps:gaps,featuredTurn:featuredTurn) }
-            Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
+            Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.sizeLabel)   /   \(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if record.level != .local { Text(record.sideLabel).font(.lubri(16)).foregroundStyle(ivory) }
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
@@ -229,7 +229,7 @@ struct ReplayRow: View {
                 Button(action:showGame) {
                     VStack(alignment:.leading,spacing:4) {
                         Text(result).foregroundStyle(ivory)
-                        Text("\(record.level.rawValue)・\(record.moves.count)手・\(record.sideLabel)").font(.lubri(15))
+                        Text("\(record.sizeLabel)・\(record.level.rawValue)・\(record.moves.count)手・\(record.sideLabel)").font(.lubri(15))
                         if let date = record.completedAt {
                             Text(date,format:.dateTime.year().month().day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)
