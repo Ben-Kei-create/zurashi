@@ -58,3 +58,17 @@ for reward in ids:
 if not icons:
     raise SystemExit("Missing charm catalog")
 print(f"Verified {len(icons)} charm icons")
+
+# Each saved theme ID must resolve to the same full-bleed paper in play and previews.
+themes = re.findall(r'\.init\(id:"background\.([^"]+)"', catalog)
+papers = set()
+for theme in themes:
+    folder = root / "zurashi/Assets.xcassets" / (theme.replace(".", "-") + "-wall.imageset")
+    images = json.loads((folder / "Contents.json").read_text())["images"]
+    paper = (folder / next(img["filename"] for img in images if img.get("filename"))).read_bytes()
+    if not paper.startswith(b"\xff\xd8") or paper in papers:
+        raise SystemExit(f"Expected a distinct JPEG for {theme}")
+    papers.add(paper)
+if "original" not in themes:
+    raise SystemExit("Missing default background")
+print(f"Verified {len(papers)} battle backgrounds")
