@@ -1839,11 +1839,13 @@ enum MissionCatalog {
 }
 
 enum MissionCategory: String, CaseIterable, Codable {
-    case color, piece, board, arrow, rainbow
+    case color, piece, faceColor, facePattern, board, arrow, rainbow
     var title: String {
         switch self {
         case .color: return "アクセントカラー"
-        case .piece: return "駒"
+        case .piece: return "駒の側面"
+        case .faceColor: return "表面の色"
+        case .facePattern: return "表面の柄"
         case .board: return "盤面"
         case .arrow: return "矢印"
         case .rainbow: return "虹駒"
@@ -1862,6 +1864,8 @@ struct MissionReward: Identifiable, Equatable {
     static let catalog: [Self] = [
         .init(id:"color.original",category:.color,name:"朱金",required:0),
         .init(id:"piece.original",category:.piece,name:"版画駒",required:0),
+        .init(id:"face.original",category:.faceColor,name:"墨・生成り",required:0),
+        .init(id:"facePattern.none",category:.facePattern,name:"無地",required:0),
         .init(id:"board.original",category:.board,name:"木目",required:0),
         .init(id:"arrow.original",category:.arrow,name:"ズラーシ",required:0),
         .init(id:"rainbow.original",category:.rainbow,name:"虹色",required:0),
@@ -1869,19 +1873,30 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"piece.obsidian",category:.piece,name:"黒曜石",required:2),
         .init(id:"board.forest",category:.board,name:"深緑",required:3),
         .init(id:"arrow.chevron",category:.arrow,name:"シェブロン",required:4),
+        .init(id:"face.indigo",category:.faceColor,name:"濃藍・淡藍",required:5),
         .init(id:"rainbow.mono",category:.rainbow,name:"白黒",required:6),
+        .init(id:"facePattern.sun",category:.facePattern,name:"日輪",required:7),
         .init(id:"color.sakura",category:.color,name:"桜",required:8),
+        .init(id:"face.wine",category:.faceColor,name:"紅・薄紅",required:10),
         .init(id:"piece.ceramic",category:.piece,name:"陶器",required:12),
+        .init(id:"facePattern.waves",category:.facePattern,name:"青海波",required:14),
         .init(id:"board.indigo",category:.board,name:"藍",required:16),
+        .init(id:"face.jade",category:.faceColor,name:"深緑・白緑",required:18),
         .init(id:"arrow.line",category:.arrow,name:"ライン",required:20),
+        .init(id:"facePattern.checker",category:.facePattern,name:"市松",required:24),
         .init(id:"piece.secret.raijin",category:.piece,name:"雷神",required:25),
         .init(id:"color.jade",category:.color,name:"翡翠",required:30),
         .init(id:"piece.secret.fujin",category:.piece,name:"風神",required:35),
         .init(id:"piece.metal",category:.piece,name:"金属",required:40),
+        .init(id:"face.gold",category:.faceColor,name:"焦茶・黄金",required:45),
         .init(id:"board.slate",category:.board,name:"石畳",required:50),
+        .init(id:"facePattern.swirl",category:.facePattern,name:"風巻",required:55),
         .init(id:"arrow.neon",category:.arrow,name:"ネオン",required:60),
+        .init(id:"facePattern.fuji",category:.facePattern,name:"富士紋",required:70),
         .init(id:"piece.secret.ryurin",category:.piece,name:"龍鱗",required:75),
+        .init(id:"face.plum",category:.faceColor,name:"紫紺・藤",required:90),
         .init(id:"color.amethyst",category:.color,name:"紫水晶",required:100),
+        .init(id:"facePattern.moon",category:.facePattern,name:"月紋",required:110),
         .init(id:"piece.secret.fuji",category:.piece,name:"Fuji",required:125),
         .init(id:"piece.wood",category:.piece,name:"寄木",required:150),
         .init(id:"board.sand",category:.board,name:"砂岩",required:200),
@@ -1898,6 +1913,8 @@ struct MissionReward: Identifiable, Equatable {
 struct MissionAppearance: Equatable {
     var color = "color.original"
     var piece = "piece.original"
+    var faceColor = "face.original"
+    var facePattern = "facePattern.none"
     var board = "board.original"
     var arrow = "arrow.original"
     var rainbow = "rainbow.original"
@@ -1907,6 +1924,8 @@ struct MissionAppearance: Equatable {
         switch category {
         case .color: return color
         case .piece: return piece
+        case .faceColor: return faceColor
+        case .facePattern: return facePattern
         case .board: return board
         case .arrow: return arrow
         case .rainbow: return rainbow
@@ -1916,6 +1935,8 @@ struct MissionAppearance: Equatable {
         switch reward.category {
         case .color: color = reward.id
         case .piece: piece = reward.id
+        case .faceColor: faceColor = reward.id
+        case .facePattern: facePattern = reward.id
         case .board: board = reward.id
         case .arrow: arrow = reward.id
         case .rainbow: rainbow = reward.id

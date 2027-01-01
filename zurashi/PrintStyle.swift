@@ -131,9 +131,7 @@ extension MissionAppearance {
 
 enum MissionArt {
     static func drawPiece(_ context:GraphicsContext, player:Int, appearance:MissionAppearance) {
-        // Use matched pairs of print-textured sprites. The default artwork is
-        // intentionally unchanged; every unlock has its own side and face.
-        let material: String
+        let material: String?
         switch appearance.piece {
         case "piece.obsidian": material = "Obsidian"
         case "piece.metal": material = "Metal"
@@ -145,12 +143,117 @@ enum MissionArt {
         case "piece.secret.ryurin": material = "Ryurin"
         case "piece.secret.fuji": material = "Fuji"
         case "piece.secret.gesshoku": material = "Gesshoku"
-        default:
-            context.draw(piece(player),in:CGRect(x:-46,y:-39,width:92,height:78))
-            return
+        default: material = nil
         }
-        let side = player == 1 ? "Black" : "White"
-        context.draw(Image("Mission" + material + side),in:CGRect(x:-46,y:-39,width:92,height:78))
+        let sprite = CGRect(x:-46,y:-39,width:92,height:78)
+        if let material {
+            let side = player == 1 ? "Black" : "White"
+            context.draw(Image("Mission" + material + side),in:sprite)
+        } else {
+            context.draw(piece(player),in:sprite)
+        }
+        // Preserve the original unmodified artwork for the default selection.
+        // Custom side skins use the original paper/ink face as an opaque,
+        // independently clipped layer, so their baked examples cannot impose
+        // a crest. In particular Fuji + 無地 has no mountain on top.
+        if material == nil && appearance.faceColor == "face.original" && appearance.facePattern == "facePattern.none" { return }
+        let bounds = material == nil
+            ? CGRect(x:-40.6,y:-33.65,width:82.4,height:45.4)
+            : CGRect(x:-40.5,y:-33.9,width:81,height:45.2)
+        let face = Path(ellipseIn:bounds)
+        var layer = context
+        layer.clip(to:face)
+        if material != nil {
+            // Slight overscan keeps the original rim out of the face mask.
+            layer.fill(face,with:.color(player == 1 ? ink : ivory))
+            layer.draw(piece(player),in:CGRect(x:-50,y:-42.1,width:100,height:84.8))
+        }
+        if let tone = faceTone(player:player,id:appearance.faceColor) {
+            // Transparent ink wash lets the original handmade paper texture
+            // remain visible under every paired dark/light colorway.
+            layer.fill(face,with:.color(tone.opacity(0.86)))
+        }
+        if appearance.facePattern != "facePattern.none" {
+            layer.translateBy(x:0,y:bounds.midY)
+            layer.scaleBy(x:1,y:0.56)
+            drawFacePattern(layer,player:player,id:appearance.facePattern)
+        }
+    }
+
+    private static func faceTone(player:Int,id:String) -> Color? {
+        let dark = player == 1
+        switch id {
+        case "face.indigo": return dark ? Color(red:0.035,green:0.11,blue:0.23) : Color(red:0.76,green:0.89,blue:0.97)
+        case "face.wine": return dark ? Color(red:0.26,green:0.045,blue:0.09) : Color(red:0.99,green:0.82,blue:0.82)
+        case "face.jade": return dark ? Color(red:0.035,green:0.20,blue:0.15) : Color(red:0.82,green:0.93,blue:0.78)
+        case "face.gold": return dark ? Color(red:0.24,green:0.13,blue:0.045) : Color(red:0.99,green:0.87,blue:0.53)
+        case "face.plum": return dark ? Color(red:0.12,green:0.065,blue:0.25) : Color(red:0.89,green:0.82,blue:0.98)
+        default: return nil
+        }
+    }
+
+    private static func drawFacePattern(_ g:GraphicsContext,player:Int,id:String) {
+        // Restrained two-ink motifs in the same plane as the printed face.
+        // Each colorway retains high light/dark player contrast.
+        let tone = player == 1 ? ivory.opacity(0.48) : ink.opacity(0.36)
+        let line = StrokeStyle(lineWidth:2.4,lineCap:.round,lineJoin:.round)
+        var path = Path()
+        switch id {
+        case "facePattern.sun":
+            path.addEllipse(in:CGRect(x:-16,y:-16,width:32,height:32))
+            path.addEllipse(in:CGRect(x:-21,y:-21,width:42,height:42))
+            for i in 0..<12 {
+                let a = Double(i)*Double.pi/6
+                path.move(to:CGPoint(x:cos(a)*26,y:sin(a)*26))
+                path.addLine(to:CGPoint(x:cos(a)*33,y:sin(a)*33))
+            }
+            g.stroke(path,with:.color(tone),style:line)
+        case "facePattern.waves":
+            for row in -2...2 {
+                let y = CGFloat(row)*16
+                for col in -2...2 {
+                    let x = CGFloat(col)*24 + (row.isMultiple(of:2) ? 0 : 12)
+                    for radius in [CGFloat(6),10,14] {
+                        path.move(to:CGPoint(x:x-radius,y:y))
+                        path.addQuadCurve(to:CGPoint(x:x+radius,y:y),control:CGPoint(x:x,y+radius*2.0))
+                    }
+                }
+            }
+            g.stroke(path,with:.color(tone),style:StrokeStyle(lineWidth:1.8,lineCap:.round))
+        case "facePattern.checker":
+            for row in -4...3 {
+                for col in -4...3 where (row+col).isMultiple(of:2) {
+                    path.addRect(CGRect(x:CGFloat(col)*11,y:CGFloat(row)*11,width:11,height:11))
+                }
+            }
+            g.fill(path,with:.color(tone.opacity(0.72)))
+        case "facePattern.swirl":
+            for i in 0...80 {
+                let u = Double(i)/80
+                let angle = u*Double.pi*4.2
+                let point = CGPoint(x:cos(angle)*(3+u*29),y:sin(angle)*(3+u*29))
+                if i == 0 { path.move(to:point) } else { path.addLine(to:point) }
+            }
+            g.stroke(path,with:.color(tone),style:StrokeStyle(lineWidth:4,lineCap:.round,lineJoin:.round))
+        case "facePattern.fuji":
+            path.move(to:CGPoint(x:-29,y:20))
+            path.addLine(to:CGPoint(x:-7,y:-21))
+            path.addLine(to:CGPoint(x:5,y:-21))
+            path.addLine(to:CGPoint(x:29,y:20))
+            path.closeSubpath()
+            path.move(to:CGPoint(x:-15,y:-6))
+            path.addLines([CGPoint(x:-8,y:-1),CGPoint(x:-1,y:-5),CGPoint(x:6,y:0),CGPoint(x:13,y:-6)])
+            path.addEllipse(in:CGRect(x:18,y:-27,width:13,height:13))
+            g.stroke(path,with:.color(tone),style:line)
+        case "facePattern.moon":
+            path.move(to:CGPoint(x:10,y:-25))
+            path.addQuadCurve(to:CGPoint(x:10,y:25),control:CGPoint(x:-50,y:0))
+            path.addQuadCurve(to:CGPoint(x:10,y:-25),control:CGPoint(x:-9,y:0))
+            path.closeSubpath()
+            g.fill(path,with:.color(tone))
+            g.stroke(Path(ellipseIn:CGRect(x:-31,y:-31,width:62,height:62)),with:.color(tone),style:StrokeStyle(lineWidth:1.5))
+        default: break
+        }
     }
 
     static func drawArrow(_ context:GraphicsContext, edge:Int, appearance:MissionAppearance, hot:Bool = false) {

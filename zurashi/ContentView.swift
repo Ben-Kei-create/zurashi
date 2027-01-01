@@ -954,7 +954,7 @@ private struct MissionCustomization: View {
                     Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
                         .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
                         .allowsHitTesting(false).accessibilityHidden(true)
-                    Text("見た目のみ変更・ルールや強さは変わりません").font(.caption)
+                    Text("側面・表面の色・表面の柄は別々に選べます。ルールや強さは変わりません。").font(.caption)
                 }.frame(maxWidth:.infinity)
             }
             ForEach(MissionCategory.allCases,id:\.self) { category in
@@ -1012,7 +1012,7 @@ private struct MissionRewardPreview: View {
         switch reward.category {
         case .color:
             Circle().fill(appearance.accentColor).frame(width:35,height:35)
-        case .piece:
+        case .piece, .faceColor, .facePattern:
             HStack(spacing:2) {
                 MissionPiece(player:1,appearance:appearance)
                 MissionPiece(player:-1,appearance:appearance)
