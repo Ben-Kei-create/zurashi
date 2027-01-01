@@ -1203,6 +1203,7 @@ for index in MissionCatalog.seeds.indices {
 }
 print("Sequential mission catalog, backward migration, unlock selection and all puzzle solutions OK")
 
+assert([0,8,20,40,70,120].map(SwipeSurvival.kinds(at:)) == [3,4,5,6,7,8])
 var lineDemo = Array<ArcadeTile?>(repeating:nil,count:36)
 for i in [0,1,2,6,12] { lineDemo[i] = ArcadeTile(id:i,kind:1) }
 assert(ArcadeGrid.matches(lineDemo) == Set([0,1,2,6,12]))

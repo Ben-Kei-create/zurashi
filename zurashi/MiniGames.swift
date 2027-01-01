@@ -38,14 +38,18 @@ private enum ArcadeInk {
         case 0: return Color(red:0.96,green:0.33,blue:0.24)
         case 1: return Color(red:0.32,green:0.69,blue:0.98)
         case 2: return Color(red:0.96,green:0.76,blue:0.32)
-        default: return Color(red:0.28,green:0.80,blue:0.60)
+        case 3: return Color(red:0.28,green:0.80,blue:0.60)
+        case 4: return Color(red:0.79,green:0.56,blue:0.98)
+        case 5: return Color(red:1,green:0.68,blue:0.83)
+        case 6: return Color(red:0.50,green:0.90,blue:0.89)
+        default: return Color(red:0.90,green:0.90,blue:0.86)
         }
     }
     static func symbol(_ kind:Int) -> String {
-        ["triangle.fill","circle.fill","diamond.fill","plus"][min(3,max(0,kind))]
+        ["triangle.fill","circle.fill","diamond.fill","plus","square.fill","heart.fill","hexagon.fill","star.fill"][min(7,max(0,kind))]
     }
     static func name(_ kind:Int) -> String {
-        ["赤・三角","青・丸","黄・ひし形","緑・十字"][min(3,max(0,kind))]
+        ["赤・三角","青・丸","黄・ひし形","緑・十字","紫・四角","桃・ハート","水色・六角形","白・星"][min(7,max(0,kind))]
     }
 }
 
@@ -166,7 +170,7 @@ private struct SwipeSurvivalScreen: View {
                     Text("NEXT").font(.caption.bold())
                     ArcadeToken(kind:game.nextKind).frame(width:38,height:38)
                     Spacer()
-                    Text("消した駒 \(game.cleared)個").font(.lubri(16))
+                    Text("\(game.kindCount)種類・消去\(game.cleared)").font(.lubri(16))
                 }.padding(.horizontal,16)
                 ArcadeBoardView(tiles:game.tiles,nextCell:game.nextCell,cleared:game.lastCleared,onSwipe:swipe,animated:true)
                     .frame(maxWidth:420).padding(.horizontal,10)
@@ -181,7 +185,7 @@ private struct SwipeSurvivalScreen: View {
                 } else {
                     Text(game.lastCleared.isEmpty ? "列や行をスワイプしてズラそう" : "\(game.lastCleared.count)個消去！")
                         .font(.lubri(19)).foregroundStyle(neon)
-                    Text("1スワイプで1個追加。縦横に同じ駒を3個以上並べると消えます。点線のマスが次の出現位置です。")
+                    Text("1スワイプで1個追加。縦横3個以上で消去。手数が伸びるほど種類が増えます。点線が次の出現位置です。")
                         .font(.lubri(16)).multilineTextAlignment(.center).padding(.horizontal,18)
                 }
             }.padding(.vertical,12).frame(maxWidth:440).frame(maxWidth:.infinity)

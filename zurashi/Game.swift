@@ -1937,6 +1937,18 @@ struct SwipeSurvival {
     private(set) var nextKind = 0
     private(set) var nextCell: Int?
     private(set) var over = false
+    // Start approachable; widen the palette as the player survives.
+    static func kinds(at score:Int) -> Int {
+        switch score {
+        case ..<8: return 3
+        case ..<20: return 4
+        case ..<40: return 5
+        case ..<70: return 6
+        case ..<120: return 7
+        default: return 8
+        }
+    }
+    var kindCount: Int { Self.kinds(at:score) }
     init(seed: UInt64 = .random(in:1...UInt64.max)) {
         rng = DrawStream(value:seed)
         for (i,cell) in [5,14,21,30].enumerated() {
@@ -1948,7 +1960,7 @@ struct SwipeSurvival {
     private mutating func prepareNext() {
         let empty = tiles.indices.filter { tiles[$0] == nil }
         guard !empty.isEmpty else { over = true; nextCell = nil; return }
-        nextKind = Int(rng.next() % UInt64(score < 25 ? 3 : 4))
+        nextKind = Int(rng.next() % UInt64(kindCount))
         nextCell = empty[Int(rng.next() % UInt64(empty.count))]
     }
     @discardableResult
