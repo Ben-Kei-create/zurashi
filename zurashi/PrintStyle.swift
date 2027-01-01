@@ -394,3 +394,203 @@ struct PrintedFlipButton<Content:View>: View {
         groupBusy = false
     }
 }
+
+
+// Original, compact ink-stamp pictograms for the title and game UI. All use
+// the same thick strokes, vermilion offset and crisp pale/ink contrasts as
+// the actual stones. They scale natively; no platform symbol artwork.
+struct MenuEmblem: View {
+    let name:String
+    var body:some View {
+        Canvas { context,size in
+            var g = context
+            let scale = min(size.width,size.height)/48
+            g.translateBy(x:(size.width-48*scale)/2,y:(size.height-48*scale)/2)
+            g.scaleBy(x:scale,y:scale)
+            func poly(_ points:[CGPoint]) -> Path {
+                var path = Path()
+                path.addLines(points)
+                path.closeSubpath()
+                return path
+            }
+            func path(_ coords:[CGFloat]) -> Path {
+                var points = [CGPoint]()
+                for i in stride(from:0,to:coords.count-1,by:2) {
+                    points.append(CGPoint(x:coords[i],y:coords[i+1]))
+                }
+                return poly(points)
+            }
+            func stroke(_ coords:[CGFloat],width:CGFloat = 4,accent:Bool = false) {
+                var a = Path()
+                if coords.count >= 2 { a.move(to:CGPoint(x:coords[0],y:coords[1])) }
+                for i in stride(from:2,to:coords.count-1,by:2) {
+                    a.addLine(to:CGPoint(x:coords[i],y:coords[i+1]))
+                }
+                g.stroke(a,with:accent ? .color(vermilion):.foreground,
+                         style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+            }
+            func stamp(_ shape:Path) {
+                var rim = g
+                rim.translateBy(x:1.4,y:2)
+                rim.fill(shape,with:.color(vermilion))
+                g.fill(shape,with:.foreground)
+            }
+            func disk(_ x:CGFloat,_ y:CGFloat,_ player:Int,_ scale:CGFloat = 0.30) {
+                var stone = g
+                stone.translateBy(x:x,y:y)
+                stone.scaleBy(x:scale,y:scale)
+                MissionArt.drawPiece(stone,player:player,appearance:.standard)
+            }
+
+            switch name {
+            case "play.fill","play.circle.fill":
+                stamp(path([14,7,40,24,14,41]))
+                if name == "play.circle.fill" {
+                    g.stroke(Path(ellipseIn:CGRect(x:3,y:3,width:42,height:42)),with:.foreground,lineWidth:3)
+                }
+            case "graduationcap.fill","book.closed.fill":
+                // Open manual: two bound leaves, placement mark and sliding arrow.
+                stroke([24,13,10,6,4,8,4,34,11,32,24,40,37,32,44,34,44,8,38,6,24,13,24,40],width:3.5)
+                stroke([10,16,17,19],width:3)
+                stroke([10,23,18,26],width:3)
+                g.fill(Path(ellipseIn:CGRect(x:29,y:15,width:10,height:6)),with:.color(vermilion))
+                stroke([29,27,39,27,35,23],width:3,accent:true)
+                stroke([32,39,41,36],width:2,accent:true)
+            case "flag.checkered","flag.fill":
+                stroke([9,43,9,5],width:5)
+                stamp(path([13,7,41,10,35,20,41,29,13,27]))
+                for i in 0..<3 {
+                    let x = CGFloat(16+i*7)
+                    g.fill(Path(CGRect(x:x,y:CGFloat(i%2)*7+11,width:7,height:7)),with:.color(ivory))
+                }
+                stroke([4,43,17,43],width:4,accent:true)
+            case "gamecontroller.fill":
+                let tile = RoundedRectangle(cornerRadius:5).path(in:CGRect(x:4,y:4,width:40,height:40))
+                g.stroke(tile,with:.foreground,lineWidth:3.5)
+                stroke([24,5,24,43],width:2)
+                stroke([5,24,43,24],width:2)
+                disk(14,14,1,0.20)
+                disk(34,14,-1,0.20)
+                disk(34,34,1,0.20)
+                g.fill(Path(ellipseIn:CGRect(x:10,y:30,width:8,height:8)),with:.color(vermilion))
+            case "square.grid.2x2.fill":
+                let rear = RoundedRectangle(cornerRadius:4).path(in:CGRect(x:5,y:5,width:28,height:34))
+                g.stroke(rear,with:.color(vermilion),lineWidth:4)
+                let front = RoundedRectangle(cornerRadius:4).path(in:CGRect(x:14,y:10,width:29,height:34))
+                stamp(front)
+                g.fill(path([30,15,22,28,28,28,24,39,36,24,29,24]),with:.color(neon))
+            case "gearshape.fill":
+                var points = [CGPoint]()
+                for n in 0..<40 {
+                    let radius:CGFloat = n%4 == 0 || n%4 == 3 ? 17.5:22
+                    let angle = Double(n)*Double.pi/20 - Double.pi/2
+                    points.append(CGPoint(x:24+radius*cos(angle),y:24+radius*sin(angle)))
+                }
+                var cog = poly(points)
+                cog.addEllipse(in:CGRect(x:16,y:16,width:16,height:16))
+                var rim = g
+                rim.translateBy(x:1,y:2)
+                rim.fill(cog,with:.color(vermilion),style:FillStyle(eoFill:true))
+                g.fill(cog,with:.foreground,style:FillStyle(eoFill:true))
+                g.stroke(Path(ellipseIn:CGRect(x:16,y:16,width:16,height:16)),with:.color(vermilion),lineWidth:2)
+            case "person.fill":
+                disk(24,24,1,0.43)
+                stroke([8,39,40,39],width:3,accent:true)
+            case "person.2.fill":
+                disk(17,17,-1,0.31)
+                disk(31,30,1,0.31)
+            case "house.fill":
+                stamp(path([3,21,24,3,45,21,40,21,40,43,8,43,8,21]))
+                g.fill(Path(CGRect(x:20,y:28,width:10,height:15)),with:.color(vermilion))
+            case "arrow.clockwise":
+                var ring = Path()
+                ring.addArc(center:CGPoint(x:24,y:25),radius:16,startAngle:.degrees(-60),endAngle:.degrees(245),clockwise:false)
+                g.stroke(ring,with:.foreground,style:StrokeStyle(lineWidth:5,lineCap:.round))
+                stamp(path([27,3,45,7,39,24]))
+            case "paintpalette.fill":
+                disk(16,18,1,0.29)
+                disk(31,29,-1,0.29)
+                stroke([28,6,41,12,34,19],width:3,accent:true)
+            case "circle.lefthalf.filled":
+                disk(16,25,1,0.28)
+                disk(33,25,-1,0.28)
+            case "lock.fill":
+                var arc = Path()
+                arc.addArc(center:CGPoint(x:24,y:19),radius:10,startAngle:.degrees(180),endAngle:.degrees(0),clockwise:false)
+                g.stroke(arc,with:.foreground,lineWidth:4)
+                stamp(RoundedRectangle(cornerRadius:4).path(in:CGRect(x:10,y:19,width:28,height:22)))
+                g.fill(Path(ellipseIn:CGRect(x:21,y:25,width:6,height:6)),with:.color(neon))
+            case "arrow.up.and.down.and.arrow.left.and.right":
+                stroke([7,24,41,24,35,18],width:4)
+                stroke([7,24,13,30],width:4)
+                stroke([24,7,24,41,18,35],width:4)
+                stroke([24,7,30,13],width:4)
+            case "hand.draw.fill":
+                disk(24,16,1,0.27)
+                stroke([24,24,24,41,13,33],width:4)
+                stroke([24,41,35,33],width:4,accent:true)
+            case "chevron.left":
+                stroke([32,6,14,24,32,42],width:6)
+            case "chevron.right":
+                stroke([16,6,34,24,16,42],width:6)
+            default:
+                // A conspicuous board-style warning mark for game notices.
+                stamp(path([24,3,46,43,2,43]))
+                stroke([24,15,24,28],width:4,accent:true)
+                g.fill(Path(ellipseIn:CGRect(x:21,y:33,width:6,height:6)),with:.color(neon))
+            }
+        }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true)
+    }
+}
+
+// Keeps consequential prompts in the game world rather than system popovers.
+struct PrintedDialog: View {
+    let title:String
+    let message:String
+    var symbol = "warning"
+    let primary:String
+    var cancel:String? = nil
+    var destructive = false
+    var effects:Effects? = nil
+    let confirm:()->Void
+    var dismiss:()->Void = {}
+    @State private var flipping = false
+
+    var body:some View {
+        ZStack {
+            Color.black.opacity(0.68).ignoresSafeArea()
+                .accessibilityHidden(true)
+            VStack(spacing:14) {
+                MenuEmblem(name:symbol).frame(width:50,height:50)
+                    .foregroundStyle(neon)
+                Text(title).font(.lubri(23)).foregroundStyle(ivory)
+                    .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                Rectangle().fill(vermilion).frame(height:2)
+                Text(message).font(.lubri(17)).foregroundStyle(ivory.opacity(0.88))
+                    .multilineTextAlignment(.center).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
+                PrintedFlipButton(groupBusy:$flipping,face:destructive ? vermilion : neon,
+                                  lightFace:true,height:46,effects:effects,action:confirm) {
+                    Text(primary).font(.lubri(19)).lineLimit(1).minimumScaleFactor(0.75)
+                }.accessibilityLabel(Text(primary))
+                if let cancel {
+                    PrintedFlipButton(groupBusy:$flipping,face:cocoa,lightFace:false,height:42,
+                                      compact:true,effects:effects,action:dismiss) {
+                        Text(cancel).font(.lubri(17))
+                    }.accessibilityLabel(Text(cancel))
+                }
+            }.padding(19).frame(maxWidth:310)
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius:19).fill(vermilion).offset(y:5)
+                        RoundedRectangle(cornerRadius:19).fill(ink)
+                        Paper().clipShape(RoundedRectangle(cornerRadius:19))
+                        RoundedRectangle(cornerRadius:19).stroke(neon,lineWidth:1.5)
+                        RoundedRectangle(cornerRadius:16).stroke(ivory.opacity(0.17),lineWidth:1).padding(4)
+                    }
+                }
+                .shadow(color:.black.opacity(0.65),radius:14,x:0,y:7)
+                .padding(.horizontal,20)
+                .accessibilityElement(children:.contain)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+}
