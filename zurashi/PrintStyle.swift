@@ -36,6 +36,7 @@ struct Paper:View {
 }
 
 struct Wordmark:View {
+    var activeGlitch = false
     var body:some View {
         GeometryReader { geo in
             let w = geo.size.width
@@ -46,12 +47,46 @@ struct Wordmark:View {
                             .offset(x:CGFloat(1-n)*w*0.056,y:CGFloat(n-1)*w*0.049)
                     }
                 }.frame(width:w*0.247)
-                ivory.mask {
-                    Image("TitleMark").resizable().scaledToFit()
-                        .saturation(0).contrast(2).luminanceToAlpha()
-                }
+                WordmarkLetters(activeGlitch:activeGlitch)
             }.frame(width:w,height:geo.size.height)
         }.aspectRatio(4.55,contentMode:.fit).accessibilityLabel("ズラーシ")
+    }
+}
+
+// Subtle intermittent logo-only motion. No continuous animation or layout
+// changes; pause when the game is covered, backgrounded or Reduce Motion is on.
+private struct WordmarkLetters:View {
+    let activeGlitch: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var glitchPhase = 0
+    private var running: Bool { activeGlitch && !reduced && scenePhase == .active }
+
+    var body:some View {
+        ivory.mask {
+            Image("TitleMark").resizable().scaledToFit()
+                .saturation(0).contrast(2).luminanceToAlpha()
+        }
+        .offset(x: glitchPhase == 1 ? 1.8 : glitchPhase == 2 ? -1.2 : 0)
+        .opacity(glitchPhase == 1 ? 0.82 : glitchPhase == 2 ? 0.96 : 1)
+        .task(id:running) {
+            glitchPhase = 0
+            guard running else { return }
+            defer { glitchPhase = 0 }
+            do {
+                while !Task.isCancelled {
+                    try await Task.sleep(for:.seconds(Double.random(in:14...26)))
+                    try Task.checkCancellation()
+                    glitchPhase = 1
+                    try await Task.sleep(for:.milliseconds(85))
+                    try Task.checkCancellation()
+                    glitchPhase = 2
+                    try await Task.sleep(for:.milliseconds(85))
+                    try Task.checkCancellation()
+                    glitchPhase = 0
+                }
+            } catch { return }
+        }
     }
 }
 
