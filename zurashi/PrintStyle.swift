@@ -173,10 +173,8 @@ enum MissionArt {
             // remain visible under every paired dark/light colorway.
             layer.fill(face,with:.color(tone.opacity(0.86)))
         }
-        if appearance.facePattern != "facePattern.none" {
-            layer.translateBy(x:0,y:bounds.midY)
-            layer.scaleBy(x:1,y:0.56)
-            drawFacePattern(layer,player:player,id:appearance.facePattern)
+        if let stamp = faceStamp(player:player,id:appearance.facePattern) {
+            layer.draw(Image(stamp),in:sprite)
         }
     }
 
@@ -192,68 +190,18 @@ enum MissionArt {
         }
     }
 
-    private static func drawFacePattern(_ g:GraphicsContext,player:Int,id:String) {
-        // Restrained two-ink motifs in the same plane as the printed face.
-        // Each colorway retains high light/dark player contrast.
-        let tone = player == 1 ? ivory.opacity(0.48) : ink.opacity(0.36)
-        let line = StrokeStyle(lineWidth:2.4,lineCap:.round,lineJoin:.round)
-        var path = Path()
+    private static func faceStamp(player:Int,id:String) -> String? {
+        let design: String
         switch id {
-        case "facePattern.sun":
-            path.addEllipse(in:CGRect(x:-16,y:-16,width:32,height:32))
-            path.addEllipse(in:CGRect(x:-21,y:-21,width:42,height:42))
-            for i in 0..<12 {
-                let a = Double(i)*Double.pi/6
-                path.move(to:CGPoint(x:cos(a)*26,y:sin(a)*26))
-                path.addLine(to:CGPoint(x:cos(a)*33,y:sin(a)*33))
-            }
-            g.stroke(path,with:.color(tone),style:line)
-        case "facePattern.waves":
-            for row in -2...2 {
-                let y = CGFloat(row)*16
-                for col in -2...2 {
-                    let x = CGFloat(col)*24 + (row.isMultiple(of:2) ? 0 : 12)
-                    for radius in [CGFloat(6),10,14] {
-                        path.move(to:CGPoint(x:x-radius,y:y))
-                        path.addQuadCurve(to:CGPoint(x:x+radius,y:y),control:CGPoint(x:x,y+radius*2.0))
-                    }
-                }
-            }
-            g.stroke(path,with:.color(tone),style:StrokeStyle(lineWidth:1.8,lineCap:.round))
-        case "facePattern.checker":
-            for row in -4...3 {
-                for col in -4...3 where (row+col).isMultiple(of:2) {
-                    path.addRect(CGRect(x:CGFloat(col)*11,y:CGFloat(row)*11,width:11,height:11))
-                }
-            }
-            g.fill(path,with:.color(tone.opacity(0.72)))
-        case "facePattern.swirl":
-            for i in 0...80 {
-                let u = Double(i)/80
-                let angle = u*Double.pi*4.2
-                let point = CGPoint(x:cos(angle)*(3+u*29),y:sin(angle)*(3+u*29))
-                if i == 0 { path.move(to:point) } else { path.addLine(to:point) }
-            }
-            g.stroke(path,with:.color(tone),style:StrokeStyle(lineWidth:4,lineCap:.round,lineJoin:.round))
-        case "facePattern.fuji":
-            path.move(to:CGPoint(x:-29,y:20))
-            path.addLine(to:CGPoint(x:-7,y:-21))
-            path.addLine(to:CGPoint(x:5,y:-21))
-            path.addLine(to:CGPoint(x:29,y:20))
-            path.closeSubpath()
-            path.move(to:CGPoint(x:-15,y:-6))
-            path.addLines([CGPoint(x:-8,y:-1),CGPoint(x:-1,y:-5),CGPoint(x:6,y:0),CGPoint(x:13,y:-6)])
-            path.addEllipse(in:CGRect(x:18,y:-27,width:13,height:13))
-            g.stroke(path,with:.color(tone),style:line)
-        case "facePattern.moon":
-            path.move(to:CGPoint(x:10,y:-25))
-            path.addQuadCurve(to:CGPoint(x:10,y:25),control:CGPoint(x:-50,y:0))
-            path.addQuadCurve(to:CGPoint(x:10,y:-25),control:CGPoint(x:-9,y:0))
-            path.closeSubpath()
-            g.fill(path,with:.color(tone))
-            g.stroke(Path(ellipseIn:CGRect(x:-31,y:-31,width:62,height:62)),with:.color(tone),style:StrokeStyle(lineWidth:1.5))
-        default: break
+        case "facePattern.sun": design = "Sun"
+        case "facePattern.waves": design = "Waves"
+        case "facePattern.checker": design = "Checker"
+        case "facePattern.swirl": design = "Swirl"
+        case "facePattern.fuji": design = "Fuji"
+        case "facePattern.moon": design = "Moon"
+        default: return nil // No pattern: never draw an overlay.
         }
+        return "MissionFace" + design + (player == 1 ? "Black" : "White")
     }
 
     static func drawArrow(_ context:GraphicsContext, edge:Int, appearance:MissionAppearance, hot:Bool = false) {
