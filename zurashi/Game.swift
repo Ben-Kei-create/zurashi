@@ -1876,6 +1876,7 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"arrow.line",category:.arrow,name:"ライン",required:20),
         .init(id:"piece.secret.raijin",category:.piece,name:"雷神",required:25),
         .init(id:"color.jade",category:.color,name:"翡翠",required:30),
+        .init(id:"piece.secret.fujin",category:.piece,name:"風神",required:35),
         .init(id:"piece.metal",category:.piece,name:"金属",required:40),
         .init(id:"board.slate",category:.board,name:"石畳",required:50),
         .init(id:"arrow.neon",category:.arrow,name:"ネオン",required:60),

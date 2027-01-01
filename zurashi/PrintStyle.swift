@@ -141,6 +141,7 @@ enum MissionArt {
         case "piece.wood": material = "Wood"
         case "piece.crystal": material = "Crystal"
         case "piece.secret.raijin": material = "Raijin"
+        case "piece.secret.fujin": material = "Fujin"
         case "piece.secret.ryurin": material = "Ryurin"
         case "piece.secret.fuji": material = "Fuji"
         case "piece.secret.gesshoku": material = "Gesshoku"

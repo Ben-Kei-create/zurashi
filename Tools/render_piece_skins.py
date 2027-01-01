@@ -57,7 +57,7 @@ def art(style,black):
     # old gold, indigo, rust, blue-green. No chrome/specular simulation.
     palette={"Obsidian":"F23B19","Metal":"EAA32A","Ceramic":"236B96",
              "Wood":"E96B27","Crystal":"239F9E",
-             "Raijin":"EF3D19","Ryurin":"238754","Gesshoku":"7255A0","Fuji":"236B96"}
+             "Raijin":"EF3D19","Fujin":"45AE9C","Ryurin":"238754","Gesshoku":"7255A0","Fuji":"236B96"}
     spot=color(palette[style])
     side=np.broadcast_to(spot,(*xx.shape,3)).copy()
     if style=="Obsidian":
@@ -112,6 +112,22 @@ def art(style,black):
         speed=((xx*.65+yy*1.28)%10<2.6)&~halo
         side=mix(side,INK,speed)
         side=mix(side,INK,v>.91)
+    elif style=="Fujin":
+        # Wind-god's curling gusts, a companion to Raijin's angular bolts.
+        # Repeated broad spiral ribbons in cream ink with dark outlines.
+        vx=((u*3.65+.5)%1-.5)/.47
+        vy=(v-.51)/.49
+        rr=np.sqrt(vx*vx+vy*vy)
+        angle=np.arctan2(vy,vx)
+        phase=(rr*1.45+angle/(2*np.pi)+.5)%1-.5
+        ribbon=(np.abs(phase)<.12)&(rr<1.09)
+        outline=(np.abs(phase)<.18)&(rr<1.12)
+        swoosh=(np.abs(((v*5+np.sin(u*13.5)*.56)+.5)%1-.5)<.105)&(rr>1.04)
+        side=mix(side,INK,swoosh|outline)
+        side=mix(side,PAPER,ribbon)
+        # Small broken speedlines give the curl a gust rather than a shell feel.
+        side=mix(side,INK,((xx*.38-yy*1.05)%9<2.5)&(rr>1.05)&(v>.52))
+        side=mix(side,INK,(v<.045)|(v>.94))
     elif style=="Ryurin":
         # Interlocking, pointed dragon scales cut from saturated jade ink.
         # Gold/cream outlines remain readable at the smallest board size.
@@ -210,12 +226,16 @@ def art(style,black):
     elif style=="Crystal":
         etched=(np.abs(((X+Y)*3+.5)%1-.5)<.014)&(r<.87)
         face+=np.where(etched,3.0 if black else -4.0,0)[...,None]
-    elif style in ("Raijin","Ryurin","Gesshoku","Fuji"):
+    elif style in ("Raijin","Fujin","Ryurin","Gesshoku","Fuji"):
         # A faint, printed emblem on the otherwise standard flat face.
         # Dark/white contrast stays dominant instead of adding a shiny effect.
         if style=="Raijin":
             axis=np.interp(np.clip(Y,-.52,.52),[-.52,-.10,-.08,.20,.22,.52],[-.08,.17,-.045,.19,-.05,-.20])
             emblem=(np.abs(Y)<.52)&(np.abs(X-axis)<.065)
+        elif style=="Fujin":
+            radial=np.sqrt(X*X+(Y*.9)**2)
+            angle=np.arctan2(Y*.9,X)
+            emblem=(np.abs((radial*1.65+angle/(2*np.pi)+.5)%1-.5)<.023)&(radial<.49)
         elif style=="Ryurin":
             emblem=(np.abs(np.abs(X)*1.5+np.abs(Y)*.72-.42)<.027)
         elif style=="Fuji":
@@ -234,9 +254,10 @@ def art(style,black):
 
 def main():
     target=Path(sys.argv[1]);target.mkdir(parents=True,exist_ok=True)
-    styles=["Obsidian","Metal","Ceramic","Wood","Crystal","Raijin","Ryurin","Fuji","Gesshoku"]
-    if "--secret-only" in sys.argv: styles=styles[-4:]
+    styles=["Obsidian","Metal","Ceramic","Wood","Crystal","Raijin","Fujin","Ryurin","Fuji","Gesshoku"]
+    if "--secret-only" in sys.argv: styles=styles[-5:]
     if "--fuji-only" in sys.argv: styles=["Fuji"]
+    if "--fujin-only" in sys.argv: styles=["Fujin"]
     for style in styles:
         for black in [True,False]:
             folder=target/f"Mission{style}{'Black' if black else 'White'}.imageset";folder.mkdir(exist_ok=True)
