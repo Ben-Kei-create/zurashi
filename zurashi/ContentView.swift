@@ -65,6 +65,7 @@ private struct MatchScreen: View {
     @State private var spectatorPaused = false
     @State private var spectatorSpeed = 1.0
     @State private var spectatorTargets = [Int]()
+    @State private var earnedCosmetics = [MissionReward]()
     @Environment(\.scenePhase) private var scenePhase
     @State private var localWhiteFirst = false
     @AppStorage("localLayout") private var localLayout: LocalLayout = .sideBySide
@@ -235,6 +236,7 @@ private struct MatchScreen: View {
             }
             let needsMigration = archive.discovered == nil || archive.needsSkillMigration || archive.recent.count > Archive.replayLimit
             archive.prepare()
+            _ = syncSkillUnlocks()
             if !archive.cpuLevels.contains(difficulty) { difficulty = .normal }
             if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
             let history = archive.active.timeline()
@@ -621,7 +623,7 @@ private struct MatchScreen: View {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     ScrollView {
                         FinishPanel(unlockMessage:archive.unlockMessage,known:archive.collection,linked:archive.nextCollection,record:archive.active,board:board,best:best,
-                                replay:{ show(archive.active,highlight:$0) },
+                                cosmeticRewards:earnedCosmetics,replay:{ show(archive.active,highlight:$0) },
                                 again:rematch,menu:{menu = true})
                             .frame(maxWidth:415).padding(12)
                             .frame(maxWidth:.infinity,minHeight:geo.size.height)
@@ -996,6 +998,7 @@ private struct MatchScreen: View {
         if l != .local { difficulty = l }
         spectatorPaused = false
         spectatorTargets = []
+        earnedCosmetics = []
         let localStyle = l == .local && spectator == nil ? LocalMatchStyle(layout:layout,black:missionProgress.appearance(for:.black),white:missionProgress.appearance(for:.white)) : nil
         archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:missionProgress.charmOdds,localStyle:localStyle,spectator:spectator)
         playback.board = archive.active.initialBoard
@@ -1045,6 +1048,13 @@ private struct MatchScreen: View {
         }
         playback.busy = false
     }
+    @discardableResult private func syncSkillUnlocks() -> [MissionReward] {
+        var next = missionProgress
+        let gained = next.recordSkillProgress(appeared:archive.collection.count+archive.nextCollection.count,
+                                              mastered:archive.mastery.count+archive.nextMastery.count)
+        if next != missionProgress,let encoded = try? JSONEncoder().encode(next) { missionData = encoded }
+        return gained
+    }
     func apply(_ action:Action) async {
         note = ""
         guard let moment = turns.preview(action,on:linkOrigin ?? board), let end = moment.frames.last?.after else {return}
@@ -1058,6 +1068,8 @@ private struct MatchScreen: View {
         animatingNext = board.nextSkill(for:moment.player)
         if spectating || !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
         _ = archive.recordMove(action,frames:frames,player:moment.player)
+        let unlockedCosmetics = syncSkillUnlocks()
+        earnedCosmetics += unlockedCosmetics
         let mastered = (archive.active.masteries ?? []).filter { $0.turn == archive.active.moves.count }
         // Persist the accepted move before playback, but show its result only on landing.
         var nextTurn = turns
@@ -1106,7 +1118,11 @@ private struct MatchScreen: View {
             let diff = archive.active.resultGap(end)
             playback.effects.result(level == .local ? abs(diff) : diff)
         }
-        if !turns.finished, let learned = mastered.first {
+        if !turns.finished, let unlocked = unlockedCosmetics.first {
+            playback.label = "カスタム解放！ \(unlocked.name)" + (unlockedCosmetics.count > 1 ? "  ほか\(unlockedCosmetics.count-1)種" : "")
+            try? await Task.sleep(for:.milliseconds(800))
+            playback.label = ""
+        } else if !turns.finished, let learned = mastered.first {
             playback.label = "習得済み  \(learned.title)" + (mastered.count > 1 ? "  ほか\(mastered.count-1)種" : "")
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
@@ -1171,7 +1187,7 @@ private struct MissionScreen: View {
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
-    private var nextReward: MissionUnlock? { MissionUnlock.catalog.first { $0.required > progress.count } }
+    private var nextReward: MissionUnlock? { MissionUnlock.catalog.first { !progress.isUnlocked($0) } }
     var body: some View {
         List {
             Section {
@@ -1218,7 +1234,7 @@ private struct MissionScreen: View {
             Spacer()
             let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
             if !rewards.isEmpty {
-                Label(rewards.map { $0.displayName(unlocked:progress.isCleared(index)) }.joined(separator:"・"),systemImage:"gift")
+                Label(rewards.map { $0.displayName(unlocked:progress.isUnlocked($0)) }.joined(separator:"・"),systemImage:"gift")
                     .font(.caption).lineLimit(2).minimumScaleFactor(0.7)
             }
         }
@@ -1246,6 +1262,10 @@ private struct MissionCustomization: View {
                     .padding(.horizontal,16)
                     .padding(.top,6)
                 List {
+                    Section {
+                        Text("ミッションクリア、または通常対局でスキルの出現・習得を増やすと外見が解放されます。")
+                            .font(.caption).foregroundStyle(ivory.opacity(0.85))
+                    }
                     ForEach(MissionCategory.allCases,id:\.self) { category in
                         Section(category.title) {
                             ScrollView(.horizontal,showsIndicators:false) {
@@ -1320,8 +1340,13 @@ private struct MissionCustomization: View {
                 }
                 if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
                 else if unlocked { Text("解放済み").foregroundStyle(neon) }
-                else { HStack(spacing:3) { MenuEmblem(name:"lock.fill").frame(width:13,height:13); Text("#\(reward.required)") } }
-            }.font(.caption).frame(width:112,height:reward.category == .background ? 132:96)
+                else {
+                    HStack(spacing:3) { MenuEmblem(name:"lock.fill").frame(width:13,height:13); Text("#\(reward.required)") }
+                    if let skill = reward.skillRequirement {
+                        Text("または " + skill.label).font(.system(size:10)).foregroundStyle(neon.opacity(0.85)).lineLimit(1)
+                    }
+                }
+            }.font(.caption).frame(width:112,height:reward.category == .background ? 148:112)
                 .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : reward.isSecret ? neon.opacity(0.63) : ivory.opacity(0.25)))
                 .opacity(unlocked ? 1 : 0.55)
@@ -1540,9 +1565,9 @@ struct PuzzleScreen: View {
                 if sound { playback.effects.result(success ? 1 : -1) }
                 if success && !practice {
                     var next = progress
-                    let before = next.count
+                    let before = Set(MissionUnlock.catalog.filter { next.isUnlocked($0) }.map(\.id))
                     _ = next.recordClear(index)
-                    rewards = MissionUnlock.catalog.filter { $0.required > before && $0.required <= next.count }
+                    rewards = MissionUnlock.catalog.filter { next.isUnlocked($0) && !before.contains($0.id) }
                     if let encoded = try? JSONEncoder().encode(next) { data = encoded }
                 }
                 won = success
