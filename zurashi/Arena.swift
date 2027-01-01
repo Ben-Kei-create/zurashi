@@ -15,6 +15,7 @@ struct Arena: View {
     var explain: (Int?) -> Void = { _ in }
     var release: (Double) -> Void = { _ in }
     var carry = 0.0
+    var appearance = MissionAppearance.standard
     @State private var drag = 0.0
     let play:(Action)->Void
     @State private var info: Int?
@@ -44,10 +45,10 @@ struct Arena: View {
                         Color.clear.contentShape(Rectangle())
                             .background {
                                 if castCells.contains(i) {
-                                    Circle().stroke(neon,lineWidth:3).padding(2)
-                                        .shadow(color:neon,radius:4)
+                                    Circle().stroke(appearance.accentColor,lineWidth:3).padding(2)
+                                        .shadow(color:appearance.accentColor,radius:4)
                                 } else if guides && moves.contains(i) {
-                                    PlacementGuide(onItem:board.items[i] != nil)
+                                    PlacementGuide(onItem:board.items[i] != nil,accent:appearance.accentColor)
                                         .transition(.opacity)
                                 }
                             }
@@ -66,7 +67,7 @@ struct Arena: View {
                         let enabled = (guides || voiceOver) && (slides.contains(s) || locked)
                         ZStack {
                             DirectionGuide(edge:edge,visible:guides,enabled:enabled,
-                                           locked:locked,hot:emphasized(s))
+                                           locked:locked,hot:emphasized(s),appearance:appearance)
                                 .accessibilityHidden(true)
                             if enabled {
                                 Button {
@@ -181,16 +182,16 @@ struct Arena: View {
         }
         let mid = CGPoint(x:middle,y:middle)
         let grid = box(mid,metrics.rimRadius*2,metrics.rimRadius*2,metrics.rimCornerRadius)
-        g.fill(grid,with:.color(ink))
+        g.fill(grid,with:.color(appearance.boardBase(classic:b.classic)))
         g.stroke(grid,with:.color(ivory.opacity(0.55)),lineWidth:3)
         for i in b.stones.indices {
             let p = point(i)
             let cell = b.classic ? box(p,98,98,0) : box(p,96,96,11)
             if b.classic {
-                g.fill(cell,with:.color(Color(red:0.035,green:0.43,blue:0.29)))
+                g.fill(cell,with:.color(appearance.cellColor(classic:true)))
                 continue
             }
-            g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
+            g.fill(cell,with:.color(appearance.cellColor()))
             g.stroke(cell,with:.color(ivory.opacity(0.24)),lineWidth:2)
         }
         if b.classic {
@@ -360,8 +361,8 @@ struct Arena: View {
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
         if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:monoWild) }
         else {
-            c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78))
-            if stone == 1 {
+            MissionArt.drawPiece(c,player:stone,appearance:appearance)
+            if stone == 1 && appearance.piece == "piece.original" {
                 c.stroke(Path(ellipseIn:CGRect(x:-40,y:-33,width:80,height:44)),
                          with:.color(ivory.opacity(0.55)),lineWidth:1.8)
             }
@@ -384,19 +385,19 @@ struct Arena: View {
 // A sharp, clipped arrowhead with three speed marks matching the icon.
 private enum ShiftMark {
     enum Style { case control, tile, gold }
-    static func draw(_ context: GraphicsContext, edge: Int, style: Style) {
+    static func draw(_ context: GraphicsContext, edge: Int, style: Style, accent: Color? = nil) {
         var g = context
         let gold = style == .gold
         let button = style == .control
-        let color = gold ? neon : vermilion
+        let color = accent ?? (gold ? neon : vermilion)
         let face = Path(roundedRect:CGRect(x:-36,y:-36,width:72,height:67),cornerRadius:15)
         var depth = g
         depth.translateBy(x:0,y:6)
         depth.fill(face,with:.color(ink))
         depth.stroke(face,with:.color(color.opacity(0.8)),lineWidth:2)
-        if gold { g.addFilter(.shadow(color:neon.opacity(0.82),radius:6)) }
+        if gold { g.addFilter(.shadow(color:color.opacity(0.82),radius:6)) }
         g.fill(face,with:.color(button ? cocoa : color))
-        g.stroke(face,with:.color(button ? vermilion : ivory),lineWidth:2.5)
+        g.stroke(face,with:.color(button ? color : ivory),lineWidth:2.5)
         g.translateBy(x:0,y:-2)
         g.rotate(by:.degrees([0,180,90,-90][edge]))
         var mark = Path()
@@ -415,7 +416,7 @@ private enum ShiftMark {
             stripe.addLines([CGPoint(x:-31,y:y+2),CGPoint(x:-26,y:y-2),
                              CGPoint(x:-29+length,y:y-2),CGPoint(x:-31+length,y:y+2)])
             stripe.closeSubpath()
-            g.fill(stripe,with:.color(button ? vermilion : ink))
+            g.fill(stripe,with:.color(button ? color : ink))
         }
         if gold {
             for x in [CGFloat(-23),CGFloat(23)] {
@@ -643,16 +644,17 @@ func guideFade(_ reduced: Bool) -> Animation {
 
 private struct PlacementGuide: View {
     let onItem: Bool
+    var accent: Color = neon
     var body: some View {
         Canvas { g,size in
             g.scaleBy(x:size.width/100,y:size.height/100)
             if onItem {
                 let outline = Path(roundedRect:CGRect(x:6.5,y:6.5,width:87,height:87),cornerRadius:14)
-                g.stroke(outline,with:.color(neon),lineWidth:5)
+                g.stroke(outline,with:.color(accent),lineWidth:5)
             } else {
                 g.stroke(Path(ellipseIn:CGRect(x:32.5,y:32.5,width:35,height:35)),
-                         with:.color(neon.opacity(0.65)),lineWidth:2)
-                g.fill(Path(ellipseIn:CGRect(x:41.5,y:41.5,width:17,height:17)),with:.color(neon))
+                         with:.color(accent.opacity(0.65)),lineWidth:2)
+                g.fill(Path(ellipseIn:CGRect(x:41.5,y:41.5,width:17,height:17)),with:.color(accent))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -664,6 +666,7 @@ private struct DirectionGuide: View {
     let enabled: Bool
     let locked: Bool
     let hot: Bool
+    var appearance = MissionAppearance.standard
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -676,7 +679,12 @@ private struct DirectionGuide: View {
                 Canvas { g,size in
                     g.translateBy(x:size.width/2,y:size.height/2)
                     g.scaleBy(x:size.width/100,y:size.height/100)
-                    ShiftMark.draw(g,edge:edge,style:hot ? .gold : .control)
+                    if appearance.arrow == "arrow.original" {
+                        ShiftMark.draw(g,edge:edge,style:hot ? .gold : .control,
+                                       accent:appearance.color == "color.original" ? nil : appearance.accentColor)
+                    } else {
+                        MissionArt.drawArrow(g,edge:edge,appearance:appearance,hot:hot)
+                    }
                 }
                 .id(hot)
                 .transition(.opacity)

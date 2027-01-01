@@ -1758,3 +1758,131 @@ struct RuleGuidePage {
         ]
     }()
 }
+
+// Stable, numbered missions. Preserve the former twelve reversal seeds first,
+// then the pre-screened daily catalog; no date-dependent changing of puzzles.
+enum MissionCatalog {
+    static let seeds: [UInt64] = {
+        var seen = Set<UInt64>()
+        return (Comeback.stages + Comeback.daily).filter { seen.insert($0).inserted }
+    }()
+    static var count: Int { seeds.count }
+    static func puzzle(_ index:Int) -> Comeback? {
+        guard seeds.indices.contains(index) else { return nil }
+        // The fixed catalog uses only ordinary training skills, never rare secrets.
+        return Comeback.build(seed:seeds[index])
+    }
+}
+
+enum MissionCategory: String, CaseIterable, Codable {
+    case color, piece, board, arrow
+    var title: String {
+        switch self {
+        case .color: return "アクセントカラー"
+        case .piece: return "駒"
+        case .board: return "盤面"
+        case .arrow: return "矢印"
+        }
+    }
+}
+struct MissionReward: Identifiable, Equatable {
+    let id: String
+    let category: MissionCategory
+    let name: String
+    let required: Int
+    static let catalog: [Self] = [
+        .init(id:"color.original",category:.color,name:"朱金",required:0),
+        .init(id:"piece.original",category:.piece,name:"版画駒",required:0),
+        .init(id:"board.original",category:.board,name:"木目",required:0),
+        .init(id:"arrow.original",category:.arrow,name:"ズラーシ",required:0),
+        .init(id:"color.ice",category:.color,name:"氷青",required:1),
+        .init(id:"piece.obsidian",category:.piece,name:"黒曜石",required:2),
+        .init(id:"board.forest",category:.board,name:"深緑",required:3),
+        .init(id:"arrow.chevron",category:.arrow,name:"シェブロン",required:4),
+        .init(id:"color.sakura",category:.color,name:"桜",required:8),
+        .init(id:"piece.ceramic",category:.piece,name:"陶器",required:12),
+        .init(id:"board.indigo",category:.board,name:"藍",required:16),
+        .init(id:"arrow.line",category:.arrow,name:"ライン",required:20),
+        .init(id:"color.jade",category:.color,name:"翡翠",required:30),
+        .init(id:"piece.metal",category:.piece,name:"金属",required:40),
+        .init(id:"board.slate",category:.board,name:"石畳",required:50),
+        .init(id:"arrow.neon",category:.arrow,name:"ネオン",required:60),
+        .init(id:"color.amethyst",category:.color,name:"紫水晶",required:100),
+        .init(id:"piece.wood",category:.piece,name:"寄木",required:150),
+        .init(id:"board.sand",category:.board,name:"砂岩",required:200),
+        .init(id:"arrow.diamond",category:.arrow,name:"ダイヤ",required:250),
+        .init(id:"color.sunset",category:.color,name:"夕映え",required:400),
+        .init(id:"piece.crystal",category:.piece,name:"水晶",required:600),
+        .init(id:"board.midnight",category:.board,name:"深夜",required:800),
+        .init(id:"arrow.triangle",category:.arrow,name:"トライアングル",required:1000),
+    ]
+    static func unlocked(after count:Int) -> [Self] { catalog.filter { $0.required <= count } }
+}
+
+struct MissionAppearance: Equatable {
+    var color = "color.original"
+    var piece = "piece.original"
+    var board = "board.original"
+    var arrow = "arrow.original"
+    static let standard = Self()
+    func value(_ category:MissionCategory) -> String {
+        switch category {
+        case .color: return color
+        case .piece: return piece
+        case .board: return board
+        case .arrow: return arrow
+        }
+    }
+    mutating func apply(_ reward: MissionReward) {
+        switch reward.category {
+        case .color: color = reward.id
+        case .piece: piece = reward.id
+        case .board: board = reward.id
+        case .arrow: arrow = reward.id
+        }
+    }
+}
+struct MissionProgress: Codable, Equatable {
+    private(set) var clearedCount = 0
+    private var selected: [String:String] = [:]
+    var count: Int { min(MissionCatalog.count,max(0,clearedCount)) }
+    var nextIndex: Int? { count < MissionCatalog.count ? count : nil }
+    func isCleared(_ index:Int) -> Bool { index >= 0 && index < count }
+    func canPlay(_ index:Int) -> Bool { MissionCatalog.seeds.indices.contains(index) && index <= count }
+    @discardableResult
+    mutating func recordClear(_ index:Int) -> [MissionReward] {
+        guard index == nextIndex else { return [] }
+        let before = count
+        clearedCount = before + 1
+        return MissionReward.catalog.filter { $0.required > before && $0.required <= clearedCount }
+    }
+    func isUnlocked(_ reward:MissionReward) -> Bool {
+        MissionReward.catalog.contains(reward) && count >= reward.required
+    }
+    @discardableResult
+    mutating func select(_ reward:MissionReward) -> Bool {
+        guard isUnlocked(reward) else { return false }
+        selected[reward.category.rawValue] = reward.id
+        return true
+    }
+    var appearance: MissionAppearance {
+        var result = MissionAppearance.standard
+        for reward in MissionReward.unlocked(after:count) where selected[reward.category.rawValue] == reward.id {
+            result.apply(reward)
+        }
+        return result
+    }
+    // Prior numbered clear flags migrate only as a contiguous prefix;
+    // date streaks do not count toward sequential mission completion.
+    static func load(_ data:Data, legacy:Data = Data()) -> Self {
+        if let saved = try? JSONDecoder().decode(Self.self,from:data) { return saved }
+        var result = Self()
+        if let old = try? JSONDecoder().decode(ChallengeProgress.self,from:legacy) {
+            for index in Comeback.stages.indices {
+                guard old.cleared & (1 << index) != 0 else { break }
+                result.clearedCount += 1
+            }
+        }
+        return result
+    }
+}

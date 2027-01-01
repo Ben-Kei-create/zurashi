@@ -69,6 +69,10 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.recovery") private var recovery = Data()
     @State private var choosingMode = false
     @State private var showSkills = false
+    @State private var showMissions = false
+    @AppStorage("mission.v1") private var missionData = Data()
+    @AppStorage("challenge.v1") private var legacyChallengeData = Data()
+    private var appearance: MissionAppearance { MissionProgress.load(missionData,legacy:legacyChallengeData).appearance }
     @State private var linkOrigin: Board?
     private var casting: Bool { archive.active.pendingLanding != nil && !busy }
     @State private var animatingNext: Item?
@@ -116,7 +120,7 @@ private struct MatchScreen: View {
         let wild = board.stones.filter { $0 == Board.wild }.count
         if wild > 0 { return "虹駒は得点外。通常の石が0枚で負け" }
         if !board.items.isEmpty { return "置けないスキルはタップ、置けるものは長押し" }
-        return assisted ? "黄色に置くか、矢印でズラす" : "タップで置く・スワイプでズラす"
+        return assisted ? "光るマスに置くか、矢印でズラす" : "タップで置く・スワイプでズラす"
     }
     var body:some View {
         ZStack {
@@ -146,6 +150,11 @@ private struct MatchScreen: View {
             NavigationStack {
                 ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
                     .toolbar { Button("閉じる") { showSkills = false } }
+            }.tint(neon)
+        }
+        .sheet(isPresented:$showMissions) {
+            NavigationStack {
+                MissionScreen().toolbar { Button("閉じる") { showMissions = false } }
             }.tint(neon)
         }
         .alert("対局データの復元", isPresented: Binding(
@@ -234,6 +243,7 @@ private struct MatchScreen: View {
                         modeButton("", "チュートリアル", icon:"graduationcap.fill", color:ivory) {
                             reel = Reel(moments:Lesson.moments,tutorial:true)
                         }
+                        modeButton("", "ミッション", icon:"flag.checkered", color:ivory) { showMissions = true }
                         modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory) { showSkills = true }
                         modeButton("", "設定", icon:"gearshape.fill", color:ivory) { settingsOpen = true }
                     } else if choosingCPU || choosingLocal {
@@ -250,7 +260,7 @@ private struct MatchScreen: View {
                     }
                     Divider().overlay(ivory.opacity(0.35))
                     Button { menu = true } label: {
-                        Label("遊び方・挑戦・戦績",systemImage:"trophy.fill").frame(minHeight:44)
+                        Label("遊び方・ミッション・戦績",systemImage:"trophy.fill").frame(minHeight:44)
                     }.font(.lubri(16))
                 }.animation(guideFade(reduced),value:choosingCPU)
                     .animation(guideFade(reduced),value:choosingMode)
@@ -466,7 +476,7 @@ private struct MatchScreen: View {
                                 Image(systemName:assisted ? "eye.fill" : "eye.slash").font(.title3)
                                     .contentTransition(.symbolEffect(.replace))
                                 Text("表示モード").font(.lubri(w*0.029))
-                            }.frame(minWidth:50,minHeight:44).foregroundStyle(assisted ? neon:ivory)
+                            }.frame(minWidth:50,minHeight:44).foregroundStyle(assisted ? appearance.accentColor:ivory)
                         }.accessibilityLabel("表示モード").accessibilityValue(assisted ? "アシストあり" : "アシストなし")
                     }
                 }
@@ -483,7 +493,7 @@ private struct MatchScreen: View {
                             .animation(guideFade(reduced),value:turns.streak)
                         HStack(spacing:4) {
                             ForEach(0..<2,id:\.self) { i in
-                                Capsule().fill(i < 2-turns.streak ? neon : Color(white:0.25))
+                                Capsule().fill(i < 2-turns.streak ? appearance.accentColor : Color(white:0.25))
                                     .frame(width:w*0.075,height:6)
                                     .animation(guideFade(reduced),value:turns.streak)
                             }
@@ -493,7 +503,7 @@ private struct MatchScreen: View {
                 }
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:casting ? board.ownStones(turn) : [],play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:casting ? board.ownStones(turn) : [],appearance:appearance,play:play)
                 .frame(width:w,height:w)
             HStack(spacing:w*0.03) {
                 VStack(spacing:0) {
@@ -506,7 +516,7 @@ private struct MatchScreen: View {
                     } else if playback.chain > 0 {
                         Text("\(playback.chain) COMBO")
                             .font(.lubri(w*0.078)).italic()
-                            .foregroundStyle(playback.chain >= 3 ? Color.orange : neon)
+                            .foregroundStyle(playback.chain >= 3 ? Color.orange : appearance.accentColor)
                             .shadow(color:neon.opacity(0.6),radius:CGFloat(min(8,playback.chain*2)))
                             .id(playback.chain)
                             .transition(reduced ? .identity : .scale(scale:0.52).combined(with:.opacity))
@@ -540,7 +550,7 @@ private struct MatchScreen: View {
                         Image(systemName:"gobackward").frame(width:44,height:44)
                     }.accessibilityLabel("直前の一手を再生")
                 }
-                Button("挑戦・戦績"){ menu = true }.accessibilityLabel("遊び方・戦績・挑戦").lineLimit(1).minimumScaleFactor(0.7)
+                Button("ミッション・戦績"){ menu = true }.accessibilityLabel("遊び方・戦績・ミッション").lineLimit(1).minimumScaleFactor(0.7)
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
@@ -576,7 +586,7 @@ private struct MatchScreen: View {
         let active = turn == p
         let count = board.count(p)
         return HStack(spacing:w*0.02) {
-            piece(p).resizable().scaledToFit().frame(width:w*0.109)
+            MissionPiece(player:p,appearance:appearance).frame(width:w*0.109)
             VStack(alignment:.leading,spacing:0) {
                 Text(level == .local ? (p == 1 ? "BLACK" : "WHITE") : (archive.active.isCPU(p) ? "CPU" : "あなた")).tracking(0.8)
                     .font(.lubri(w*0.032))
@@ -638,7 +648,7 @@ private struct MatchScreen: View {
                     }
                     NavigationLink("遊び方") { rules }
                 }
-                ChallengeLinks(known:archive.collection)
+                MissionLinks()
                 preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
@@ -827,65 +837,174 @@ private struct MatchScreen: View {
     }
 }
 
-private extension ChallengeProgress {
-    static func load(_ data: Data) -> Self {
-        (try? JSONDecoder().decode(Self.self, from:data)) ?? Self()
+private struct MissionLinks: View {
+    @AppStorage("mission.v1") private var data = Data()
+    @AppStorage("challenge.v1") private var legacy = Data()
+    private var progress: MissionProgress { .load(data,legacy:legacy) }
+    var body: some View {
+        Section {
+            NavigationLink {
+                MissionScreen()
+            } label: {
+                HStack {
+                    Label("ミッション",systemImage:"flag.checkered")
+                    Spacer()
+                    Text(progress.nextIndex.map { "#\($0+1)" } ?? "全クリア").foregroundStyle(neon)
+                }
+            }
+            NavigationLink {
+                MissionCustomization()
+            } label: {
+                HStack {
+                    Label("カスタマイズ",systemImage:"paintpalette.fill")
+                    Spacer()
+                    Text("\(MissionReward.unlocked(after:progress.count).count) / \(MissionReward.catalog.count)")
+                        .font(.caption).foregroundStyle(neon)
+                }
+            }
+        }
     }
 }
 
-private struct ChallengeLinks: View {
-    let known: Set<Item>
-    @AppStorage("challenge.v1") private var data = Data()
-    @State private var day = Comeback.day(Date())
-    private var stats: ChallengeProgress { .load(data) }
-
+private struct MissionScreen: View {
+    @AppStorage("mission.v1") private var data = Data()
+    @AppStorage("challenge.v1") private var legacy = Data()
+    private var progress: MissionProgress { .load(data,legacy:legacy) }
+    private var nextReward: MissionReward? { MissionReward.catalog.first { $0.required > progress.count } }
     var body: some View {
-        Section("黒で一手逆転") {
-            NavigationLink {
-                PuzzleScreen(day:day, stage:nil, known:known)
-            } label: {
-                HStack {
-                    Label("今日の一手",systemImage:"calendar")
-                    Spacer()
-                    if stats.lastDay == day {
-                        Text("達成・\(stats.streak)日連続").foregroundStyle(neon)
-                    } else {
-                        Text(stats.lastDay == day - 1 ? "昨日まで\(stats.streak)日連続" : "未クリア").font(.caption).foregroundStyle(.secondary)
+        List {
+            Section {
+                VStack(alignment:.leading,spacing:10) {
+                    Text("ミッション・ロード").font(.lubri(22)).foregroundStyle(neon)
+                    Text("\(progress.count) / \(MissionCatalog.count) クリア").monospacedDigit()
+                        .font(.lubri(19))
+                    ProgressView(value:Double(progress.count),total:Double(MissionCatalog.count)).tint(neon)
+                    if let nextReward {
+                        Label("#\(nextReward.required)で解放：\(nextReward.name)",systemImage:"gift.fill")
+                            .font(.lubri(15)).foregroundStyle(neon)
                     }
-                }
-            }
-            NavigationLink {
-                List(Comeback.stages.indices, id: \.self) { index in
+                }.padding(.vertical,8)
+                if let index = progress.nextIndex {
                     NavigationLink {
-                        PuzzleScreen(day:nil, stage:index, known:known)
+                        PuzzleScreen(mission:index)
                     } label: {
-                        HStack {
-                            Text("第\(index+1)問")
-                            Spacer()
-                            if stats.cleared & (1 << index) != 0 {
-                                Label("クリア",systemImage:"checkmark.circle.fill").foregroundStyle(neon)
-                            }
-                        }
+                        Label("ミッション #\(index+1) に挑戦",systemImage:"play.circle.fill")
+                            .font(.lubri(19)).foregroundStyle(neon)
                     }
-                }.navigationTitle("逆転チャレンジ")
-            } label: {
-                HStack {
-                    Label("逆転チャレンジ",systemImage:"flag.checkered")
-                    Spacer()
-                    Text("\(stats.cleared.nonzeroBitCount) / \(Comeback.stages.count)")
+                }
+                NavigationLink("カスタマイズ") { MissionCustomization() }
+            }
+            Section("ミッション一覧") {
+                ForEach(0..<min(MissionCatalog.count,progress.count+8),id:\.self) { index in
+                    if progress.canPlay(index) {
+                        NavigationLink { PuzzleScreen(mission:index) } label: { missionRow(index) }
+                    } else {
+                        missionRow(index).foregroundStyle(ivory.opacity(0.55)).accessibilityHint("前のミッションをクリアすると解放")
+                    }
                 }
             }
-        }.onAppear { day = Comeback.day(Date()) }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            day = Comeback.day(Date())
+        }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
+            .foregroundStyle(ivory).navigationTitle("ミッション").navigationBarTitleDisplayMode(.inline)
+    }
+    private func missionRow(_ index:Int) -> some View {
+        HStack {
+            Image(systemName:progress.isCleared(index) ? "checkmark.circle.fill" : progress.canPlay(index) ? "play.circle" : "lock.fill")
+                .foregroundStyle(progress.canPlay(index) ? neon : ivory.opacity(0.45))
+            Text("ミッション #\(index+1)").font(.lubri(17))
+            Spacer()
+            if let reward = MissionReward.catalog.first(where:{$0.required==index+1}) {
+                Label(reward.name,systemImage:"gift").font(.caption)
+            }
+        }
+    }
+}
+
+private struct MissionCustomization: View {
+    @AppStorage("mission.v1") private var data = Data()
+    @AppStorage("challenge.v1") private var legacy = Data()
+    private var progress: MissionProgress { .load(data,legacy:legacy) }
+    var body: some View {
+        List {
+            Section("対局プレビュー") {
+                let board = Board(seed:1)
+                let state = TurnState()
+                VStack(spacing:4) {
+                    Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
+                        .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    Text("見た目のみ変更・ルールや強さは変わりません").font(.caption)
+                }.frame(maxWidth:.infinity)
+            }
+            ForEach(MissionCategory.allCases,id:\.self) { category in
+                Section(category.title) {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:8) {
+                            ForEach(MissionReward.catalog.filter { $0.category == category }) { reward in
+                                rewardButton(reward)
+                            }
+                        }.padding(.vertical,4)
+                    }
+                }
+            }
+        }.scrollContentBackground(.hidden).background { Paper() }.foregroundStyle(ivory)
+            .navigationTitle("カスタマイズ").navigationBarTitleDisplayMode(.inline)
+    }
+    private func rewardButton(_ reward:MissionReward) -> some View {
+        let unlocked = progress.isUnlocked(reward)
+        let selected = progress.appearance.value(reward.category) == reward.id
+        var preview = progress.appearance
+        preview.apply(reward)
+        return Button {
+            var next = progress
+            guard next.select(reward), let encoded = try? JSONEncoder().encode(next) else { return }
+            data = encoded
+        } label: {
+            VStack(spacing:6) {
+                MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
+                Text(reward.name).font(.lubri(15)).lineLimit(1)
+                if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
+                else if unlocked { Text("解放済み").foregroundStyle(neon) }
+                else { Label("#\(reward.required)",systemImage:"lock.fill") }
+            }.font(.caption).frame(width:95,height:100)
+                .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : ivory.opacity(0.25)))
+                .opacity(unlocked ? 1 : 0.55)
+        }.buttonStyle(.plain).disabled(!unlocked)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct MissionRewardPreview: View {
+    let reward: MissionReward
+    let appearance: MissionAppearance
+    var body: some View {
+        switch reward.category {
+        case .color:
+            Circle().fill(appearance.accentColor).frame(width:35,height:35)
+        case .piece:
+            HStack(spacing:2) {
+                MissionPiece(player:1,appearance:appearance)
+                MissionPiece(player:-1,appearance:appearance)
+            }
+        case .board:
+            RoundedRectangle(cornerRadius:6).fill(appearance.cellColor())
+                .overlay(RoundedRectangle(cornerRadius:6).stroke(ivory.opacity(0.6)))
+                .frame(width:48,height:42)
+        case .arrow:
+            Canvas { c,size in
+                var g = c
+                g.translateBy(x:size.width/2,y:size.height/2)
+                g.scaleBy(x:0.53,y:0.53)
+                MissionArt.drawArrow(g,edge:0,appearance:appearance,hot:false)
+            }
         }
     }
 }
 
 struct PuzzleScreen: View {
-    @State private var day: Int?
     @State private var index: Int
-    @AppStorage("challenge.v1") private var data = Data()
+    @AppStorage("mission.v1") private var data = Data()
+    @AppStorage("challenge.v1") private var legacy = Data()
     @AppStorage("sound") private var sound = true
     @AppStorage("haptic") private var haptic = true
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -896,24 +1015,18 @@ struct PuzzleScreen: View {
     @State private var attempts = 0
     @State private var pending: Action?
     @State private var guides = true
-
-    let known: Set<Item>
+    @State private var rewards = [MissionReward]()
     let practice: Bool
-    init(day: Int?, stage: Int?, known: Set<Item>, practice:Bool = false) {
+
+    init(mission:Int, practice:Bool = false) {
         self.practice = practice
-        self.known = known
-        _day = State(initialValue:day)
-        _index = State(initialValue:stage ?? 0)
+        _index = State(initialValue:mission)
     }
-    private var title: String {
-        if practice { return "自力で逆転" }
-        if let day { return "今日の一手 #\(day % Comeback.daily.count + 1)" }
-        return "逆転チャレンジ 第\(index+1)問"
-    }
+    private var progress: MissionProgress { .load(data,legacy:legacy) }
+    private var title: String { practice ? "自力で逆転" : "ミッション #\(index+1)" }
     private var shareResult: String {
         let score = "黒 \(playback.board.count(1)) 対 白 \(playback.board.count(-1))"
-        let clue = hinted ? "ヒントあり" : "ヒントなし"
-        return "ズラーシ｜\(title)\n\(score) で逆転！ \(attempts)回目・\(clue)\nあなたは1手で解ける？ #ズラーシ"
+        return "ズラーシ｜\(title)\n\(score) で逆転！ \(attempts)回目・" + (hinted ? "ヒントあり" : "ヒントなし") + "\nあなたは1手で解ける？ #ズラーシ"
     }
     private var available: Bool { pending == nil && won == nil && puzzle != nil }
     private var message: String {
@@ -926,26 +1039,20 @@ struct PuzzleScreen: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let width = min(geo.size.width, max(220, geo.size.height - 238), 580)
+            let width = min(geo.size.width, max(220, geo.size.height - 280), 580)
             ScrollView {
-                VStack(spacing:12) {
-                    HStack {
-                        Text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白")
-                            .font(.lubri(26)).monospacedDigit()
-                        Button { guides.toggle() } label: {
-                            Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
-                        }.accessibilityLabel("操作ガイド")
+                VStack(spacing:10) {
+                    if puzzle == nil {
+                        Text("前のミッションをクリアしてください").font(.lubri(18))
+                    } else {
+                        scoreRow
+                        puzzleBoard(width)
+                        Text(message).foregroundStyle(won == false ? ivory : neon)
+                            .lineLimit(2).minimumScaleFactor(0.7).frame(width:width*0.94).frame(minHeight:44).itemHelp(playback.tip) { playback.explain(nil) }
+                        rewardPanel
+                        controls
+                        Text("通常対局の戦績・図鑑には影響しません").font(.caption).foregroundStyle(.secondary)
                     }
-                    Stage(playback:playback,
-                          moves:available && !practice ? playback.board.moves(1) : [],
-                          slides:available ? TurnState().slides(on:playback.board) : [],
-                          guides:guides) { action in
-                        if available { pending = action }
-                    }.frame(width:width,height:width)
-                    Text(message).foregroundStyle(won == false ? ivory : neon)
-                        .lineLimit(1).minimumScaleFactor(0.7).frame(width:width*0.94,height:60).itemHelp(playback.tip) { playback.explain(nil) }
-                    controls
-                    Text(won == true && day != nil ? "\(ChallengeProgress.load(data).streak)日連続クリア" : "通常対局の戦績には影響しません").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:geo.size.height)
             }
         }.background { Paper() }.foregroundStyle(ivory)
@@ -962,13 +1069,42 @@ struct PuzzleScreen: View {
                 let success = end.count(1) > end.count(-1)
                 if sound { playback.effects.result(success ? 1 : -1) }
                 if success && !practice {
-                    var stats = ChallengeProgress.load(data)
-                    stats.record(day:day,stage:day == nil ? index : nil)
-                    if let encoded = try? JSONEncoder().encode(stats) { data = encoded }
+                    var next = progress
+                    rewards = next.recordClear(index)
+                    if let encoded = try? JSONEncoder().encode(next) { data = encoded }
                 }
                 won = success
                 pending = nil
             }
+    }
+    private var scoreRow: some View {
+        HStack {
+            Text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白")
+                .font(.lubri(26)).monospacedDigit()
+            Button { guides.toggle() } label: {
+                Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
+            }.accessibilityLabel("操作ガイド")
+        }
+    }
+    private func puzzleBoard(_ width:CGFloat) -> some View {
+        Stage(playback:playback,
+              moves:available && !practice ? playback.board.moves(1) : [],
+              slides:available ? TurnState().slides(on:playback.board) : [],
+              guides:guides,expanded:!guides,appearance:progress.appearance) { action in
+            if available { pending = action }
+        }.frame(width:width,height:width)
+    }
+    @ViewBuilder private var rewardPanel: some View {
+        if !rewards.isEmpty {
+            VStack(spacing:5) {
+                ForEach(rewards) { reward in
+                    Label("解放！ \(reward.category.title)・\(reward.name)",systemImage:"gift.fill")
+                        .font(.lubri(16)).foregroundStyle(neon)
+                }
+                NavigationLink("カスタマイズで使う") { MissionCustomization() }
+                    .font(.lubri(15))
+            }.padding(10).background(neon.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+        }
     }
     @ViewBuilder private var controls: some View {
         HStack {
@@ -978,13 +1114,12 @@ struct PuzzleScreen: View {
                 Button("もう一度") {
                     if let puzzle { playback.board = puzzle.board }
                     won = nil
+                    rewards = []
                 }
                 if won == true && !practice {
-                    ShareLink(item:shareResult) {
-                        Label("共有",systemImage:"square.and.arrow.up")
-                    }
-                    if day == nil && index + 1 < Comeback.stages.count {
-                        Button("次の問題") { index += 1; loadPuzzle() }.buttonStyle(.borderedProminent)
+                    ShareLink(item:shareResult) { Label("共有",systemImage:"square.and.arrow.up") }
+                    if progress.canPlay(index+1) {
+                        Button("次のミッション") { index += 1; loadPuzzle() }.buttonStyle(.borderedProminent)
                     }
                 }
             }
@@ -992,12 +1127,12 @@ struct PuzzleScreen: View {
     }
     private func loadPuzzle() {
         playback.explain(nil)
-        let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
-        puzzle = practice ? Comeback.shiftPractice : Comeback.playable(seed:seed,known:known)
+        puzzle = practice ? Comeback.shiftPractice : progress.canPlay(index) ? MissionCatalog.puzzle(index) : nil
         if let puzzle { playback.board = puzzle.board }
         attempts = 0
         hinted = false
         won = nil
+        rewards = []
     }
 }
 
@@ -1146,18 +1281,20 @@ private struct ZOpening: View {
 private struct Honors: View {
     let stats: [String:Stats]
     @AppStorage("challenge.v1") private var data = Data()
+    @AppStorage("mission.v1") private var missionData = Data()
     @AppStorage("honor.selected") private var selected = ""
     private var titles: [(name:String, goal:String, earned:Bool)] {
         let rows = Level.allCases.filter { $0 != .local }.compactMap { stats[$0.rawValue] }
         let wins = rows.reduce(0) { $0 + $1.wins }
-        let progress = ChallengeProgress.load(data)
+        let progress = MissionProgress.load(missionData,legacy:data)
+        let old = (try? JSONDecoder().decode(ChallengeProgress.self,from:data)) ?? ChallengeProgress()
         return [
             ("初陣","CPU戦で初勝利",wins > 0),
             ("十番勝負","CPU戦で10勝",wins >= 10),
             ("連鎖職人","CPU戦で自分が3連鎖",rows.contains { $0.best >= 3 }),
             ("読みの達人","強いCPUに勝利",(stats[Level.hard.rawValue]?.wins ?? 0) > 0),
-            ("逆転の芽","逆転チャレンジを1問クリア",progress.cleared != 0),
-            ("逆転王","逆転チャレンジを全問クリア",progress.cleared.nonzeroBitCount == Comeback.stages.count)
+            ("逆転の芽","ミッションを1問クリア",progress.count > 0 || old.cleared != 0),
+            ("逆転王","ミッション#12クリア",progress.count >= Comeback.stages.count || old.cleared.nonzeroBitCount == Comeback.stages.count)
         ]
     }
     var body: some View {

@@ -146,6 +146,7 @@ struct Stage: View {
     var guides = true
     var expanded = false
     var castCells: [Int] = []
+    var appearance = MissionAppearance.standard
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -157,11 +158,11 @@ struct Stage: View {
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides && !large,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
-                  carry:playback.carry,play:play)
+                  carry:playback.carry,appearance:appearance,play:play)
                 // Scale and crop the board and its edge effects together.
                 .overlay {
                     if let finish = playback.accent {
-                        ImpactRim(metrics:metrics,progress:t,comeback:finish.comeback,reduced:reduced)
+                        ImpactRim(metrics:metrics,progress:t,comeback:finish.comeback,reduced:reduced,accent:appearance.accentColor)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -179,13 +180,14 @@ private struct ImpactRim: View {
     let progress: Double
     let comeback: Bool
     let reduced: Bool
+    let accent: Color
     var body: some View {
         Canvas { context,size in
             let side = min(size.width,size.height)
             context.translateBy(x:size.width/2,y:size.height/2)
             context.scaleBy(x:side/CGFloat(metrics.canvasSide),y:side/CGFloat(metrics.canvasSide))
             let t = CGFloat(progress)
-            let hue = comeback ? vermilion : neon
+            let hue = comeback ? vermilion : accent
             let radius = CGFloat(metrics.rimRadius)
             let rect = CGRect(x:-radius,y:-radius,width:2*radius,height:2*radius)
             let rim = Path(roundedRect:rect,cornerRadius:CGFloat(metrics.rimCornerRadius))
@@ -378,7 +380,7 @@ struct FeatureView: View {
         }
         .sheet(isPresented:$showingPractice) {
             NavigationStack {
-                PuzzleScreen(day:nil,stage:nil,known:[],practice:true)
+                PuzzleScreen(mission:0,practice:true)
                     .toolbar { Button("練習を閉じる") { showingPractice = false } }
             }.tint(neon).preferredColorScheme(.dark)
         }
