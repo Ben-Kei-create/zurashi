@@ -10,6 +10,11 @@ final class Flow:XCTestCase {
             b.tap()
         }
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let home = app.buttons["スタート"]
+        XCTAssertTrue(home.waitForExistence(timeout:5))
+        XCTAssertGreaterThan(app.frame.height,app.frame.width)
+        XCUIDevice.shared.orientation = .portrait
         press("スキル一覧")
         press("閉じる")
         press("チュートリアル")
@@ -68,6 +73,8 @@ final class Flow:XCTestCase {
         press("つづきから")
         XCTAssertTrue(app.buttons["CPU・やさしい"].waitForExistence(timeout:3))
         press("直前の一手を再生")
+        press("棋譜")
+        press("1手目")
         press("次の手")
         sleep(2)
         press("閉じる")
@@ -101,6 +108,7 @@ final class Flow:XCTestCase {
             usleep(1300000)
         }
         XCTAssertTrue(app.buttons["結果画像"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.staticTexts["endReason"].exists)
         press("見せ場")
         press("連続再生")
         sleep(4)

@@ -25,6 +25,7 @@ import UserMessagingPlatform
     private var sdkStarted = false
     private var listener: Task<Void,Never>?
     private var consentUpdated = false
+    private var accessRevision = 0
     private var now: TimeInterval { Date().timeIntervalSince1970 }
     @Published private(set) var product: Product?
     @Published private(set) var removed: Bool?
@@ -59,9 +60,12 @@ import UserMessagingPlatform
         product = try? await Product.products(for:[productID]).first
     }
     private func refreshAccess() async {
+        accessRevision += 1
+        let revision = accessRevision
         removed = nil
         var owned = false
         for await result in StoreKit.Transaction.currentEntitlements {
+            guard revision == accessRevision else { return }
             switch result {
             case .verified(let transaction) where transaction.productID == productID:
                 owned = transaction.revocationDate == nil && !transaction.isUpgraded
@@ -72,17 +76,22 @@ import UserMessagingPlatform
             default: continue
             }
         }
+        guard revision == accessRevision else { return }
         removed = owned
-        if owned { invalidate() }
+        if owned {
+            message = ""
+            invalidate()
+        }
     }
     func purchase() async {
-        guard !working, let product, product.type == .nonConsumable, removed != true else { return }
+        guard !working, let product, product.type == .nonConsumable, removed == false else { return }
         working = true
         message = ""
         defer { working = false }
         do {
             switch try await product.purchase() {
             case .success(.verified(let transaction)) where transaction.productID == productID && transaction.revocationDate == nil:
+                accessRevision += 1
                 removed = true
                 invalidate()
                 await transaction.finish()
@@ -101,6 +110,7 @@ import UserMessagingPlatform
         do {
             try await AppStore.sync()
             await refreshAccess()
+            if removed == true { message = "広告解除を復元しました。" }
             if removed == false { message = "復元できる購入はありませんでした。" }
         } catch { message = "購入を復元できませんでした。" }
     }
@@ -203,6 +213,8 @@ struct AdPreferences: View {
                 #endif
                 if ads.removed == true {
                     Label("広告解除済み",systemImage:"checkmark.seal.fill")
+                } else if ads.removed == nil {
+                    Text("購入状況の確認が完了するまで、広告表示と新規購入を停止します。").font(.footnote)
                 } else if let product = ads.product, product.type == .nonConsumable {
                     Button("広告を解除・買い切り " + product.displayPrice) { Task { await ads.purchase() } }
                 } else {

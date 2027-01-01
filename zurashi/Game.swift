@@ -672,6 +672,7 @@ enum Lesson {
 }
 
 struct Record: Codable {
+    var completedAt: Date?
     let seed: UInt64
     let level: Level
     var moves: [Action] = []
@@ -824,7 +825,8 @@ struct Archive: Codable {
         personalBests = true
     }
 
-    mutating func complete(_ board:Board, best:Int) {
+    mutating func complete(_ board:Board, best:Int, at date:Date? = Date()) {
+        active.completedAt = date
         let key = active.level.rawValue
         var row = stats[key] ?? Stats()
         let diff = board.count(1)-board.count(-1)
@@ -1047,5 +1049,46 @@ extension Comeback {
             if let alt = build(seed:20000+seed*64+UInt64(offset),plain:true) { return alt }
         }
         return build(seed:59,plain:true)
+    }
+}
+
+extension Board {
+    // Only used after TurnState has adjudicated the game.
+    var endReason: String {
+        if count(1) == 0 { return "黒の石が0枚" }
+        if count(-1) == 0 { return "白の石が0枚" }
+        return stones.contains(0) ? "両者とも打てる手なし" : "盤面がすべて埋まりました"
+    }
+    var scoreGap: Int { count(1) - count(-1) }
+    var resultLine: String {
+        let result = scoreGap == 0 ? "引き分け" : scoreGap > 0 ? "黒の勝ち" : "白の勝ち"
+        return "\(result)  黒 \(count(1)) − \(count(-1)) 白"
+    }
+}
+
+extension Moment {
+    var moveLabel: String {
+        func cell(_ n:Int) -> String { "\(n/6+1)行\(n%6+1)列" }
+        let side = player == 1 ? "黒" : "白"
+        let move: String
+        switch frames.first?.action {
+        case .land(let i):
+            move = cell(i) + (frames.contains { if case .cast = $0.action { return true }; return false } ? "・NEXT連携" : "に置く")
+        case .slide(let slide):
+            let axis = slide.edge < 2 ? "行目" : "列目"
+            let direction = ["右","左","下","上"][slide.edge]
+            move = "\(slide.line+1)\(axis)を\(direction)へ"
+        case .cast(let i): move = cell(i) + "で発動"
+        default: move = "着手"
+        }
+        return side + "  " + move
+    }
+}
+
+extension Stats {
+    var played: Int { wins + losses + draws }
+    var rateLabel: String {
+        guard played > 0 else { return "未対局" }
+        return String(format:"勝率 %.1f%%",100 * Double(wins) / Double(played))
     }
 }

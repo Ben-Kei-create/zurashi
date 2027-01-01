@@ -550,3 +550,25 @@ for seed in 1...10000 {
 }
 assert(linkedGames > 0)
 print("Saved target selection and linked replay OK")
+
+assert(Stats().rateLabel == "未対局")
+assert(Stats(losses:1).rateLabel == "勝率 0.0%")
+assert(Stats(wins:1,losses:2,draws:1).rateLabel == "勝率 25.0%")
+var outcome20 = Board(seed:20)
+assert(outcome20.endReason == "両者とも打てる手なし")
+outcome20.stones = (0..<36).map { $0 % 2 == 0 ? 1 : -1 }
+assert(outcome20.endReason == "盤面がすべて埋まりました")
+assert(outcome20.scoreGap == 0 && outcome20.resultLine.contains("引き分け"))
+outcome20.stones = Array(repeating:1,count:36)
+outcome20.stones[0] = Board.wild
+assert(outcome20.endReason == "白の石が0枚" && outcome20.scoreGap == 35)
+let date20 = Date(timeIntervalSince1970:1700000000)
+var saved20 = Archive()
+saved20.active.moves = [first]
+assert(saved20.active.timeline()[0].moveLabel == "黒  3行目を右へ")
+let old20 = try JSONEncoder().encode(saved20)
+assert(Archive.restore(old20)?.active.completedAt == nil)
+saved20.complete(outcome20,best:0,at:date20)
+let data20 = try JSONEncoder().encode(saved20)
+assert(Archive.restore(data20)?.recent.first?.completedAt == date20)
+print("Result reasons, history, completion dates and win rates OK")

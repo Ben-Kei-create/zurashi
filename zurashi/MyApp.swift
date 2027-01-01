@@ -1,5 +1,15 @@
 import SwiftUI
 import CoreText
+#if os(iOS)
+import UIKit
+
+final class PortraitDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        .portrait
+    }
+}
+#endif
 
 extension Font {
     static func lubri(_ size: CGFloat, relativeTo style: TextStyle = .body) -> Font {
@@ -8,6 +18,9 @@ extension Font {
 }
 
 @main struct MyApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(PortraitDelegate.self) private var portraitDelegate
+    #endif
     init() {
         let name = "WDXLLubrifontJPN-Regular"
         if let url = Bundle.main.url(forResource:name,withExtension:"ttf") {

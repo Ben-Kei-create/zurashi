@@ -146,6 +146,7 @@ struct FeatureView: View {
     @State private var endIndex = 0
     @State private var continuous = false
     @State private var speed = 1.0
+    @State private var showingMoves = false
     @State private var ready = false
 
     var done:Bool { index == moments.count }
@@ -156,7 +157,7 @@ struct FeatureView: View {
             if done { return "逆転成功！ 本番は左上の目でガイド表示" }
             return index == 0 ? "3行目を右にスワイプしよう" : "黄色い点に黒を置こう"
         }
-        return done ? "再生終了" : "次は\(actor == 1 ? "黒" : "白")の手番"
+        return done ? "再生終了" : moments[index].moveLabel
     }
     var body:some View {
         GeometryReader { geo in
@@ -165,6 +166,20 @@ struct FeatureView: View {
                 HStack {
                     Text(tutorial ? "逆転レッスン" : "REPLAY").font(.lubri(24,relativeTo:.title2))
                     Spacer()
+                    if !tutorial {
+                        Button("棋譜") { showingMoves = true }.disabled(playback.busy)
+                            .frame(minWidth:44,minHeight:44)
+                        Menu {
+                            Picker("再生速度",selection:$speed) {
+                                Text("0.5倍").tag(0.5)
+                                Text("1倍").tag(1.0)
+                                Text("2倍").tag(2.0)
+                            }
+                        } label: {
+                            Text(speed == 0.5 ? "0.5×" : speed == 1 ? "1×" : "2×")
+                                .monospacedDigit().frame(minWidth:44,minHeight:44)
+                        }.accessibilityIdentifier("replaySpeed")
+                    }
                     Button(tutorial && !done ? "スキップ" : "閉じる"){dismiss()}.frame(height:44)
                 }.padding(.horizontal)
                 Spacer(minLength:0)
@@ -200,11 +215,6 @@ struct FeatureView: View {
                     HStack(spacing:12) {
                         if playback.busy && continuous {
                             Button("一時停止"){ endIndex = index + 1 }
-                            Button(speed == 1 ? "1×" : "2×") {
-                                speed = speed == 1 ? 2 : 1
-                            }
-                            .accessibilityLabel("再生速度、現在\(Int(speed))倍")
-                            .accessibilityHint("タップで\(speed == 1 ? 2 : 1)倍に変更")
                         } else {
                             Button("前の手"){seek(index-1)}.disabled(index==0 || playback.busy)
                             Button(done ? "最初から" : "連続再生"){
@@ -217,6 +227,25 @@ struct FeatureView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.bottom,8)
         }
         .font(.lubri(18)).foregroundStyle(ivory).background { Paper() }.tint(neon)
+        .sheet(isPresented:$showingMoves) {
+            NavigationStack {
+                List(moments.indices,id:\.self) { n in
+                    Button {
+                        seek(n)
+                        showingMoves = false
+                    } label: {
+                        HStack {
+                            Text("\(n+1)手目").foregroundStyle(neon)
+                            Text(moments[n].moveLabel).foregroundStyle(ivory)
+                            Spacer()
+                            if n == index { Image(systemName:"play.fill") }
+                        }.lineLimit(1).minimumScaleFactor(0.7)
+                    }.accessibilityHint("この手の直前へ移動")
+                }.scrollContentBackground(.hidden).background { Paper() }
+                    .navigationTitle("棋譜")
+                    .toolbar { Button("閉じる") { showingMoves = false } }
+            }.tint(neon).preferredColorScheme(.dark)
+        }
         .onAppear { seek(0); ready = true }
         .task(id:run) {
             guard run > 0 else {return}
@@ -225,7 +254,7 @@ struct FeatureView: View {
                     playback.label = "白も一列ズラしました"
                     try? await Task.sleep(for:.milliseconds(680))
                 }
-                await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:{ continuous ? speed : 1 })
+                await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:{ tutorial ? 1 : speed })
                 if Task.isCancelled { return }
                 index += 1
             }

@@ -158,7 +158,7 @@ private struct MatchScreen: View {
             // A pre-update save may now end immediately with only a wild item left.
             if turns.finished && !board.hasBothColors && board.stones.contains(Board.wild)
                 && archive.recent.first?.seed != archive.active.seed {
-                archive.complete(board, best: best)
+                archive.complete(board, best: best, at:nil)
                 save()
             }
             if let cell = archive.active.pendingLanding,
@@ -322,10 +322,13 @@ private struct MatchScreen: View {
                 game(w).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
-                    FinishPanel(record:archive.active,board:board,best:best,
+                    ScrollView {
+                        FinishPanel(record:archive.active,board:board,best:best,
                                 replay:{ show(archive.active,highlight:$0) },
                                 again:rematch,menu:{menu = true})
-                        .frame(maxWidth:415).padding(12)
+                            .frame(maxWidth:415).padding(12)
+                            .frame(maxWidth:.infinity,minHeight:geo.size.height)
+                    }.scrollBounceBehavior(.basedOnSize)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
@@ -522,18 +525,24 @@ private struct MatchScreen: View {
                 Section("戦績・黒から見た結果") {
                     ForEach(Level.allCases,id:\.self) { l in
                         let row = archive.stats[l.rawValue] ?? Stats()
-                        LabeledContent(l.rawValue,value:"\(row.wins)勝 \(row.losses)敗 \(row.draws)分  /  \(row.best)連鎖")
+                        VStack(alignment:.leading,spacing:5) {
+                            HStack {
+                                Text(l == .local ? "ふたり対戦" : "CPU・\(l.rawValue)")
+                                Spacer()
+                                Text(row.rateLabel).foregroundStyle(neon)
+                            }
+                            if row.played > 0 {
+                                Text("\(row.played)局   \(row.wins)勝 \(row.losses)敗 \(row.draws)分   最高\(row.best)連鎖")
+                                    .font(.lubri(15)).foregroundStyle(ivory)
+                            }
+                        }.accessibilityElement(children:.combine)
                     }
                 }
                 Section("リプレイ・直近10局") {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]
-                        HStack {
-                            Button("\(i+1)  \(r.level.rawValue)・\(r.moves.count)手"){show(r)}
-                            Spacer()
-                            Button("見せ場"){show(r,highlight:true)}
-                        }.buttonStyle(.borderless)
+                        ReplayRow(record:r, showGame:{ show(r) }, showPeak:{ show(r,highlight:true) })
                     }
                 }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
@@ -679,7 +688,7 @@ private struct MatchScreen: View {
         if nextTurn.finished {
             let total = Level.allCases.filter { $0 != .local }.reduce(0) { count, mode in
                 let stats = archive.stats[mode.rawValue] ?? Stats()
-                return count + stats.wins + stats.losses + stats.draws
+                return count + stats.played
             }
             AdManager.shared.result(seed:archive.active.seed,cpuGames:total,local:level == .local,saved:saved)
         }
