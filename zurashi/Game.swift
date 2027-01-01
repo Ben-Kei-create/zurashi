@@ -2638,7 +2638,7 @@ enum GameText {
         translate(source,language:language,depth:0)
     }
     private static func translate(_ source: String, language: GameLanguage, depth: Int) -> String {
-        guard language != .ja, !source.isEmpty, depth < 5 else { return source }
+        guard language != .ja, !source.isEmpty, depth < 5, source.unicodeScalars.contains(where:{ (0x3000...0x30FF).contains(Int($0.value)) || (0x3400...0x9FFF).contains(Int($0.value)) || (0xFF00...0xFFEF).contains(Int($0.value)) }) else { return source }
         let column = language.column
         if let values = exact[source] { return values[column] }
         if source.hasSuffix(" NEXT") {
@@ -3138,5 +3138,94 @@ NEXT版に切り替え|Switch to NEXT|切换NEXT版|NEXT판으로 전환|Passer 
 広告の同意設定を確認|Review ad consent|检查广告同意设置|광고 동의 설정 확인|Vérifier le consentement publicitaire|Revisar consentimiento de anuncios|Werbeeinwilligung prüfen
 広告解除済み|Ads removed|已移除广告|광고 제거됨|Publicités supprimées|Anuncios eliminados|Werbung entfernt
 シェア|Share|分享|공유|Partager|Compartir|Teilen
+説明を左に表示。もう一度タップで閉じる|Details appear on the left. Tap again to close.|在左侧显示说明，再点关闭。|왼쪽에 설명 표시. 다시 탭하여 닫기.|Détails à gauche. Touchez à nouveau pour fermer.|Detalles a la izquierda. Toca otra vez para cerrar.|Details links. Erneut tippen zum Schließen.
+または |or |或|또는 |ou |o |oder 
+＋%は基本率に対する増加。白黒駒は合計の追加確率（色は半々）。同系統は合算・上限+160%、白黒駒は15%。増えた分は他の種類から差し引きます。CPUのズラしは標準率。盤上に出たアイテムは両者が使えます。クラシック・ミッション・2P・観戦は対象外。|+% increases base odds. Black/white pieces use an added total probability split evenly. Same-family bonuses combine, capped at +160%; pieces at 15%. Increases reduce other probabilities. CPU uses standard odds. Both players can use spawned items. Not applied to Classic, missions, 2P or watching.|+%为基础概率增幅。黑白棋使用额外总概率，各色各半。同类加成叠加，上限+160%，黑白棋15%。增加部分从其他类型扣除。电脑使用标准概率。出现的道具双方可用。经典、任务、双人和观战不适用。|+%는 기본 확률 대비 증가량입니다. 흑백 돌은 추가 확률 합계이며 색은 절반씩입니다. 같은 계통은 합산해 +160%, 흑백 돌은 15% 상한입니다. 증가량은 다른 종류에서 차감합니다. CPU는 기본 확률이며 나온 아이템은 양쪽이 사용합니다. 클래식, 미션, 2P, 관전 제외.|+% augmente la probabilité de base. Pions noirs/blancs : probabilité ajoutée, couleurs à parts égales. Bonus cumulés par famille, maximum +160 %, pions 15 %. Les autres probabilités diminuent. IA standard. Objets utilisables par les deux joueurs. Hors Classique, missions, 2P et observation.|+% aumenta la probabilidad base. Fichas blancas/negras: probabilidad extra total, mitad cada color. Bonos de familia se suman hasta +160%; fichas 15%. El aumento reduce otras probabilidades. CPU estándar. Ambos usan los objetos aparecidos. No aplica a Clásico, misiones, 2P ni observación.|+% erhöht die Grundchance. Schwarz/Weiß-Steine: zusätzliche Gesamtchance, beide Farben halbiert. Boni gleicher Familie bis +160 %, Steine 15 %. Erhöhung reduziert andere Chancen. CPU-Standardchance. Beide nutzen erschienene Gegenstände. Nicht für Klassisch, Missionen, 2P oder Zuschauen.
+黒が白を上回れば成功。もう一度！|Beat white with black. Try again!|黑方超过白方即成功，再试一次！|흑이 백을 앞서면 성공. 다시 도전!|Noir doit dépasser blanc. Réessayez !|Supera a blancas con negras. ¡Reintenta!|Schwarz muss Weiß überholen. Erneut versuchen!
+黒の番。どの列をズラせば逆転できる？|Black’s turn. Which line can turn the game around?|黑方回合，移动哪一行列才能逆转？|흑 차례. 어느 줄을 밀면 역전할 수 있을까요?|Tour des noirs. Quelle ligne décaler pour remonter ?|Turno de negras. ¿Qué línea permite remontar?|Schwarz am Zug. Welche Reihe bringt die Wende?
+黒で1手。白より多くしよう|One move as black. Finish ahead of white.|黑方一步，超越白方。|흑으로 한 수. 백보다 많게 만들기.|Un coup noir pour dépasser blanc.|Una jugada de negras para superar blancas.|Ein schwarzer Zug: Weiß überholen.
+初陣|First battle|初阵|첫 출전|Premier combat|Primer combate|Erste Schlacht
+CPU戦で初勝利|First CPU win|首次人机胜利|CPU전 첫 승리|Première victoire IA|Primera victoria CPU|Erster CPU-Sieg
+十番勝負|Ten victories|十番胜负|열 번 승부|Dix victoires|Diez victorias|Zehn Siege
+CPU戦で10勝|Win 10 CPU matches|人机获胜10次|CPU전 10승|10 victoires contre IA|10 victorias contra CPU|10 CPU-Siege
+連鎖職人|Chain artisan|连锁工匠|연쇄 장인|Artisan des chaînes|Artesano de cadenas|Kettenmeister
+CPU戦で自分が3連鎖|Make a 3-chain vs CPU|人机对战完成3连锁|CPU전에서 3연쇄|Chaîne de 3 contre IA|Cadena de 3 contra CPU|3er-Kette gegen CPU
+読みの達人|Strategist|预判达人|읽기의 달인|Stratège|Estratega|Stratege
+強いCPUに勝利|Defeat hard CPU|击败困难电脑|어려운 CPU 승리|Battre l’IA difficile|Vence CPU difícil|Schwere CPU besiegen
+逆転の芽|Sprout of reversal|逆转之芽|역전의 싹|Germe de remontée|Brote de remontada|Wendekeim
+ミッションを1問クリア|Clear one mission|完成一项任务|미션 하나 클리어|Terminer une mission|Completa una misión|Eine Mission abschließen
+逆転王|Comeback king|逆转王|역전왕|Roi des remontées|Rey de remontadas|König der Wende
+ミッション#12クリア|Clear mission #12|完成任务#12|미션 #12 클리어|Terminer mission #12|Completa misión #12|Mission #12 abschließen
+獲得した称号を選ぶと対局結果に表示されます|Choose an earned title to display in results.|选择已获得的称号显示于结果。|획득한 칭호를 선택하면 결과에 표시됩니다.|Choisissez un titre gagné pour les résultats.|Elige un título ganado para los resultados.|Wähle einen erworbenen Titel für Ergebnisse.
+タップで通常版へ|Tap for base|点击切换普通版|탭하여 일반판으로|Toucher pour la version normale|Toca para versión normal|Tippen für Basis
+タップでNEXT版へ|Tap for NEXT|点击切换NEXT版|탭하여 NEXT판으로|Toucher pour NEXT|Toca para NEXT|Tippen für NEXT
+通常版に切り替えます|Switch to base version|切换至普通版|일반판으로 전환합니다|Passe à la version normale|Cambia a versión normal|Wechselt zur Basisversion
+NEXT版に切り替えます|Switch to NEXT version|切换至NEXT版|NEXT판으로 전환합니다|Passe à NEXT|Cambia a NEXT|Wechselt zur NEXT-Version
+左右にスワイプして出現済みのスキルを表示|Swipe to browse discovered skills|左右滑动浏览已出现技能|좌우 스와이프로 출현 스킬 보기|Balayez pour parcourir les compétences découvertes|Desliza para explorar habilidades descubiertas|Wischen für entdeckte Fähigkeiten
+黒が挟んで反転|Black brackets and flips|黑方夹住并翻转|흑이 끼워 뒤집기|Noir encadre et retourne|Negras encierran y voltean|Schwarz schließt ein und wendet
+発動後|After activation|发动后|발동 후|Après activation|Tras activar|Nach Aktivierung
+赤・三角|Red · Triangle|红 · 三角|빨강 · 삼각형|Rouge · Triangle|Rojo · Triángulo|Rot · Dreieck
+青・丸|Blue · Circle|蓝 · 圆|파랑 · 원|Bleu · Cercle|Azul · Círculo|Blau · Kreis
+黄・ひし形|Yellow · Diamond|黄 · 菱形|노랑 · 마름모|Jaune · Losange|Amarillo · Rombo|Gelb · Raute
+緑・十字|Green · Cross|绿 · 十字|초록 · 십자|Vert · Croix|Verde · Cruz|Grün · Kreuz
+紫・四角|Purple · Square|紫 · 方形|보라 · 사각형|Violet · Carré|Morado · Cuadrado|Violett · Quadrat
+桃・ハート|Pink · Heart|粉 · 心形|분홍 · 하트|Rose · Cœur|Rosa · Corazón|Rosa · Herz
+水色・六角形|Sky blue · Hexagon|浅蓝 · 六边形|하늘 · 육각형|Bleu ciel · Hexagone|Celeste · Hexágono|Hellblau · Sechseck
+白・星|White · Star|白 · 星形|흰색 · 별|Blanc · Étoile|Blanco · Estrella|Weiß · Stern
+盤面。上下左右にスワイプ|Board. Swipe in any direction.|棋盘。上下左右滑动。|보드. 상하좌우 스와이프.|Plateau. Balayez dans les quatre directions.|Tablero. Desliza en cualquier dirección.|Spielfeld. In alle Richtungen wischen.
+両者とも置けないため、ズラしを1回追加|Neither can place; one shift added|双方无法落子，增加一次移动|양쪽 모두 놓을 수 없어 밀기 1회 추가|Aucune pose possible, un décalage ajouté|Nadie puede colocar, se añade un desplazamiento|Keiner kann setzen, eine Verschiebung hinzugefügt
+置けません。最後の1回をズラそう|Cannot place. Use the last shift.|无法落子，使用最后一次移动。|놓을 수 없습니다. 마지막 밀기를 사용하세요.|Pose impossible. Utilisez le dernier décalage.|No puedes colocar. Usa el último desplazamiento.|Setzen unmöglich. Letzte Verschiebung nutzen.
+置けません。列をズラそう|Cannot place. Shift a line.|无法落子，请移动行列。|놓을 수 없습니다. 줄을 밀어 보세요.|Pose impossible. Décalez une ligne.|No puedes colocar. Desplaza una línea.|Setzen unmöglich. Reihe verschieben.
+石を置くとズラしが復活|Placing restores shifts|落子恢复移动次数|돌을 놓으면 밀기 회복|Poser rétablit les décalages|Colocar restaura desplazamientos|Setzen stellt Verschiebungen wieder her
+あなたは白・後手|You are white · Second|你是白方 · 后手|당신은 백 · 후공|Vous êtes blanc · Second|Eres blancas · Segundo|Du bist Weiß · Zweiter
+あなたは黒・先手|You are black · First|你是黑方 · 先手|당신은 흑 · 선공|Vous êtes noir · Premier|Eres negras · Primero|Du bist Schwarz · Erster
+連鎖成功！|Chain!|连锁成功！|연쇄 성공!|Chaîne !|¡Cadena!|Kette!
+スキル発動|Skill activated|技能发动|스킬 발동|Compétence activée|Habilidad activada|Fähigkeit aktiviert
+逆転成功！|Comeback!|逆转成功！|역전 성공!|Remontée !|¡Remontada!|Wende!
+白の応手|White responds|白方应对|백 응수|Blanc répond|Responden blancas|Weiß antwortet
+逆転レッスン|Comeback lesson|逆转课程|역전 레슨|Leçon de remontée|Lección de remontada|Wendelektion
+ズラす練習へ|Practice shifting|练习移动|밀기 연습으로|S’entraîner au décalage|Practica desplazamientos|Verschieben üben
+直前の列を逆向きには戻せません|You cannot immediately reverse the last shift|不能立即反向移动上一行列|직전 이동을 반대로 되돌릴 수 없습니다|Impossible d’inverser le dernier décalage|No se puede invertir el último movimiento|Letzte Verschiebung nicht umkehrbar
+同じ色で挟むと相手の石が裏返ります|Bracketing with your color flips opposing pieces|同色夹住敌棋即可翻转|같은 색으로 끼우면 상대 돌이 뒤집힙니다|Encadrer avec votre couleur retourne l’adversaire|Encerrar con tu color voltea rivales|Einschließen mit eigener Farbe wendet Gegner
+ズラしは両者で連続2回。置くと復活！|Two shared shifts in a row. Place to restore!|双方连续共享两次移动，落子恢复！|양쪽 연속 2회 밀기. 놓으면 회복!|Deux décalages partagés. Posez pour les rétablir !|Dos desplazamientos compartidos. ¡Coloca para restaurar!|Zwei gemeinsame Verschiebungen. Setzen stellt sie wieder her!
+着手前|Before move|落子前|착수 전|Avant le coup|Antes de jugar|Vor dem Zug
+一手再生|Play one move|播放一步|한 수 재생|Rejouer un coup|Reproducir una jugada|Einen Zug abspielen
+続きへ|Continue|继续|계속|Continuer|Continuar|Fortfahren
+連続再生|Play continuously|连续播放|연속 재생|Lecture continue|Reproducción continua|Durchgehend abspielen
+練習を閉じる|Close practice|关闭练习|연습 닫기|Fermer l’exercice|Cerrar práctica|Übung schließen
+白も一列ズラします|White shifts a line too|白方也移动一行列|백도 한 줄 밀기|Blanc décale aussi une ligne|Blancas desplazan una línea|Weiß verschiebt auch eine Reihe
+連携専用|Link only|仅联动|연계 전용|Liaison uniquement|Solo enlace|Nur Verknüpfung
+盤面に出るか、連携で発動すると判明します|Revealed when it appears or activates in a link|出现在棋盘或联动发动后揭晓|보드에 출현하거나 연계 발동하면 공개|Révélée à l’apparition ou à l’activation liée|Se revela al aparecer o activarse enlazada|Enthüllt bei Erscheinung oder verknüpfter Aktivierung
+タップで閉じる|Tap to close|点击关闭|탭하여 닫기|Toucher pour fermer|Toca para cerrar|Tippen zum Schließen
+観戦結果は戦績・図鑑に加算されません|Watched results do not count toward stats or collection|观战结果不计入战绩与图鉴|관전 결과는 전적·도감에 반영되지 않습니다|Les résultats observés ne comptent pas pour statistiques ou collection|Los resultados observados no cuentan para estadísticas ni colección|Beobachtete Ergebnisse zählen nicht zur Statistik oder Sammlung
+次は白が先手|White starts next|下局白方先手|다음은 백 선공|Blanc commence ensuite|Blancas empiezan después|Weiß beginnt als Nächstes
+次は黒が先手|Black starts next|下局黑方先手|다음은 흑 선공|Noir commence ensuite|Negras empiezan después|Schwarz beginnt als Nächstes
+{0}個消去！|{0} cleared!|消除 {0} 个！|{0}개 제거!|{0} effacés !|¡{0} eliminadas!|{0} entfernt!
+{0}の連鎖  黒 {1}  白 {2}|{0} chain · Black {1} · White {2}|{0}连锁 · 黑 {1} · 白 {2}|{0} 연쇄 · 흑 {1} · 백 {2}|Chaîne {0} · Noir {1} · Blanc {2}|Cadena {0} · Negro {1} · Blanco {2}|{0}-Kette · Schwarz {1} · Weiß {2}
+{0}  黒 {1} − {2} 白|{0}  Black {1} − {2} White|{0} 黑 {1} − {2} 白|{0} 흑 {1} − {2} 백|{0} Noir {1} − {2} Blanc|{0} Negro {1} − {2} Blanco|{0} Schwarz {1} − {2} Weiß
+点差 {0}|Gap {0}|分差 {0}|점수 차 {0}|Écart {0}|Diferencia {0}|Abstand {0}
+{0}最高 {1} COMBO|{0} best {1} COMBO|{0}最高 {1} COMBO|{0} 최고 {1} COMBO|{0} max {1} COMBO|{0} máximo {1} COMBO|{0} max {1} COMBO
+黒 最大＋{0}|Black max +{0}|黑最大 +{0}|흑 최대 +{0}|Noir max +{0}|Negro máx +{0}|Schwarz max +{0}
+白 最大＋{0}|White max +{0}|白最大 +{0}|백 최대 +{0}|Blanc max +{0}|Blanco máx +{0}|Weiß max +{0}
+虹駒{0}枚は得点外|{0} rainbow pieces do not score|{0}枚彩虹棋不计分|무지개 돌 {0}개 점수 제외|{0} pions arc-en-ciel hors score|{0} fichas arcoíris no puntúan|{0} Regenbogensteine zählen nicht
+{0}CPUの強さ|{0} CPU difficulty|{0}方电脑难度|{0} CPU 난이도|Difficulté IA {0}|Dificultad CPU {0}|{0} CPU-Stärke
+{0}は置けないためパス|{0} passes (cannot place)|{0}无法落子，跳过|{0} 놓을 수 없어 패스|{0} passe (pose impossible)|{0} pasa (sin casillas)|{0} passt (kein Setzen)
+{0}は置けず、ズラせないためパス|{0} passes (cannot place or shift)|{0}无法落子或移动，跳过|{0} 놓거나 밀 수 없어 패스|{0} passe (pose et décalage impossibles)|{0} pasa (sin colocar ni mover)|{0} passt (weder Setzen noch Verschieben)
+購入を確認できません。購入の復元をお試しください。|Could not verify purchase. Try restoring purchases.|无法确认购买，请尝试恢复。|구매 확인 실패. 구매 복원을 시도하세요.|Achat non vérifié. Essayez de restaurer.|No se pudo verificar. Intenta restaurar.|Kauf nicht bestätigt. Wiederherstellung versuchen.
+購入の承認を待っています。|Waiting for purchase approval.|等待购买批准。|구매 승인 대기 중입니다.|En attente d’approbation.|Esperando aprobación.|Warte auf Kaufgenehmigung.
+購入を完了できませんでした。|Purchase could not be completed.|无法完成购买。|구매를 완료하지 못했습니다.|Achat impossible.|No se pudo completar la compra.|Kauf nicht abgeschlossen.
+広告解除を復元しました。|Ad removal restored.|已恢复广告移除。|광고 제거를 복원했습니다.|Suppression des publicités restaurée.|Eliminación de anuncios restaurada.|Werbeentfernung wiederhergestellt.
+復元できる購入はありませんでした。|No purchases to restore.|没有可恢复的购买。|복원할 구매가 없습니다.|Aucun achat à restaurer.|No hay compras que restaurar.|Keine Käufe zur Wiederherstellung.
+購入を復元できませんでした。|Could not restore purchases.|无法恢复购买。|구매 복원에 실패했습니다.|Impossible de restaurer les achats.|No se pudieron restaurar compras.|Käufe konnten nicht wiederhergestellt werden.
+通信状況をご確認のうえ、もう一度お試しください。|Check your connection and try again.|请检查网络连接后重试。|연결을 확인하고 다시 시도하세요.|Vérifiez votre connexion puis réessayez.|Comprueba la conexión e inténtalo de nuevo.|Verbindung prüfen und erneut versuchen.
+現在、追加の同意手続きはありません。|No additional consent is required now.|当前无需额外同意。|추가 동의 절차가 없습니다.|Aucun consentement supplémentaire requis.|No se requiere consentimiento adicional.|Keine weitere Einwilligung erforderlich.
+プライバシー設定を開けませんでした。|Could not open privacy settings.|无法打开隐私设置。|개인정보 설정을 열지 못했습니다.|Impossible d’ouvrir les paramètres de confidentialité.|No se pudo abrir privacidad.|Datenschutzeinstellungen konnten nicht geöffnet werden.
+テスト版・広告と購入はテスト用です|Test version · Ads and purchases are for testing|测试版 · 广告与购买仅用于测试|테스트 버전 · 광고 및 구매는 테스트용|Version test · Publicités et achats de test|Versión de prueba · Anuncios y compras de prueba|Testversion · Werbung und Käufe nur zu Testzwecken
+購入状況の確認が完了するまで、広告表示と新規購入を停止します。|Ads and new purchases are paused until purchase status is verified.|购买状态确认前暂停广告及新购买。|구매 상태 확인 전까지 광고 및 신규 구매를 중지합니다.|Publicités et nouveaux achats suspendus jusqu’à vérification.|Anuncios y nuevas compras pausados hasta verificar.|Werbung und neue Käufe pausieren bis zur Kaufprüfung.
+広告解除の価格を再取得|Reload ad removal price|重新获取移除广告价格|광고 제거 가격 다시 조회|Recharger le prix sans publicité|Recargar precio sin anuncios|Preis für Werbeentfernung neu laden
+広告を解除・買い切り {0}|Remove ads · One-time purchase {0}|移除广告 · 一次性购买 {0}|광고 제거 · 일회 구매 {0}|Supprimer publicités · Achat unique {0}|Quitar anuncios · Compra única {0}|Werbung entfernen · Einmalkauf {0}
+CPU戦の再戦時に限り、3局ごとに最大1回、10分以上あけて広告が表示されます。|Ads appear only on CPU rematches, at most once every three matches and at least ten minutes apart.|仅人机再战时显示广告，每三局最多一次，间隔至少十分钟。|CPU 재대전에서만 3판당 최대 1회, 10분 이상 간격으로 광고가 표시됩니다.|Publicités uniquement en revanche contre IA, au plus une fois toutes les trois parties et espacées de dix minutes.|Anuncios solo al repetir contra CPU, máximo cada tres partidas y con diez minutos de intervalo.|Werbung nur bei CPU-Revanche, höchstens alle drei Partien und mindestens zehn Minuten Abstand.
+Googleによるデータの使用|Google’s use of data|Google 数据使用|Google의 데이터 사용|Utilisation des données par Google|Uso de datos de Google|Datennutzung durch Google
+または {0}|or {0}|或 {0}|또는 {0}|ou {0}|o {0}|oder {0}
 """#
 }

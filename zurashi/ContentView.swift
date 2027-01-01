@@ -1909,7 +1909,7 @@ private struct ItemBook: View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
-                    Text(GameText.text("出現済みだけ表示")).font(.system(.subheadline,design:.rounded,weight:.semibold))
+                    Text(GameText.text("出現済みだけ表示")).font(.lubri(16,relativeTo:.subheadline))
                     Text(GameText.text("\(known.count + linked.count) / \(total)")).monospacedDigit().foregroundStyle(neon)
                     Spacer()
                     Toggle(GameText.text("出現済みだけ表示"),isOn:$discoveredOnly).labelsHidden()
@@ -1973,8 +1973,8 @@ private struct ItemBook: View {
                     } label: {
                         VStack(spacing:6) {
                             card.badge.frame(width:64,height:64)
-                            Text(GameText.text(card.rawValue)).font(.system(.subheadline,design:.rounded,weight:.bold))
-                            Text(GameText.text(card.percent)).font(.system(.caption,design:.rounded,weight:.medium))
+                            Text(GameText.text(card.rawValue)).font(.lubri(16,relativeTo:.subheadline)).bold()
+                            Text(GameText.text(card.percent)).font(.lubri(13,relativeTo:.caption))
                                 .monospacedDigit().foregroundStyle(accent)
                             Label(GameText.text(learned ? "習得済み" : "出現済み"),systemImage:learned ? "checkmark.seal.fill" : "eye")
                                 .font(.caption2.bold()).foregroundStyle(learned ? skillGold : ivory.opacity(0.8))
@@ -2113,8 +2113,8 @@ struct ItemDemo: View {
         HStack(spacing:14) {
             card.badge.frame(width:66,height:66)
             VStack(alignment:.leading,spacing:6) {
-                Text(GameText.text("基本出現率  \(card.percent)")).font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
-                Text(GameText.text(card.detail)).font(.system(.body,design:.rounded,weight:.medium))
+                Text(GameText.text("基本出現率  \(card.percent)")).font(.lubri(17,relativeTo:.headline)).monospacedDigit().foregroundStyle(neon)
+                Text(GameText.text(card.detail)).font(.lubri(17,relativeTo:.body))
                 if nextMode { Text(GameText.text(card.selectionPrompt)).font(.caption).foregroundStyle(neon) }
                 if onVariantTap != nil {
                     Label(GameText.text(nextMode ? "タップで通常版へ" : "タップでNEXT版へ"),systemImage:"arrow.triangle.2.circlepath")
