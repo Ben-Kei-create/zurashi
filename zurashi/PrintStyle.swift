@@ -274,6 +274,8 @@ struct PrintedFlipButton<Content:View>: View {
     var height:CGFloat = 52
     var compact:Bool = false
     var selected:Bool = false
+    var effects:Effects? = nil
+    var navigates = false
     let action:() -> Void
     @ViewBuilder let content:() -> Content
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -281,6 +283,7 @@ struct PrintedFlipButton<Content:View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("haptic") private var haptic = true
     @State private var start:Date?
+    @State private var turned = false
     @State private var axisIsVertical = false
     @State private var direction = 1.0
     @State private var task:Task<Void,Never>?
@@ -290,7 +293,7 @@ struct PrintedFlipButton<Content:View>: View {
     var body:some View {
         Button { activate(swiping:false,direction:1) } label: {
             TimelineView(.animation(paused:start == nil || reduced)) { clock in
-                let raw = start.map { min(1,max(0,clock.date.timeIntervalSince($0)/duration)) } ?? 0
+                let raw = start.map { min(1,max(0,clock.date.timeIntervalSince($0)/duration)) } ?? (turned ? 1:0)
                 let eased = raw*raw*(3-2*raw)
                 let angle = reduced ? 0 : eased*180
                 let reverse = angle >= 90
@@ -346,14 +349,16 @@ struct PrintedFlipButton<Content:View>: View {
                 .padding(.horizontal,compact ? 9:16)
                 .padding(.vertical,6)
                 .frame(maxWidth:.infinity)
-        }.frame(minHeight:height)
+        }.frame(height:height)
             .padding(.bottom,5)
+            .fixedSize(horizontal:false,vertical:true)
             .shadow(color:.black.opacity(0.22),radius:2,x:0,y:2)
     }
     private func activate(swiping:Bool,direction:Double) {
         guard enabled,!groupBusy,task == nil else { return }
         if haptic { feedback += 1 }
-        if reduced { action(); return }
+        effects?.menuFlip()
+        if reduced { if navigates { effects?.menuSwipe() }; action(); return }
         groupBusy = true
         axisIsVertical = swiping
         self.direction = direction
@@ -362,10 +367,22 @@ struct PrintedFlipButton<Content:View>: View {
             do { try await Task.sleep(for:.seconds(duration)) }
             catch { return }
             guard !Task.isCancelled else { return }
-            task = nil
             start = nil
-            groupBusy = false
-            action()
+            if navigates {
+                // Keep the back face visible while the whole old page slides away.
+                turned = true
+                effects?.menuSwipe()
+                action()
+                do { try await Task.sleep(for:.milliseconds(360)) } catch { return }
+                guard !Task.isCancelled else { return }
+                turned = false
+                task = nil
+                groupBusy = false
+            } else {
+                task = nil
+                groupBusy = false
+                action()
+            }
         }
     }
     private func cancel() {
@@ -373,6 +390,7 @@ struct PrintedFlipButton<Content:View>: View {
         task?.cancel()
         task = nil
         start = nil
+        turned = false
         groupBusy = false
     }
 }

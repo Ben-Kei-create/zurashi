@@ -46,6 +46,14 @@ final class Effects {
         UIImpactFeedbackGenerator(style:.soft).impactOccurred(intensity:0.45)
         #endif
     }
+    func menuFlip() {
+        guard UserDefaults.standard.object(forKey:"sound") as? Bool ?? true else { return }
+        render(285,0.115,false,1,kind:"tap")
+    }
+    func menuSwipe() {
+        guard UserDefaults.standard.object(forKey:"sound") as? Bool ?? true else { return }
+        render(130,0.26,true,1,kind:"menuSwipe")
+    }
     func pop() {
         guard UserDefaults.standard.object(forKey:"sound") as? Bool ?? true else { return }
         render(480,0.125,false,1,kind:"pop")

@@ -6,6 +6,10 @@ final class Flow:XCTestCase {
         app.launch()
         let start = app.buttons["スタート"]
         XCTAssertTrue(start.waitForExistence(timeout:7))
+        XCTAssertLessThanOrEqual(start.frame.height,70)
+        let help = app.buttons["遊び方"]
+        XCTAssertTrue(help.exists)
+        XCTAssertLessThanOrEqual(help.frame.height,60)
         start.swipeLeft()
         let cpu = app.buttons["1P CPU対戦"]
         XCTAssertTrue(cpu.waitForExistence(timeout:4))
@@ -46,6 +50,8 @@ final class Flow:XCTestCase {
         XCTAssertFalse(app.buttons["チュートリアル"].exists)
         press("遊び方")
         XCTAssertTrue(app.staticTexts["ゴールは石の数"].waitForExistence(timeout:3))
+        XCTAssertFalse(app.buttons["実演を止める"].exists)
+        XCTAssertFalse(app.buttons["実演を再生"].exists)
         for _ in 1..<12 { press("次へ") }
         XCTAssertTrue(app.staticTexts["パスと決着"].waitForExistence(timeout:3))
         press("遊び方を閉じる")
