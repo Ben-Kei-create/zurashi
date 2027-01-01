@@ -58,7 +58,6 @@ private struct MatchScreen: View {
     @State private var confirmRefresh = false
     @State private var settingsOpen = false
     @AppStorage("cpuDifficulty") private var difficulty: Level = .normal
-    @State private var pending:Level?
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
@@ -177,7 +176,7 @@ private struct MatchScreen: View {
             ScrollView {
                 VStack(spacing:18) {
                     Wordmark().padding(.bottom,14)
-                    if canResume {
+                    if !choosingMode && canResume {
                         Button(action:resumeMatch) {
                             HStack {
                                 Label("つづきから",systemImage:"play.circle.fill")
@@ -191,7 +190,18 @@ private struct MatchScreen: View {
                         }
                     }
                     if !choosingMode {
-                        modeButton("", "スタート", icon:"play.fill", color:vermilion) { choosingMode = true }
+                        VStack(spacing:6) {
+                            modeButton("", "スタート", icon:"play.fill", color:vermilion) {
+                                if canResume { refreshMatch() }
+                                choosingMode = true
+                            }
+                            .disabled(playback.busy)
+                            .accessibilityHint(canResume ? "進行中の対局は終了します" : "モードを選択します")
+                            if canResume {
+                                Text("進行中の対局は終了します")
+                                    .font(.lubri(16)).foregroundStyle(ivory)
+                            }
+                        }
                         modeButton("", "チュートリアル", icon:"graduationcap.fill", color:ivory) {
                             reel = Reel(moments:Lesson.moments,tutorial:true)
                         }
@@ -204,7 +214,7 @@ private struct MatchScreen: View {
                             choosingCPU = true
                         }
                         modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
-                            start(.local)
+                            reset(.local)
                         }
                         Button("タイトルに戻る") { choosingMode = false }.frame(minHeight:44)
                     }
@@ -221,12 +231,6 @@ private struct MatchScreen: View {
         }
         .background { Image("ZInk").resizable().scaledToFill().ignoresSafeArea() }
         .disabled(!ready)
-        .confirmationDialog("進行中の対局を終了しますか？",isPresented:Binding(
-            get:{ pending != nil },set:{ if !$0 { pending = nil } }
-        ),titleVisibility:.visible,presenting:pending) { choice in
-            Button("新しい対局を始める",role:.destructive) { reset(choice) }
-            Button("キャンセル",role:.cancel) {}
-        }
     }
     private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
                             action:@escaping () -> Void) -> some View {
@@ -266,7 +270,7 @@ private struct MatchScreen: View {
             }.padding(14).background(ink.opacity(0.88),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
                 .animation(guideFade(reduced),value:difficulty)
-            Button { start(difficulty) } label: {
+            Button { reset(difficulty) } label: {
                 Label("スタート",systemImage:"play.fill")
                     .font(.lubri(25)).foregroundStyle(ink)
                     .frame(maxWidth:.infinity,minHeight:60)
@@ -303,10 +307,6 @@ private struct MatchScreen: View {
         best = 0
         save()
         returnToTitle()
-    }
-    private func start(_ choice:Level) {
-        if canResume { pending = choice }
-        else { reset(choice) }
     }
     private var table: some View {
         GeometryReader { geo in
@@ -616,7 +616,6 @@ private struct MatchScreen: View {
     func reset(_ l:Level) {
         playback.explain(nil)
         menu = false
-        pending = nil
         linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
