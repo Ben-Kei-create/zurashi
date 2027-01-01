@@ -877,8 +877,8 @@ private enum WallpaperInk {
     }
 }
 
-// Five silhouettes and five engraving treatments distinguish all twenty-five
-// collectible charms. The inset effect uses the actual game skill artwork.
+// The frame follows the original art index. A stable reward ID selects
+// the same transparent crest in the collection and the equipment slots.
 struct CharmBadge:View {
     let charm:CharmReward
     var body:some View {
@@ -921,169 +921,12 @@ struct CharmBadge:View {
                 }
                 detail.fill(dots,with:.color(border.opacity(0.7)))
                 g.stroke(Path(ellipseIn:CGRect(x:34,y:3,width:12,height:12)),with:.color(border),lineWidth:3)
-                if charm.isSecret {
-                    g.stroke(Path(ellipseIn:CGRect(x:22,y:24,width:36,height:35)),with:.color(neon.opacity(0.65)),
-                             style:StrokeStyle(lineWidth:1,dash:[3,2]))
-                }
+                let asset = charm.id.replacingOccurrences(of:".",with:"-")
+                let centerY: CGFloat = charm.art % 5 == 2 ? 45 : 42
+                let span: CGFloat = charm.art % 5 == 3 ? 36 : 42
+                detail.draw(Image(asset),in:CGRect(x:40-span/2,y:centerY-span/2,width:span,height:span))
             }.allowsHitTesting(false)
-            CharmInsignia(index:charm.art,secret:charm.isSecret)
-                .padding(19).accessibilityHidden(true)
-
         }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true)
-    }
-}
-
-
-// Each charm is a different engraved object or crest, not a recolored icon.
-// Two ink colors and a few hand-print marks keep it readable at tile size.
-private struct CharmInsignia:View {
-    let index:Int
-    let secret:Bool
-    var body:some View {
-        Canvas { context,size in
-            var g = context
-            let scale = min(size.width,size.height)/40
-            g.translateBy(x:(size.width-40*scale)/2,y:(size.height-40*scale)/2)
-            g.scaleBy(x:scale,y:scale)
-            let main = secret ? neon:ivory
-            let red = vermilion
-            func shape(_ v:[CGFloat]) -> Path {
-                var p = Path()
-                p.addLines(stride(from:0,to:v.count-1,by:2).map { CGPoint(x:v[$0],y:v[$0+1]) })
-                p.closeSubpath()
-                return p
-            }
-            func stamp(_ v:[CGFloat],_ color:Color? = nil) { g.fill(shape(v),with:.color(color ?? main)) }
-            func line(_ v:[CGFloat],_ color:Color? = nil,_ width:CGFloat = 2.8) {
-                var p = Path()
-                p.move(to:CGPoint(x:v[0],y:v[1]))
-                for i in stride(from:2,to:v.count-1,by:2) { p.addLine(to:CGPoint(x:v[i],y:v[i+1])) }
-                g.stroke(p,with:.color(color ?? main),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
-            }
-            func circle(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:Color? = nil,outline:Bool = false) {
-                let p = Path(ellipseIn:CGRect(x:x-r,y:y-r,width:r*2,height:r*2))
-                if outline { g.stroke(p,with:.color(color ?? main),lineWidth:2.5) } else { g.fill(p,with:.color(color ?? main)) }
-            }
-            func loop(_ x:CGFloat,_ y:CGFloat,_ rad:CGFloat,_ color:Color? = nil) {
-                g.stroke(Path(ellipseIn:CGRect(x:x-rad,y:y-rad,width:rad*2,height:rad*2)),with:.color(color ?? main),lineWidth:3)
-            }
-            func star(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:Color? = nil) {
-                stamp([x,y-r,x+r*0.27,y-r*0.27,x+r,y,x+r*0.27,y+r*0.27,x,y+r,x-r*0.27,y+r*0.27,x-r,y,x-r*0.27,y-r*0.27],color)
-            }
-            func wave(_ x:CGFloat,_ y:CGFloat,_ color:Color) {
-                var p = Path()
-                p.move(to:CGPoint(x:x-13,y:y+3))
-                p.addQuadCurve(to:CGPoint(x:x+1,y:y-4),control:CGPoint(x:x-5,y:y-12))
-                p.addQuadCurve(to:CGPoint(x:x+13,y:y-5),control:CGPoint(x:x+8,y:y+3))
-                g.stroke(p,with:.color(color),style:StrokeStyle(lineWidth:3,lineCap:.round))
-            }
-
-            switch index {
-            case 0: // sprouting leaf crest
-                stamp([20,30,8,21,4,8,18,12,23,24],main)
-                stamp([21,25,23,8,36,4,35,19],red)
-                line([20,34,22,21,30,11],main,2.5)
-            case 1: // pinwheel
-                for n in 0..<4 {
-                    var a = g
-                    a.translateBy(x:20,y:20);a.rotate(by:.degrees(Double(n*90)))
-                    a.fill(shape([0,0,2,-15,15,-11,8,0]),with:.color(n%2 == 0 ? main:red))
-                }
-                circle(20,20,3,neon)
-            case 2: // seal stamp, carved maze
-                g.stroke(RoundedRectangle(cornerRadius:4).path(in:CGRect(x:5,y:5,width:30,height:30)),with:.color(red),lineWidth:3)
-                line([11,29,11,11,29,11,29,18,18,18,18,29,29,29],main,3)
-            case 3: // obsidian facets
-                stamp([6,27,13,7,20,16,12,35],main)
-                stamp([23,5,36,18,27,31,18,21],red)
-                line([23,5,27,31,36,18],main,1.7)
-            case 4: // linked cards
-                loop(14,19,9,main);loop(25,21,9,red)
-                line([17,13,23,27],main,3.5)
-            case 5: // colored orb with rings
-                circle(20,20,14,main)
-                circle(15,12,8,red)
-                loop(20,20,17,red)
-                line([7,26,33,14],ink,2.5)
-            case 6: // wind cut
-                stamp([4,13,28,7,20,15,37,17,10,24,20,17],main)
-                stamp([5,28,31,25,24,33,11,35],red)
-            case 7: // star dust
-                star(18,18,13);star(31,9,5,red);star(29,30,5,red)
-                circle(8,31,2,main)
-            case 8: // half white/black bell
-                stamp([10,27,13,15,20,9,27,15,30,27,33,29,7,29],main)
-                stamp([20,9,27,15,30,27,33,29,20,29],red)
-                circle(20,34,3,main);loop(20,7,3,main)
-            case 9: // duplicated diamonds
-                stamp([14,5,26,16,14,27,2,16],red)
-                stamp([25,13,38,26,25,38,12,26],main)
-                line([25,20,25,32],ink,2)
-            case 10: // braided cord knot
-                loop(13,13,8,red);loop(27,13,8,main)
-                loop(13,26,8,main);loop(27,26,8,red)
-                circle(20,20,3,neon)
-            case 11: // blade
-                stamp([8,29,31,4,36,6,34,13,12,33],main)
-                line([7,23,17,33],red,4)
-                line([11,32,5,37],main,3)
-            case 12: // miniature inro
-                g.fill(RoundedRectangle(cornerRadius:5).path(in:CGRect(x:10,y:6,width:20,height:29)),with:.color(main))
-                for y in [CGFloat(14),22,29] { line([11,y,29,y],ink,2) }
-                line([31,8,34,31],red,2.5);circle(34,34,3,red)
-            case 13: // double torii gate
-                line([5,7,35,7],red,4);line([9,14,31,14],main,3)
-                line([13,8,12,34],main,4);line([27,8,28,34],main,4)
-                line([7,20,33,20],red,3)
-            case 14: // carved vortex
-                for n in 0..<3 {
-                    var path = Path()
-                    path.addArc(center:CGPoint(x:20+CGFloat(n),y:20),radius:CGFloat(15-n*4),
-                                startAngle:.degrees(Double(15+n*80)),endAngle:.degrees(Double(305+n*80)),clockwise:false)
-                    g.stroke(path,with:.color(n==1 ? red:main),style:StrokeStyle(lineWidth:3,lineCap:.round))
-                }
-            case 15: // jade bead ring
-                loop(20,20,13,main)
-                for n in 0..<7 { let angle = Double(n)*2*Double.pi/7;circle(20+cos(angle)*13,20+sin(angle)*13,4,n%2 == 0 ? main:red) }
-                circle(20,20,4,red)
-            case 16: // plover silhouette
-                stamp([3,20,13,14,17,6,25,14,37,9,30,23,24,26,20,35,14,25],main)
-                circle(17,14,2,red)
-                line([4,32,12,31,20,34],red,2)
-            case 17: // black and white twins
-                circle(13,16,10,main);circle(26,24,10,red)
-                circle(13,16,6,ink);circle(26,24,6,main)
-            case 18: // dragon scales
-                for row in 0..<3 { for col in 0..<3 {
-                    let x=CGFloat(6+col*13+(row%2)*3),y=CGFloat(8+row*10)
-                    stamp([x,y-4,x+6,y+3,x,y+8,x-6,y+3],(row+col)%2==0 ? main:red)
-                } }
-            case 19: // square formation
-                g.stroke(Path(CGRect(x:6,y:6,width:28,height:28)),with:.color(main),lineWidth:3)
-                line([20,6,20,34],red,2);line([6,20,34,20],red,2)
-                for x in [CGFloat(12),28] { for y in [CGFloat(12),28] { circle(x,y,3,main) } }
-            case 20: // secret thunder
-                stamp([23,1,6,23,17,23,12,39,36,15,23,15],main)
-                stamp([25,11,16,22,23,22,19,31,32,19,25,19],red)
-                star(7,8,4,red)
-            case 21: // secret divine wind
-                wave(20,9,main);wave(20,19,red);wave(20,29,main)
-                line([8,36,31,36],red,2)
-            case 22: // secret dragon
-                stamp([5,34,12,18,9,7,19,13,27,5,29,14,37,18,30,24,20,23,17,35],main)
-                stamp([11,20,18,13,20,23,15,32],red)
-                circle(25,17,2.8,ink);line([28,25,36,29],red,2)
-            case 23: // secret star eater
-                star(20,20,17,main)
-                circle(24,17,11,ink)
-                loop(24,17,12,red)
-                star(34,6,4,red)
-            default: // secret double moon
-                circle(16,18,13,main);circle(21,14,10,ink)
-                circle(25,25,11,red);circle(29,20,8,ink)
-                star(7,9,4,neon)
-            }
-        }.accessibilityHidden(true)
     }
 }
 
