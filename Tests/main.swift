@@ -1202,3 +1202,39 @@ for index in MissionCatalog.seeds.indices {
     assert(board.scoreGap > 0)
 }
 print("Sequential mission catalog, backward migration, unlock selection and all puzzle solutions OK")
+
+assert([0,8,20,40,70,120].map(SwipeSurvival.kinds(at:)) == [3,4,5,6,7,8])
+var lineDemo = Array<ArcadeTile?>(repeating:nil,count:36)
+for i in [0,1,2,6,12] { lineDemo[i] = ArcadeTile(id:i,kind:1) }
+assert(ArcadeGrid.matches(lineDemo) == Set([0,1,2,6,12]))
+ArcadeGrid.rotate(&lineDemo,by:Slide(edge:1,line:0))
+assert(lineDemo[5]?.id == 0)
+for seed in 1...100 {
+    var survival = SwipeSurvival(seed:UInt64(seed))
+    var chooser = DrawStream(value:UInt64(seed))
+    while !survival.over && survival.score < 200 {
+        let before = survival.tiles.compactMap{$0}.count
+        let cleared = survival.cleared
+        let slide = Slide(edge:Int(chooser.next()%4),line:Int(chooser.next()%6))
+        assert(survival.swipe(slide))
+        assert(survival.tiles.compactMap{$0}.count == before+1-(survival.cleared-cleared))
+        assert(ArcadeGrid.matches(survival.tiles).isEmpty)
+        assert(Set(survival.tiles.compactMap{$0?.id}).count == survival.tiles.compactMap{$0}.count)
+    }
+    if survival.over { assert(!survival.swipe(Slide(edge:0,line:0))) }
+}
+var rush = TapRush(seed:57)
+let oldTarget = rush.target, targetTile = rush.tiles[oldTarget]
+rush.advance(1)
+assert(rush.target != oldTarget && rush.tiles[rush.target] == targetTile)
+for _ in 0..<100 {
+    assert(rush.hit(rush.target))
+    assert(rush.remaining == rush.window)
+    assert(rush.tiles[rush.target] != nil)
+}
+assert(rush.score == 100 && rush.tiles.compactMap{$0}.count == 36)
+assert(!rush.hit((rush.target+1)%36) && rush.over)
+var timeoutRush = TapRush(seed:1)
+timeoutRush.advance(3)
+assert(timeoutRush.over && timeoutRush.remaining == 0)
+print("Swipe survival and moving target tap arcade regression tests OK")

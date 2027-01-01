@@ -70,6 +70,7 @@ private struct MatchScreen: View {
     @State private var choosingMode = false
     @State private var showSkills = false
     @State private var showMissions = false
+    @State private var showArcade = false
     @AppStorage("mission.v1") private var missionData = Data()
     @AppStorage("challenge.v1") private var legacyChallengeData = Data()
     private var appearance: MissionAppearance { MissionProgress.load(missionData,legacy:legacyChallengeData).appearance }
@@ -150,6 +151,11 @@ private struct MatchScreen: View {
             NavigationStack {
                 ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
                     .toolbar { Button("閉じる") { showSkills = false } }
+            }.tint(neon)
+        }
+        .sheet(isPresented:$showArcade) {
+            NavigationStack {
+                MiniArcadeView().toolbar { Button("閉じる") { showArcade = false } }
             }.tint(neon)
         }
         .sheet(isPresented:$showMissions) {
@@ -244,6 +250,7 @@ private struct MatchScreen: View {
                             reel = Reel(moments:Lesson.moments,tutorial:true)
                         }
                         modeButton("", "ミッション", icon:"flag.checkered", color:ivory) { showMissions = true }
+                        modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory) { showArcade = true }
                         modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory) { showSkills = true }
                         modeButton("", "設定", icon:"gearshape.fill", color:ivory) { settingsOpen = true }
                     } else if choosingCPU || choosingLocal {
