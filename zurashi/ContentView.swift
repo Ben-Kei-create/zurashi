@@ -1212,7 +1212,7 @@ private struct MissionScreen: View {
                         .font(.lubri(19))
                     ProgressView(value:Double(progress.count),total:Double(MissionCatalog.count)).tint(neon)
                     if let nextReward {
-                        Label("#\(nextReward.required)で解放：\(nextReward.displayName(unlocked:false))",systemImage:"gift.fill")
+                        Label("#\(nextReward.required)でプレゼント",systemImage:"gift.fill")
                             .font(.lubri(15)).foregroundStyle(neon)
                     }
                 }.padding(.vertical,8)
@@ -1249,8 +1249,9 @@ private struct MissionScreen: View {
             Spacer()
             let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
             if !rewards.isEmpty {
-                Label(rewards.map { $0.displayName(unlocked:progress.isUnlocked($0)) }.joined(separator:"・"),systemImage:"gift")
-                    .font(.caption).lineLimit(2).minimumScaleFactor(0.7)
+                Image(systemName:"gift")
+                    .font(.lubri(20)).foregroundStyle(progress.isCleared(index) ? neon : ivory.opacity(0.75))
+                    .accessibilityLabel("プレゼントあり")
             }
         }
     }
