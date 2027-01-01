@@ -288,7 +288,7 @@ struct PrintedFlipButton<Content:View>: View {
     @State private var direction = 1.0
     @State private var task:Task<Void,Never>?
     @State private var feedback = 0
-    private let duration = 0.28
+    private let duration = 0.26
 
     var body:some View {
         Button { activate(swiping:false,direction:1) } label: {
@@ -312,7 +312,7 @@ struct PrintedFlipButton<Content:View>: View {
             .accessibilityHint("タップまたは左右にスワイプ")
             .sensoryFeedback(.impact(weight:.light),trigger:feedback)
             .opacity(enabled ? 1:0.55)
-            .onDisappear { cancel() }
+            .onDisappear { cancel(preserveBack:turned && navigates) }
             .onChange(of:scenePhase) { _,phase in
                 if phase != .active { cancel() }
             }
@@ -364,7 +364,9 @@ struct PrintedFlipButton<Content:View>: View {
         self.direction = direction
         start = Date()
         task = Task { @MainActor in
-            do { try await Task.sleep(for:.seconds(duration)) }
+            // At 92% the eased flip is effectively on its back face.
+            // Starting the slide there avoids a perceptible dead beat.
+            do { try await Task.sleep(for:.seconds(navigates ? duration*0.92 : duration)) }
             catch { return }
             guard !Task.isCancelled else { return }
             start = nil
@@ -373,7 +375,7 @@ struct PrintedFlipButton<Content:View>: View {
                 turned = true
                 effects?.menuSwipe()
                 action()
-                do { try await Task.sleep(for:.milliseconds(360)) } catch { return }
+                do { try await Task.sleep(for:.milliseconds(340)) } catch { return }
                 guard !Task.isCancelled else { return }
                 turned = false
                 task = nil
@@ -385,12 +387,12 @@ struct PrintedFlipButton<Content:View>: View {
             }
         }
     }
-    private func cancel() {
+    private func cancel(preserveBack:Bool = false) {
         guard task != nil else { return }
         task?.cancel()
         task = nil
         start = nil
-        turned = false
+        if !preserveBack { turned = false }
         groupBusy = false
     }
 }

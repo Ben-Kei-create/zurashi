@@ -152,6 +152,20 @@ private struct MatchScreen: View {
         if choosingLocal { return "local-setup" }
         return choosingMode ? "mode-choice" : "home"
     }
+    private var titleArtworkVisible:Bool { atTitle && titleDestination == nil }
+    // Persistent backdrop is outside the clipped page viewport. Never
+    // reveal the safe-area bars or a blank frame between adjacent pages.
+    private var screenBackdrop:some View {
+        GeometryReader { geo in
+            ZStack {
+                Paper()
+                Image("ZInk").resizable().scaledToFill()
+                    .frame(width:geo.size.width,height:geo.size.height)
+                    .clipped().opacity(titleArtworkVisible ? 1:0)
+            }.frame(width:geo.size.width,height:geo.size.height)
+        }.ignoresSafeArea().allowsHitTesting(false)
+            .animation(reduced ? nil : .easeInOut(duration:0.30),value:titleArtworkVisible)
+    }
     private var pageTransition:AnyTransition {
         if reduced { return .opacity }
         return .asymmetric(insertion:.move(edge:movingBack ? .leading:.trailing),
@@ -165,13 +179,14 @@ private struct MatchScreen: View {
                     if let titleDestination { titlePage(titleDestination) }
                     else { titleScreen }
                 } else { table }
-            }.id(screenKey).transition(pageTransition)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .id(screenKey).transition(pageTransition)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .clipped()
-        .animation(reduced ? nil : .easeInOut(duration:0.30),value:screenKey)
+        .animation(reduced ? nil : .timingCurve(0.18,0.72,0.25,1,duration:0.33),value:screenKey)
         .foregroundStyle(ivory)
-        .background { Paper() }
+        .background { screenBackdrop }
         .preferredColorScheme(.dark)
         .sheet(isPresented:$menu,onDismiss:{
             if let pendingReel { reel = pendingReel; self.pendingReel = nil }
@@ -271,12 +286,14 @@ private struct MatchScreen: View {
     }
     private var titleScreen: some View {
         GeometryReader { geo in
+            let setup = choosingCPU || choosingLocal || choosingSpectator
+            let topSpace = setup ? 15 : max(16,min(155,geo.size.height*(canResume && !choosingMode ? 0.09:0.17)))
             ScrollView {
                 VStack(spacing:14) {
-                    if choosingCPU || choosingLocal || choosingSpectator {
-                        Wordmark().frame(maxWidth:210)
+                    if setup {
+                        Wordmark().frame(maxWidth:250)
                     } else {
-                        Wordmark().frame(maxWidth:276).padding(.bottom,10)
+                        Wordmark().frame(maxWidth:370).padding(.bottom,21)
                     }
                     if !choosingMode && canResume {
                         PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
@@ -288,7 +305,7 @@ private struct MatchScreen: View {
                                 Text("\(archive.active.modeLabel)  \(archive.active.sizeLabel)  \(archive.active.moves.count)手")
                                     .font(.lubri(13)).lineLimit(1)
                             }
-                        }.accessibilityLabel("つづきから")
+                        }.frame(maxWidth:342).accessibilityLabel("つづきから")
                     }
                     if !choosingMode {
                         VStack(spacing:6) {
@@ -305,7 +322,7 @@ private struct MatchScreen: View {
                                 Text("進行中の対局は終了します")
                                     .font(.lubri(16)).foregroundStyle(ivory)
                             }
-                        }
+                        }.frame(maxWidth:342)
                         VStack(spacing:9) {
                             HStack(spacing:9) {
                                 modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { openTitle(.rules) }
@@ -317,8 +334,8 @@ private struct MatchScreen: View {
                             }
                             modeButton("", "設定", icon:"gearshape.fill", color:ivory,compact:true) { openTitle(.settings) }
                                 .frame(maxWidth:176)
-                        }
-                        Text("タップ / 左右スワイプ").font(.lubri(12)).foregroundStyle(ivory.opacity(0.68))
+                        }.frame(maxWidth:342)
+                        Text("タップ / 左右スワイプ").font(.lubri(13)).foregroundStyle(ivory.opacity(0.76))
                     } else if choosingCPU || choosingLocal || choosingSpectator {
                         matchSetup
                     } else {
@@ -341,11 +358,11 @@ private struct MatchScreen: View {
                         setupOption("遊び方・ミッション・戦績",selected:false,symbol:"gearshape.fill",navigates:true) { openTitle(.settings) }
                     }
                 }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth:342).padding(.horizontal,22).padding(.vertical,18)
-                    .frame(maxWidth:.infinity,minHeight:geo.size.height)
+                    .frame(maxWidth:382).padding(.horizontal,22)
+                    .padding(.top,topSpace).padding(.bottom,18)
+                    .frame(maxWidth:.infinity,minHeight:geo.size.height,alignment:.top)
             }.scrollBounceBehavior(.basedOnSize)
         }
-        .background { Image("ZInk").resizable().scaledToFill().ignoresSafeArea() }
         .disabled(!ready)
     }
     private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
@@ -355,10 +372,10 @@ private struct MatchScreen: View {
             HStack(spacing:compact ? 7:12) {
                 MenuEmblem(name:icon).frame(width:compact ? 27:33,height:compact ? 27:33)
                 if !mode.isEmpty { Text(mode).font(.lubri(26)) }
-                Text(name).font(.lubri(compact ? 16:22)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(name).font(.lubri(compact ? 17:24)).lineLimit(1).minimumScaleFactor(0.7)
                 if !compact { Spacer(minLength:4); MenuEmblem(name:"chevron.right").frame(width:15,height:15) }
             }.frame(maxWidth:.infinity)
-        }.accessibilityLabel(Text(mode.isEmpty ? name : mode + " " + name))
+        }.frame(maxWidth:342).accessibilityLabel(Text(mode.isEmpty ? name : mode + " " + name))
     }
     private func setupOption(_ title:String,selected:Bool,locked:Bool = false,
                              symbol:String? = nil,navigates:Bool = false,action:@escaping () -> Void) -> some View {
