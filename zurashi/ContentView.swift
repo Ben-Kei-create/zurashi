@@ -374,7 +374,7 @@ private struct MatchScreen: View {
                             localWhiteFirst = false
                             choosingLocal = true
                         }
-                        modeButton("", "CPU vs CPU 観戦", icon:"person.2.fill", color:ivory) {
+                        modeButton("", "観戦", icon:"person.2.fill", color:ivory) {
                             if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
                             if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
                             choosingSpectator = true
@@ -461,8 +461,6 @@ private struct MatchScreen: View {
                 setupOption("アシストあり",selected:guides,symbol:"arrow.up.and.down.and.arrow.left.and.arrow.right") { guides = true }
                 setupOption("アシストなし",selected:!guides,symbol:"hand.draw.fill") { guides = false }
             }
-            Text(guides ? (classic && !classicShift ? "置けるマスを表示" : "矢印と置けるマスを表示") : "盤面を広げて操作")
-                .font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
         }
     }
 
@@ -506,12 +504,8 @@ private struct MatchScreen: View {
                 }
                 boardOptions
                 if choosingCPU && !classic {
-                    setupOption("チャーム",selected:false,
+                    setupOption("チャーム  \(missionProgress.equippedCharms.count)/3",selected:false,
                                 symbol:"paintpalette.fill",navigates:true) { openTitle(.charms) }
-                    if !missionProgress.charmOdds.isStandard {
-                        Text(missionProgress.charmOdds.labels.joined(separator:"  /  "))
-                            .font(.caption).foregroundStyle(neon).fixedSize(horizontal:false,vertical:true)
-                    }
                 }
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
@@ -873,6 +867,9 @@ private struct MatchScreen: View {
         #if ZURASHI_ADS && os(iOS)
         AdPreferences(ads:AdManager.shared)
         #endif
+        Section("実績") {
+            NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
+        }
         PieceSettings()
         Section {
             Toggle("起動アニメーション",isOn:$openingEnabled)
@@ -923,9 +920,6 @@ private struct MatchScreen: View {
                 }
                 MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local && !spectating,showCharms:atTitle || (!spectating && level != .local))
                 preferences
-                Section("実績") {
-                    NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
-                }
                 Section("戦績") {
                     HStack(spacing:5) {
                         Text("1P").font(.lubri(15)).foregroundStyle(ivory)
@@ -1204,7 +1198,7 @@ private struct MissionScreen: View {
                         .font(.lubri(19))
                     ProgressView(value:Double(progress.count),total:Double(MissionCatalog.count)).tint(neon)
                     if let nextReward {
-                        Label("#\(nextReward.required)で解放：\(nextReward.displayName(unlocked:false))",systemImage:"gift.fill")
+                        Label("#\(nextReward.required)でプレゼント",systemImage:"gift.fill")
                             .font(.lubri(15)).foregroundStyle(neon)
                     }
                 }.padding(.vertical,8)
@@ -1239,8 +1233,9 @@ private struct MissionScreen: View {
             Spacer()
             let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
             if !rewards.isEmpty {
-                Label(rewards.map { $0.displayName(unlocked:progress.isUnlocked($0)) }.joined(separator:"・"),systemImage:"gift")
-                    .font(.caption).lineLimit(2).minimumScaleFactor(0.7)
+                Image(systemName:"gift")
+                    .font(.lubri(20)).foregroundStyle(progress.isCleared(index) ? neon : ivory.opacity(0.75))
+                    .accessibilityLabel("プレゼントあり")
             }
         }
     }
@@ -2036,7 +2031,6 @@ struct ItemDemo: View {
     var onVariantTap: (() -> Void)? = nil
     private var card: Item { nextMode ? item.nextVariant : item }
     @State private var playback = Playback()
-    @State private var playing = true
     @State private var caption = ""
     @State private var example = 0
     @State private var focus: Int?
@@ -2046,7 +2040,7 @@ struct ItemDemo: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
-    private var running: Bool { playing && phase == .active }
+    private var running: Bool { phase == .active }
     private var skillHeader: some View {
         HStack(spacing:14) {
             card.badge.frame(width:66,height:66)
@@ -2098,8 +2092,6 @@ struct ItemDemo: View {
                     .background(ink.opacity(0.8),in:Capsule())
                     .accessibilityElement(children:.ignore)
                     .accessibilityLabel("着手前は" + openingScore + "、現在は" + score(playback.board))
-                Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
-                    .buttonStyle(.bordered)
                 Text("左右にスワイプして出現済みのスキルを表示").font(.footnote)
             }.padding(.vertical)
         }.background {
