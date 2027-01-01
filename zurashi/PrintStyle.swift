@@ -1086,3 +1086,35 @@ private struct CharmInsignia:View {
         }.accessibilityHidden(true)
     }
 }
+
+// Embossed ZURASHI control, rather than a floating system arrow.
+// The two-tone coin and vermilion return arrow echo the board's printed pieces.
+struct UndoMedallion: View {
+    let enabled: Bool
+    var body: some View {
+        Canvas { context, size in
+            var g = context
+            let scale = min(size.width,size.height)/48
+            g.translateBy(x:(size.width-48*scale)/2,y:(size.height-48*scale)/2)
+            g.scaleBy(x:scale,y:scale)
+            let base = RoundedRectangle(cornerRadius:11).path(in:CGRect(x:3,y:6,width:42,height:39))
+            g.fill(base,with:.color(ink))
+            let edge = RoundedRectangle(cornerRadius:11).path(in:CGRect(x:3,y:4,width:42,height:39))
+            g.fill(edge,with:.color(vermilion.opacity(enabled ? 0.96:0.48)))
+            let face = RoundedRectangle(cornerRadius:10).path(in:CGRect(x:3,y:2,width:42,height:38))
+            g.fill(face,with:.linearGradient(Gradient(colors:[enabled ? ivory:ivory.opacity(0.55),enabled ? neon:ivory.opacity(0.35)]),
+                startPoint:CGPoint(x:0,y:0),endPoint:CGPoint(x:0,y:43)))
+            g.stroke(face,with:.color(enabled ? vermilion:ivory.opacity(0.55)),lineWidth:1.8)
+            var arc = Path()
+            arc.addArc(center:CGPoint(x:24,y:21),radius:12,startAngle:.degrees(218),endAngle:.degrees(-65),clockwise:true)
+            g.stroke(arc,with:.color(enabled ? ink:ink.opacity(0.6)),style:StrokeStyle(lineWidth:4.2,lineCap:.round))
+            var tip = Path()
+            tip.move(to:CGPoint(x:9,y:9)); tip.addLine(to:CGPoint(x:21,y:9))
+            tip.addLine(to:CGPoint(x:10,y:22)); tip.closeSubpath()
+            g.fill(tip,with:.color(enabled ? vermilion:ink.opacity(0.6)))
+            let stone = Path(ellipseIn:CGRect(x:19,y:17,width:10,height:10))
+            g.fill(stone,with:.color(enabled ? vermilion:ink.opacity(0.5)))
+            g.stroke(stone,with:.color(ink.opacity(0.45)),lineWidth:1)
+        }.accessibilityHidden(true)
+    }
+}

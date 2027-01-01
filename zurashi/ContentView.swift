@@ -667,8 +667,8 @@ private struct MatchScreen: View {
                             .frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("アシスト")
                     Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:23,height:23)
-                            .frame(minWidth:44,minHeight:44)
+                        UndoMedallion(enabled:canUndoMove)
+                            .frame(width:44,height:44)
                     }.accessibilityLabel("1手戻る").disabled(!canUndoMove)
                     Button { menu = true } label: {
                         MenuEmblem(name:"gearshape.fill").frame(width:26,height:26).frame(minWidth:44,minHeight:44)
@@ -782,10 +782,9 @@ private struct MatchScreen: View {
                 Spacer()
                 if !spectating {
                     Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:26,height:26)
+                        UndoMedallion(enabled:canUndoMove)
                             .frame(width:44,height:44)
                     }.buttonStyle(.plain).accessibilityLabel("1手戻る").disabled(!canUndoMove)
-                        .opacity(canUndoMove ? 1:0.28)
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
