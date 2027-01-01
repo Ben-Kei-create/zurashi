@@ -75,7 +75,7 @@ private struct DiscoveryStrip: View {
             .sheet(item:$selected) { entry in
                 NavigationStack {
                     SkillBrowser(known:known,linked:linked,initial:entry.nextMode ? entry.item.nextVariant : entry.item)
-                        .toolbar { Button(GameText.text("閉じる")) { selected = nil } }
+                        .leadingExit("閉じる") { selected = nil }
                 }.tint(neon).preferredColorScheme(.dark)
             }
         }

@@ -269,6 +269,7 @@ struct FeatureView: View {
             let w = min(geo.size.width*0.97, geo.size.height*0.59,620)
             VStack(spacing:12) {
                 HStack {
+                    Button(GameText.text(tutorial && !done ? "スキップ" : "閉じる")){dismiss()}.frame(height:44)
                     Text(GameText.text(tutorial ? "逆転レッスン" : "REPLAY")).font(.lubri(24,relativeTo:.title2))
                     Spacer()
                     if !tutorial {
@@ -281,7 +282,6 @@ struct FeatureView: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("replaySpeed")
                             .accessibilityLabel(GameText.text("再生速度")).accessibilityValue(GameText.text(speed == 0.5 ? "0.5倍" : speed == 1 ? "1倍" : "2倍"))
                     }
-                    Button(GameText.text(tutorial && !done ? "スキップ" : "閉じる")){dismiss()}.frame(height:44)
                 }.padding(.horizontal)
                 Spacer(minLength:0)
                 HStack(spacing:12) {
@@ -356,7 +356,7 @@ struct FeatureView: View {
         .sheet(isPresented:$showingPractice) {
             NavigationStack {
                 PuzzleScreen(mission:0,practice:true)
-                    .toolbar { Button(GameText.text("練習を閉じる")) { showingPractice = false } }
+                    .leadingExit("練習を閉じる") { showingPractice = false }
             }.tint(neon).preferredColorScheme(.dark)
         }
         .task(id:run) {

@@ -30,15 +30,39 @@ final class Flow:XCTestCase {
         app.launch()
         let start = app.buttons["スタート"]
         XCTAssertTrue(start.waitForExistence(timeout:7))
-        XCTAssertLessThanOrEqual(start.frame.height,70)
+        XCTAssertTrue((58...84).contains(start.frame.height))
         let help = app.buttons["遊び方"]
         XCTAssertTrue(help.exists)
-        XCTAssertLessThanOrEqual(help.frame.height,60)
+        XCTAssertTrue((51...75).contains(help.frame.height))
         start.swipeLeft()
         let cpu = app.buttons["1P CPU対戦"]
         XCTAssertTrue(cpu.waitForExistence(timeout:4))
         cpu.swipeRight()
         XCTAssertTrue(app.buttons["黒・先手"].waitForExistence(timeout:4))
+    }
+
+    @MainActor func testMiniBoardNavigation() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-openingEnabled","NO","-zurashi.v1","invalid"]
+        app.launch()
+        let mini = app.buttons["ミニゲーム"]
+        XCTAssertTrue(mini.waitForExistence(timeout:7))
+        mini.tap()
+        let close = app.buttons["閉じる"]
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        XCTAssertLessThan(close.frame.midX,app.frame.midX)
+        for name in ["ズラしサバイバル","ズラしタップ"] {
+            let card = app.buttons.matching(NSPredicate(format:"label CONTAINS %@",name)).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout:4))
+            card.tap()
+            XCTAssertTrue(app.buttons["操作ガイド"].waitForExistence(timeout:4))
+            app.buttons["スタート"].tap()
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "に置く")).firstMatch.waitForExistence(timeout:3))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        close.tap()
+        XCTAssertTrue(mini.waitForExistence(timeout:4))
     }
 
     @MainActor func testFlow() {

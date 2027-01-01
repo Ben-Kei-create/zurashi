@@ -2446,162 +2446,65 @@ struct MissionProgress: Codable, Equatable {
     }
 }
 
-// Mini arcade games have independent boards, scores and random streams.
-// They never mutate the main match, mission or skill archive.
-struct ArcadeTile: Equatable, Identifiable {
-    let id: Int
-    let kind: Int
-}
-enum ArcadeGrid {
-    static let size = 6
-    static let count = size * size
-    static func rotate(_ tiles: inout [ArcadeTile?], by slide: Slide) {
-        guard tiles.count == count, (0..<4).contains(slide.edge), (0..<size).contains(slide.line) else { return }
-        let line = slide.cells(size:size)
-        let old = tiles
-        for (n,cell) in line.enumerated() { tiles[cell] = old[line[(n+size-1)%size]] }
+// Mini-games own their position, but use the same legal moves, CPU, skill
+// resolution, passes and terminal conditions as a standard 6x6 match.
+struct MiniMatch {
+    enum Mode { case survival, tap }
+    let mode:Mode
+    private(set) var board:Board
+    private(set) var turn = TurnState()
+    private(set) var placements = 3
+    private(set) var score = 0
+    static let window = 5.0
+    private(set) var remaining = window
+
+    init(_ mode:Mode, seed:UInt64 = .random(in:1...UInt64.max)) {
+        self.mode = mode
+        board = Board(seed:seed)
     }
-    // Both axes are checked before removing anything. Runs never wrap.
-    static func matches(_ tiles:[ArcadeTile?]) -> Set<Int> {
-        guard tiles.count == count else { return [] }
-        var result = Set<Int>()
-        for edge in [0,2] {
-            for axis in 0..<size {
-                let cells = Slide(edge:edge,line:axis).cells(size:size)
-                var run = [Int]()
-                var kind: Int?
-                for cell in cells {
-                    let current = tiles[cell]?.kind
-                    if current == nil || current != kind {
-                        if run.count >= 3 { result.formUnion(run) }
-                        run = []
-                    }
-                    if current != nil { run.append(cell) }
-                    kind = current
-                }
-                if run.count >= 3 { result.formUnion(run) }
+
+    var moves:[Int] {
+        guard !turn.finished, remaining > 0, turn.player == 1,
+              mode == .tap || placements > 0 else { return [] }
+        return board.moves(1)
+    }
+    var slides:[Slide] {
+        mode == .survival && turn.player == 1 ? turn.slides(on:board) : []
+    }
+    var over:Bool {
+        turn.finished || remaining <= 0 || (turn.player == 1 && moves.isEmpty && slides.isEmpty)
+    }
+    mutating func advance(_ seconds:Double) {
+        guard mode == .tap, turn.player == 1, !turn.finished else { return }
+        remaining = max(0,remaining - max(0,seconds))
+    }
+    mutating func play(_ action:Action) -> Moment? {
+        guard !over else { return nil }
+        let human = turn.player == 1
+        if human {
+            switch action {
+            case .slide(let slide): guard slides.contains(slide) else { return nil }
+            case .land(let cell), .link(let cell,_): guard moves.contains(cell) else { return nil }
+            default: return nil
             }
         }
-        return result
+        guard turn.matchActions(on:board).contains(action),
+              let move = turn.preview(action,on:board), let end = move.frames.last?.after else { return nil }
+        if human {
+            if mode == .tap {
+                score += 1
+                remaining = Self.window
+            } else if case .slide = action {
+                score += 1
+            } else {
+                placements -= 1
+            }
+        }
+        board = end
+        turn = move.after
+        return move
     }
 }
-
-struct SwipeSurvival {
-    private var rng: DrawStream
-    private var nextID = 0
-    private(set) var tiles = Array<ArcadeTile?>(repeating:nil,count:ArcadeGrid.count)
-    private(set) var score = 0
-    private(set) var cleared = 0
-    private(set) var lastCleared = Set<Int>()
-    private(set) var nextKind = 0
-    private(set) var nextCell: Int?
-    private(set) var over = false
-    // Start approachable; widen the palette as the player survives.
-    static func kinds(at score:Int) -> Int {
-        switch score {
-        case ..<8: return 3
-        case ..<20: return 4
-        case ..<40: return 5
-        case ..<70: return 6
-        case ..<120: return 7
-        default: return 8
-        }
-    }
-    var kindCount: Int { Self.kinds(at:score) }
-    init(seed: UInt64 = .random(in:1...UInt64.max)) {
-        rng = DrawStream(value:seed)
-        for (i,cell) in [5,14,21,30].enumerated() {
-            tiles[cell] = ArcadeTile(id:nextID,kind:i%3)
-            nextID += 1
-        }
-        prepareNext()
-    }
-    private mutating func prepareNext() {
-        let empty = tiles.indices.filter { tiles[$0] == nil }
-        guard !empty.isEmpty else { over = true; nextCell = nil; return }
-        nextKind = Int(rng.next() % UInt64(kindCount))
-        nextCell = empty[Int(rng.next() % UInt64(empty.count))]
-    }
-    @discardableResult
-    mutating func swipe(_ slide:Slide) -> Bool {
-        guard !over,(0..<4).contains(slide.edge),(0..<ArcadeGrid.size).contains(slide.line),
-              let requested = nextCell else { return false }
-        ArcadeGrid.rotate(&tiles,by:slide)
-        let empty = tiles.indices.filter { tiles[$0] == nil }
-        guard !empty.isEmpty else { over = true; return false }
-        // The announced cell is used unless a shifted tile occupies it.
-        // In that case choose the closest empty cell with a stable tie-break.
-        func distance(_ cell:Int) -> Int {
-            abs(cell%6-requested%6)+abs(cell/6-requested/6)
-        }
-        guard let cell = empty.min(by:{ (distance($0),$0) < (distance($1),$1) }) else { return false }
-        tiles[cell] = ArcadeTile(id:nextID,kind:nextKind)
-        nextID += 1
-        score += 1
-        lastCleared = ArcadeGrid.matches(tiles)
-        cleared += lastCleared.count
-        for cell in lastCleared { tiles[cell] = nil }
-        prepareNext()
-        return true
-    }
-}
-
-struct TapRush {
-    private var rng: DrawStream
-    private var nextID = 0
-    private(set) var tiles = Array<ArcadeTile?>(repeating:nil,count:ArcadeGrid.count)
-    private(set) var target = 14
-    private(set) var score = 0
-    private(set) var remaining = 2.5
-    private(set) var over = false
-    private(set) var failure: String?
-    private var shiftTimer = 0.95
-    var window: Double { max(0.85,2.5 - Double(score)*0.045) }
-    var interval: Double { max(0.32,0.95 - Double(score)*0.018) }
-    init(seed: UInt64 = .random(in:1...UInt64.max)) {
-        rng = DrawStream(value:seed)
-        for cell in [5,10,14,21,30] {
-            let kind = Int(rng.next()%4)
-            tiles[cell] = ArcadeTile(id:nextID,kind:kind)
-            nextID += 1
-        }
-    }
-    private mutating func shift() {
-        guard let id = tiles[target]?.id else { return }
-        let edge = Int(rng.next()%4)
-        let line = edge < 2 ? target/6 : target%6
-        ArcadeGrid.rotate(&tiles,by:Slide(edge:edge,line:line))
-        if let moved = tiles.firstIndex(where:{$0?.id == id}) { target = moved }
-    }
-    mutating func advance(_ elapsed:Double) {
-        guard !over,elapsed.isFinite,elapsed >= 0 else { return }
-        remaining = max(0,remaining-elapsed)
-        if remaining == 0 { over = true; failure = "時間切れ"; return }
-        shiftTimer -= elapsed
-        while shiftTimer <= 0 {
-            shift()
-            shiftTimer += interval
-        }
-    }
-    @discardableResult
-    mutating func hit(_ index:Int) -> Bool {
-        guard !over else { return false }
-        guard index == target else { over = true; failure = "ミスタップ"; return false }
-        score += 1
-        let empty = tiles.indices.filter { tiles[$0] == nil }
-        if let cell = empty.isEmpty ? nil : empty[Int(rng.next()%UInt64(empty.count))] {
-            let kind = Int(rng.next()%4)
-            tiles[cell] = ArcadeTile(id:nextID,kind:kind)
-            nextID += 1
-        }
-        let alternatives = tiles.indices.filter { $0 != target && tiles[$0] != nil }
-        if !alternatives.isEmpty { target = alternatives[Int(rng.next()%UInt64(alternatives.count))] }
-        remaining = window
-        shiftTimer = interval
-        return true
-    }
-}
-
 
 enum GameLanguage: String, CaseIterable, Codable {
     case ja, en, zh = "zh-Hans", ko, fr, es, de
@@ -3146,10 +3049,12 @@ CPU同士の対局を観戦中|Watching a CPU match|正在观看电脑对决|CPU
 NEXT版に切り替え|Switch to NEXT|切换NEXT版|NEXT판으로 전환|Passer à NEXT|Cambiar a NEXT|Zu NEXT wechseln
 左右にスワイプしてページを切り替え|Swipe left or right to change pages|左右滑动切换页面|좌우 스와이프로 페이지 전환|Balayez pour changer de page|Desliza para cambiar de página|Wischen zum Seitenwechsel
 クラシックはスキルなしで、ズラしあり／なしの2種類。|Classic has no skills and two variants: with or without shifts.|经典模式无技能，有移动与无移动两种。|클래식은 스킬 없이 밀기 있음·없음 두 종류입니다.|Classique sans compétences, avec ou sans décalage.|Clásico sin habilidades, con o sin desplazamientos.|Klassisch ohne Fähigkeiten, mit oder ohne Verschiebungen.
-1操作で、どこまで行ける？|How far can one move take you?|一次操作能走多远？|한 번의 조작으로 어디까지?|Jusqu’où en un geste ?|¿Hasta dónde con un gesto?|Wie weit mit einem Zug?
-本編とは別の、短いスコアアタック。|Short score challenges apart from main play.|与主模式独立的短时分数挑战。|본편과 별개의 짧은 점수 도전.|Courts défis de score hors jeu principal.|Desafíos breves de puntuación independientes.|Kurze Punktjagd abseits des Hauptspiels.
-スワイプで増える駒を3つ並べて消す|Swipe to add pieces and match three|滑动增加棋子，连成三个消除|스와이프로 늘어난 돌 3개를 맞춰 제거|Balayez pour ajouter et aligner trois pions|Desliza para añadir y juntar tres fichas|Wischen, Steine hinzufügen und drei kombinieren
-自動で動く光った駒をタップ|Tap the glowing moving piece|点击自动移动的发光棋子|자동 이동하는 빛나는 돌 탭|Touchez le pion lumineux en mouvement|Toca la ficha luminosa móvil|Tippe auf den bewegten leuchtenden Stein
+黒でCPUに挑戦|Play black vs CPU|执黑对战电脑|흑으로 CPU에 도전|Noirs contre CPU|Negras contra CPU|Schwarz gegen CPU
+通常の6×6盤。黒の手だけに制限があります。|Standard 6×6 board. Only black has limits.|标准6×6棋盘，仅限制黑方。|기본 6×6 보드에서 흑만 제한됩니다.|Plateau 6×6. Seuls les noirs sont limités.|Tablero 6×6. Solo se limitan las negras.|6×6-Brett. Nur Schwarz ist eingeschränkt.
+石を置けるのは3回。ズラした回数が得点|Place up to 3 times. Each shift scores.|最多落子3次，每次移动得1分|놓기는 3번까지. 밀 때마다 득점|3 poses maximum. Chaque décalage rapporte un point.|Máximo 3 fichas. Cada movimiento de fila suma.|Maximal 3 Steine setzen. Jeder Schub zählt.
+毎手5秒。石を置いた回数が得点。ズラし禁止|5s per turn. Score per placement. No shifts.|每手5秒，落子得分，禁止移动|한 수에 5초. 놓을 때마다 득점. 밀기 금지|5 s par tour. Un point par pose. Pas de décalage.|5 s por turno. Un punto por ficha. Sin desplazar.|5 s pro Zug. Jeder gesetzte Stein zählt. Kein Schieben.
+置ける回数|Placements left|剩余落子次数|남은 놓기|Poses restantes|Fichas restantes|Setzen übrig
+制限内で打てる手がありません|No allowed moves left|没有符合规则的走法|가능한 수가 없습니다|Aucun coup autorisé|No quedan jugadas válidas|Kein erlaubter Zug übrig
 盤がいっぱいになりました。|The board is full.|棋盘已满。|보드가 가득 찼습니다.|Le plateau est plein.|El tablero está lleno.|Das Feld ist voll.
 列や行をスワイプしてズラそう|Swipe rows or columns to shift|滑动行列进行移动|행과 열을 스와이프로 밀기|Balayez les lignes ou colonnes|Desliza filas o columnas|Reihen oder Spalten wischen
 1スワイプで1個追加。縦横3個以上で消去。手数が伸びるほど種類が増えます。点線が次の出現位置です。|One piece per swipe. Match three or more in a row or column to remove them. More types appear as moves increase. Dotted outline marks the next spawn.|每滑动一次增加一枚棋子，横竖三个以上即可消除。步数越多种类越多，虚线标记下个出现位置。|스와이프당 돌 하나 추가. 가로·세로 3개 이상 제거. 수가 늘수록 종류가 증가합니다. 점선은 다음 출현 위치입니다.|Un pion par balayage. Alignez trois pions ou plus. Plus de types avec les coups. Les pointillés indiquent la prochaine apparition.|Una ficha por deslizamiento. Junta tres o más en línea. Más tipos con más jugadas. El contorno punteado indica la próxima aparición.|Ein Stein pro Wischen. Drei oder mehr in Reihe oder Spalte entfernen. Mehr Typen mit mehr Zügen. Gestrichelte Linie zeigt das nächste Feld.

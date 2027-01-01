@@ -37,6 +37,10 @@ struct ContentView: View {
     }
 }
 
+private func menuScale(_ size:CGSize) -> CGFloat {
+    max(1,min(1.32,size.width/365,size.height/710))
+}
+
 private struct MatchScreen: View {
     @AppStorage(GameLanguage.storageKey) private var language: GameLanguage = .systemDefault
     @AppStorage("openingEnabled") private var openingEnabled = true
@@ -221,7 +225,7 @@ private struct MatchScreen: View {
         }
         .sheet(item:$localCustomizationSide) { side in
             NavigationStack {
-                MissionCustomization(localSide:side).toolbar { Button(GameText.text("閉じる")) { localCustomizationSide = nil } }
+                MissionCustomization(localSide:side).leadingExit("閉じる") { localCustomizationSide = nil }
             }.tint(neon)
         }
         .accessibilityHidden(!notice.isEmpty && !menu && titleDestination != .settings)
@@ -292,53 +296,54 @@ private struct MatchScreen: View {
         case .rules:
             NavigationStack {
                 RuleGuideView(classicUnlocked:archive.classicUnlocked,close:closeTitleDestination)
-                    .toolbar { Button(GameText.text("閉じる"),action:closeTitleDestination) }
+                    .leadingExit(action:closeTitleDestination)
             }.tint(neon)
         case .missions:
             NavigationStack {
-                MissionScreen().toolbar { Button(GameText.text("閉じる"),action:closeTitleDestination) }
+                MissionScreen().leadingExit(action:closeTitleDestination)
             }.tint(neon)
         case .arcade:
             NavigationStack {
-                MiniArcadeView().toolbar { Button(GameText.text("閉じる"),action:closeTitleDestination) }
+                MiniArcadeView().leadingExit(action:closeTitleDestination)
             }.tint(neon)
         case .charms:
             NavigationStack {
-                CharmScreen().toolbar { Button(GameText.text("閉じる"),action:closeTitleDestination) }
+                CharmScreen().leadingExit(action:closeTitleDestination)
             }.tint(neon)
         case .skills:
             NavigationStack {
                 ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
-                    .toolbar { Button(GameText.text("閉じる"),action:closeTitleDestination) }
+                    .leadingExit(action:closeTitleDestination)
             }.tint(neon)
         }
     }
     private var titleScreen: some View {
         GeometryReader { geo in
             let setup = choosingCPU || choosingLocal || choosingSpectator
-            let topSpace = setup ? 15 : max(16,min(155,geo.size.height*(canResume && !choosingMode ? 0.09:0.17)))
+            let scale = menuScale(geo.size)
+            let topSpace:CGFloat = setup ? 8 : max(12,min(145,(geo.size.height - (canResume && !choosingMode ? 525 : 412)*scale)*0.36))
             ScrollView {
                 VStack(spacing:14) {
                     if setup {
                         Wordmark().frame(maxWidth:250)
                     } else {
-                        Wordmark().frame(maxWidth:370).padding(.bottom,21)
+                        Wordmark().frame(maxWidth:370*scale).padding(.bottom,21)
                     }
                     if !choosingMode && canResume {
-                        PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
+                        PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:62*scale,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
                             VStack(spacing:2) {
                                 HStack(spacing:6) {
-                                    MenuEmblem(name:"play.circle.fill").frame(width:26,height:26)
-                                    Text(GameText.text("つづきから")).font(.lubri(21))
+                                    MenuEmblem(name:"play.circle.fill").frame(width:27*scale,height:27*scale)
+                                    Text(GameText.text("つづきから")).font(.lubri(22*scale))
                                 }
                                 Text(GameText.text("\(archive.active.modeLabel)  \(archive.active.sizeLabel)  \(archive.active.moves.count)手"))
-                                    .font(.lubri(13)).lineLimit(1)
+                                    .font(.lubri(15*scale)).lineLimit(1)
                             }
-                        }.frame(maxWidth:342).accessibilityLabel(GameText.text("つづきから"))
+                        }.frame(maxWidth:360*scale).accessibilityLabel(GameText.text("つづきから"))
                     }
                     if !choosingMode {
                         VStack(spacing:6) {
-                            modeButton("", "スタート", icon:"play.fill", color:vermilion) {
+                            modeButton(scale,"", "スタート", icon:"play.fill", color:vermilion) {
                                 if canResume { refreshMatch() }
                                 movingBack = false
                                 classic = false
@@ -349,62 +354,77 @@ private struct MatchScreen: View {
                             .accessibilityHint(GameText.text(canResume ? "進行中の対局は終了します" : "モードを選択します"))
                             if canResume {
                                 Text(GameText.text("進行中の対局は終了します"))
-                                    .font(.lubri(16)).foregroundStyle(ivory)
+                                    .font(.lubri(17*scale)).foregroundStyle(ivory)
                             }
-                        }.frame(maxWidth:342)
+                        }.frame(maxWidth:360*scale)
                         VStack(spacing:9) {
                             HStack(spacing:9) {
-                                modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { openTitle(.rules) }
-                                modeButton("", "ミッション", icon:"flag.checkered", color:ivory,compact:true) { openTitle(.missions) }
+                                modeButton(scale,"", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { openTitle(.rules) }
+                                modeButton(scale,"", "ミッション", icon:"flag.checkered", color:ivory,compact:true) { openTitle(.missions) }
                             }
                             HStack(spacing:9) {
-                                modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory,compact:true) { openTitle(.arcade) }
-                                modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory,compact:true) { openTitle(.skills) }
+                                modeButton(scale,"", "ミニゲーム", icon:"gamecontroller.fill", color:ivory,compact:true) { openTitle(.arcade) }
+                                modeButton(scale,"", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory,compact:true) { openTitle(.skills) }
                             }
-                            modeButton("", "設定", icon:"gearshape.fill", color:ivory,compact:true) { openTitle(.settings) }
-                                .frame(maxWidth:176)
-                        }.frame(maxWidth:342)
-                        Text(GameText.text("タップ / 左右スワイプ")).font(.lubri(13)).foregroundStyle(ivory.opacity(0.76))
+                            modeButton(scale,"", "設定", icon:"gearshape.fill", color:ivory,compact:true) { openTitle(.settings) }
+                                .frame(maxWidth:175*scale)
+                        }.frame(maxWidth:360*scale)
+                        Text(GameText.text("タップ / 左右スワイプ")).font(.lubri(15*scale)).foregroundStyle(ivory.opacity(0.76))
                     } else if choosingCPU || choosingLocal || choosingSpectator {
-                        matchSetup
+                        matchSetup(scale)
                     } else {
-                        modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
+                        modeButton(scale,"1P", "CPU対戦", icon:"person.fill", color:vermilion) {
                             choosingCPU = true
                         }
-                        modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
+                        modeButton(scale,"2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
                             localWhiteFirst = false
                             choosingLocal = true
                         }
-                        modeButton("", "観戦", icon:"person.2.fill", color:ivory) {
+                        modeButton(scale,"", "観戦", icon:"person.2.fill", color:ivory) {
                             if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
                             if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
                             choosingSpectator = true
                         }
-                        setupOption("タイトルに戻る",selected:false,symbol:"chevron.left",navigates:true) { movingBack = true; choosingMode = false }
+
                     }
                     if choosingMode {
                         Divider().overlay(ivory.opacity(0.35))
                         setupOption("遊び方・ミッション・戦績",selected:false,symbol:"gearshape.fill",navigates:true) { openTitle(.settings) }
                     }
-                }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth:382).padding(.horizontal,22)
+                }.font(.lubri(18*scale)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth:390*scale).padding(.horizontal,16)
                     .padding(.top,topSpace).padding(.bottom,18)
                     .frame(maxWidth:.infinity,minHeight:geo.size.height,alignment:.top)
             }.scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge:.top,spacing:0) {
+                if choosingMode {
+                    Button {
+                        movingBack = true
+                        if setup { choosingCPU = false; choosingLocal = false; choosingSpectator = false }
+                        else { choosingMode = false }
+                    } label: {
+                        Label(GameText.text("戻る"),systemImage:"chevron.left")
+                            .font(.lubri(18*scale)).padding(.horizontal,16).frame(minHeight:46)
+                            .background(cocoa,in:Capsule())
+                    }.buttonStyle(.plain).foregroundStyle(ivory).disabled(flippingMenu)
+                        .accessibilityLabel(GameText.text(setup ? "モード選択に戻る" : "タイトルに戻る"))
+                        .padding(.leading,16).frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }
         }
         .disabled(!ready)
     }
-    private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
+    private func modeButton(_ scale:CGFloat, _ mode:String, _ name:String, icon:String, color:Color,
                             compact:Bool = false,action:@escaping () -> Void) -> some View {
-        PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:compact ? 46:54,
+        PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:(compact ? 51:58)*scale,
                           compact:compact,effects:menuEffects,navigates:true,action:{ movingBack=false; action() }) {
             HStack(spacing:compact ? 7:12) {
-                MenuEmblem(name:icon).frame(width:compact ? 27:33,height:compact ? 27:33)
-                if !mode.isEmpty { Text(GameText.text(mode)).font(.lubri(26)) }
-                Text(GameText.text(name)).font(.lubri(compact ? 17:24)).lineLimit(1).minimumScaleFactor(0.7)
+                MenuEmblem(name:icon).frame(width:(compact ? 28:34)*scale,height:(compact ? 28:34)*scale)
+                if !mode.isEmpty { Text(GameText.text(mode)).font(.lubri(26*scale)) }
+                Text(GameText.text(name)).font(.lubri((compact ? 19:25)*scale)).lineLimit(1).minimumScaleFactor(0.7)
                 if !compact { Spacer(minLength:4); MenuEmblem(name:"chevron.right").frame(width:15,height:15) }
             }.frame(maxWidth:.infinity)
-        }.frame(maxWidth:342).accessibilityLabel(Text(GameText.text(mode.isEmpty ? name : mode + " " + name)))
+        }.frame(maxWidth:360*scale).accessibilityLabel(Text(GameText.text(mode.isEmpty ? name : mode + " " + name)))
     }
     private func setupOption(_ title:String,selected:Bool,locked:Bool = false,
                              symbol:String? = nil,navigates:Bool = false,action:@escaping () -> Void) -> some View {
@@ -465,7 +485,7 @@ private struct MatchScreen: View {
         }
     }
 
-    private var matchSetup: some View {
+    private func matchSetup(_ scale:CGFloat) -> some View {
         VStack(spacing:12) {
             VStack(alignment:.leading,spacing:15) {
                 if !choosingSpectator {
@@ -511,16 +531,13 @@ private struct MatchScreen: View {
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
                 .animation(guideFade(reduced),value:selectedSize)
-            modeButton("", "スタート", icon:"play.fill", color:vermilion) {
+            modeButton(scale,"", "スタート", icon:"play.fill", color:vermilion) {
                 guard [6,8].contains(selectedSize), selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
                 if choosingSpectator { reset(.local,size:selectedSize,classic:classic,classicShift:classicShift,spectator:SpectatorMatch(black:spectatorBlack,white:spectatorWhite)) }
                 else if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift,layout:localLayout) }
                 else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic,classicShift:classicShift) }
             }
-            setupOption("モード選択に戻る",selected:false,symbol:"chevron.left",navigates:true) {
-                movingBack = true
-                choosingCPU = false; choosingLocal = false; choosingSpectator = false
-            }
+
         }
     }
     private var spectatorSetup: some View {
@@ -957,7 +974,7 @@ private struct MatchScreen: View {
                         ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) })
                     }
                 }
-            }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle(GameText.text("設定")).toolbar { Button(GameText.text("戻る")){ if atTitle && titleDestination == .settings { closeTitleDestination() } else { menu = false } } }
+            }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle(GameText.text("設定")).leadingExit("戻る") { if atTitle && titleDestination == .settings { closeTitleDestination() } else { menu = false } }
         }.tint(neon)
             .allowsHitTesting(!confirmRefresh && notice.isEmpty)
             .accessibilityHidden(confirmRefresh || !notice.isEmpty)
@@ -1203,16 +1220,21 @@ private struct MissionScreen: View {
     private var progress: MissionProgress { .load(data,legacy:legacy) }
     private var nextReward: MissionUnlock? { MissionUnlock.catalog.first { !progress.isUnlocked($0) } }
     var body: some View {
+        GeometryReader { geo in
+            missionList(menuScale(geo.size))
+        }.navigationTitle(GameText.text("ミッション")).navigationBarTitleDisplayMode(.inline)
+    }
+    private func missionList(_ scale:CGFloat) -> some View {
         List {
             Section {
                 VStack(alignment:.leading,spacing:10) {
-                    Text(GameText.text("ミッション・ロード")).font(.lubri(22)).foregroundStyle(neon)
+                    Text(GameText.text("ミッション・ロード")).font(.lubri(23*scale)).foregroundStyle(neon)
                     Text(GameText.text("\(progress.count) / \(MissionCatalog.count) クリア")).monospacedDigit()
-                        .font(.lubri(19))
+                        .font(.lubri(20*scale))
                     ProgressView(value:Double(progress.count),total:Double(MissionCatalog.count)).tint(neon)
                     if let nextReward {
                         Label(GameText.text("#\(nextReward.required)でプレゼント"),systemImage:"gift.fill")
-                            .font(.lubri(15)).foregroundStyle(neon)
+                            .font(.lubri(16*scale)).foregroundStyle(neon)
                     }
                 }.padding(.vertical,8)
                 if let index = progress.nextIndex {
@@ -1220,34 +1242,34 @@ private struct MissionScreen: View {
                         PuzzleScreen(mission:index)
                     } label: {
                         Label(GameText.text("ミッション #\(index+1) に挑戦"),systemImage:"play.circle.fill")
-                            .font(.lubri(19)).foregroundStyle(neon)
+                            .font(.lubri(20*scale)).foregroundStyle(neon)
                     }
                 }
             }
             Section(GameText.text("ミッション一覧")) {
                 ForEach(0..<min(MissionCatalog.count,progress.count+8),id:\.self) { index in
                     if progress.canPlay(index) {
-                        NavigationLink { PuzzleScreen(mission:index) } label: { missionRow(index) }
+                        NavigationLink { PuzzleScreen(mission:index) } label: { missionRow(index,scale) }
                     } else {
-                        missionRow(index).foregroundStyle(ivory.opacity(0.55)).accessibilityHint(GameText.text("前のミッションをクリアすると解放"))
+                        missionRow(index,scale).foregroundStyle(ivory.opacity(0.55)).accessibilityHint(GameText.text("前のミッションをクリアすると解放"))
                     }
                 }
             }
-        }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
-            .foregroundStyle(ivory).navigationTitle(GameText.text("ミッション")).navigationBarTitleDisplayMode(.inline)
+        }.font(.lubri(19*scale)).scrollContentBackground(.hidden).background { Paper() }
+            .foregroundStyle(ivory).environment(\.defaultMinListRowHeight,50*scale)
     }
-    private func missionRow(_ index:Int) -> some View {
+    private func missionRow(_ index:Int,_ scale:CGFloat) -> some View {
         HStack {
             Group {
                 if progress.canPlay(index) { Image(systemName:progress.isCleared(index) ? "checkmark.circle.fill" : "play.circle") }
                 else { MenuEmblem(name:"lock.fill").frame(width:18,height:18) }
             }.foregroundStyle(progress.canPlay(index) ? neon : ivory.opacity(0.45))
-            Text(GameText.text("ミッション #\(index+1)")).font(.lubri(17))
+            Text(GameText.text("ミッション #\(index+1)")).font(.lubri(18*scale))
             Spacer()
             let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
             if !rewards.isEmpty {
                 Image(systemName:"gift")
-                    .font(.lubri(20)).foregroundStyle(progress.isCleared(index) ? neon : ivory.opacity(0.75))
+                    .font(.lubri(21*scale)).foregroundStyle(progress.isCleared(index) ? neon : ivory.opacity(0.75))
                     .accessibilityLabel(GameText.text("プレゼントあり"))
             }
         }
@@ -1508,19 +1530,20 @@ struct PuzzleScreen: View {
     }
     var body: some View {
         GeometryReader { geo in
+            let scale = menuScale(geo.size)
             let width = min(geo.size.width, max(220, geo.size.height - 280), 580)
             ScrollView {
                 VStack(spacing:10) {
                     if puzzle == nil {
                         Text(GameText.text("前のミッションをクリアしてください")).font(.lubri(18))
                     } else {
-                        scoreRow
+                        scoreRow(scale)
                         puzzleBoard(width)
-                        Text(GameText.text(message)).foregroundStyle(won == false ? ivory : neon)
+                        Text(GameText.text(message)).font(.lubri(19*scale)).foregroundStyle(won == false ? ivory : neon)
                             .lineLimit(2).minimumScaleFactor(0.7).frame(width:width*0.94).frame(minHeight:44).itemHelp(playback.tip) { playback.explain(nil) }
                         rewardPanel
-                        controls
-                        Text(GameText.text("通常対局の戦績・図鑑には影響しません")).font(.caption).foregroundStyle(.secondary)
+                        controls.font(.lubri(19*scale)).controlSize(.large)
+                        Text(GameText.text("通常対局の戦績・図鑑には影響しません")).font(.lubri(14*scale)).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth:.infinity,minHeight:geo.size.height)
             }
@@ -1548,10 +1571,10 @@ struct PuzzleScreen: View {
                 pending = nil
             }
     }
-    private var scoreRow: some View {
+    private func scoreRow(_ scale:CGFloat) -> some View {
         HStack {
             Text(GameText.text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白"))
-                .font(.lubri(26)).monospacedDigit()
+                .font(.lubri(26*scale)).monospacedDigit()
             Button { playback.effects.pop(); guides.toggle() } label: {
                 Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
             }.accessibilityLabel(GameText.text("操作ガイド"))
@@ -2324,13 +2347,13 @@ struct MiniArcadeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                Text(GameText.text("1操作で、どこまで行ける？")).font(.lubri(26)).foregroundStyle(neon)
-                Text(GameText.text("本編とは別の、短いスコアアタック。")).font(.lubri(16)).foregroundStyle(ivory)
-                NavigationLink { SwipeSurvivalScreen() } label: {
-                    arcadeCard(title:"ズラしサバイバル",subtitle:"スワイプで増える駒を3つ並べて消す",symbol:"arrow.left.and.right.square.fill",color:neon)
+                Text(GameText.text("黒でCPUに挑戦")).font(.lubri(26)).foregroundStyle(neon)
+                Text(GameText.text("通常の6×6盤。黒の手だけに制限があります。")).font(.lubri(16)).foregroundStyle(ivory)
+                NavigationLink { MiniMatchScreen(mode:.survival) } label: {
+                    arcadeCard(title:"ズラしサバイバル",subtitle:"石を置けるのは3回。ズラした回数が得点",symbol:"arrow.left.and.right.square.fill",color:neon)
                 }.buttonStyle(.plain)
-                NavigationLink { TapRushScreen() } label: {
-                    arcadeCard(title:"ズラしタップ",subtitle:"自動で動く光った駒をタップ",symbol:"hand.tap.fill",color:Color(red:0.49,green:0.85,blue:1))
+                NavigationLink { MiniMatchScreen(mode:.tap) } label: {
+                    arcadeCard(title:"ズラしタップ",subtitle:"毎手5秒。石を置いた回数が得点。ズラし禁止",symbol:"hand.tap.fill",color:Color(red:0.49,green:0.85,blue:1))
                 }.buttonStyle(.plain)
             }.padding(20).frame(maxWidth:480)
                 .frame(maxWidth:.infinity,alignment:.center)
@@ -2351,116 +2374,6 @@ struct MiniArcadeView: View {
     }
 }
 
-private enum ArcadeInk {
-    static func color(_ kind:Int) -> Color {
-        switch kind {
-        case 0: return Color(red:0.96,green:0.33,blue:0.24)
-        case 1: return Color(red:0.32,green:0.69,blue:0.98)
-        case 2: return Color(red:0.96,green:0.76,blue:0.32)
-        case 3: return Color(red:0.28,green:0.80,blue:0.60)
-        case 4: return Color(red:0.79,green:0.56,blue:0.98)
-        case 5: return Color(red:1,green:0.68,blue:0.83)
-        case 6: return Color(red:0.50,green:0.90,blue:0.89)
-        default: return Color(red:0.90,green:0.90,blue:0.86)
-        }
-    }
-    static func symbol(_ kind:Int) -> String {
-        ["triangle.fill","circle.fill","diamond.fill","plus","square.fill","heart.fill","hexagon.fill","star.fill"][min(7,max(0,kind))]
-    }
-    static func name(_ kind:Int) -> String {
-        ["赤・三角","青・丸","黄・ひし形","緑・十字","紫・四角","桃・ハート","水色・六角形","白・星"][min(7,max(0,kind))]
-    }
-}
-
-private struct ArcadeToken: View {
-    let kind:Int
-    var target = false
-    var body: some View {
-        let color = ArcadeInk.color(kind)
-        ZStack {
-            Circle().fill(color.gradient)
-                .overlay(Circle().stroke(ivory.opacity(0.6),lineWidth:1.5))
-            Image(systemName:target ? "star.fill" : ArcadeInk.symbol(kind))
-                .font(.system(size:17,weight:.black)).foregroundStyle(ink)
-            if target {
-                Circle().strokeBorder(neon,lineWidth:4).padding(-3)
-                    .shadow(color:neon,radius:5)
-            }
-        }.padding(5)
-    }
-}
-
-private struct ArcadeLocation: Identifiable {
-    let index:Int
-    let tile:ArcadeTile
-    var id: Int { tile.id }
-}
-private struct ArcadeBoardView: View {
-    let tiles:[ArcadeTile?]
-    var target: Int?
-    var nextCell: Int?
-    var cleared = Set<Int>()
-    var onSwipe: ((Slide)->Void)?
-    var onTap: ((Int)->Void)?
-    var animated = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    private var locations: [ArcadeLocation] {
-        tiles.enumerated().compactMap { (index,tile) in tile.map { ArcadeLocation(index:index,tile:$0) } }
-    }
-    var body: some View {
-        GeometryReader { geo in
-            let unit = min(geo.size.width,geo.size.height)/6
-            ZStack(alignment:.topLeading) {
-                ForEach(0..<36,id:\.self) { cell in
-                    cellFace(cell)
-                        .frame(width:unit-2,height:unit-2)
-                        .position(x:CGFloat(cell%6)*unit+unit/2,y:CGFloat(cell/6)*unit+unit/2)
-                }
-                ForEach(locations) { entry in
-                    ArcadeToken(kind:entry.tile.kind,target:entry.index==target)
-                        .frame(width:unit,height:unit)
-                        .position(x:CGFloat(entry.index%6)*unit+unit/2,y:CGFloat(entry.index/6)*unit+unit/2)
-                        .transition(.opacity)
-                }
-                .animation(animated && !reduced ? .easeOut(duration:0.16) : nil,value:tiles)
-                hitLayer(unit)
-            }.frame(width:unit*6,height:unit*6).clipped()
-        }.aspectRatio(1,contentMode:.fit)
-            .background(ink,in:RoundedRectangle(cornerRadius:12))
-            .overlay(RoundedRectangle(cornerRadius:12).stroke(ivory.opacity(0.45),lineWidth:1))
-    }
-    private func cellFace(_ cell:Int) -> some View {
-        RoundedRectangle(cornerRadius:8)
-            .fill(cleared.contains(cell) ? neon.opacity(0.28) : cocoa)
-            .overlay {
-                if nextCell == cell {
-                    RoundedRectangle(cornerRadius:8).strokeBorder(neon,style:StrokeStyle(lineWidth:2,dash:[5,4]))
-                    Image(systemName:"plus").font(.caption.bold()).foregroundStyle(neon)
-                }
-            }.accessibilityHidden(true)
-    }
-    @ViewBuilder private func hitLayer(_ unit:CGFloat) -> some View {
-        if let onSwipe {
-            Color.clear.contentShape(Rectangle()).gesture(
-                DragGesture(minimumDistance:12).onEnded { value in
-                    let x = min(5,max(0,Int(value.startLocation.x/unit)))
-                    let y = min(5,max(0,Int(value.startLocation.y/unit)))
-                    if let slide = Slide.swipe(cell:y*6+x,dx:Double(value.translation.width),dy:Double(value.translation.height),unit:Double(unit)) {
-                        onSwipe(slide)
-                    }
-                }
-            ).accessibilityLabel(GameText.text("盤面。上下左右にスワイプ"))
-        } else if let onTap {
-            ForEach(0..<36,id:\.self) { cell in
-                Button { onTap(cell) } label: { Color.clear.contentShape(Rectangle()) }
-                    .buttonStyle(.plain).frame(width:unit,height:unit)
-                    .position(x:CGFloat(cell%6)*unit+unit/2,y:CGFloat(cell/6)*unit+unit/2)
-                    .accessibilityLabel(GameText.text("\(cell/6+1)行\(cell%6+1)列 " + (target == cell ? "光った駒" : tiles[cell].map { ArcadeInk.name($0.kind) } ?? "空き")))
-            }
-        }
-    }
-}
-
 private struct ArcadeScore: View {
     let score:Int
     let best:Int
@@ -2478,98 +2391,151 @@ private struct ArcadeScore: View {
         }.padding(.horizontal,16)
     }
 }
-private struct SwipeSurvivalScreen: View {
-    @State private var game = SwipeSurvival()
-    @AppStorage("mini.swipe.best") private var best = 0
-    var body: some View {
-        ScrollView {
-            VStack(spacing:13) {
-                ArcadeScore(score:game.score,best:best)
-                HStack(spacing:10) {
-                    Text(GameText.text("NEXT")).font(.caption.bold())
-                    ArcadeToken(kind:game.nextKind).frame(width:38,height:38)
-                    Spacer()
-                    Text(GameText.text("\(game.kindCount)種類・消去\(game.cleared)")).font(.lubri(16))
-                }.padding(.horizontal,16)
-                ArcadeBoardView(tiles:game.tiles,nextCell:game.nextCell,cleared:game.lastCleared,onSwipe:swipe,animated:true)
-                    .frame(maxWidth:420).padding(.horizontal,10)
-                    .allowsHitTesting(!game.over)
-                if game.over {
-                    VStack(spacing:8) {
-                        Text(GameText.text("GAME OVER")).font(.lubri(32)).foregroundStyle(neon)
-                        Text(GameText.text("盤がいっぱいになりました。"))
-                        Button(GameText.text("もう一度")){ game = SwipeSurvival() }
-                            .buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
-                    }.padding(10)
-                } else {
-                    Text(GameText.text(game.lastCleared.isEmpty ? "列や行をスワイプしてズラそう" : "\(game.lastCleared.count)個消去！"))
-                        .font(.lubri(19)).foregroundStyle(neon)
-                    Text(GameText.text("1スワイプで1個追加。縦横3個以上で消去。手数が伸びるほど種類が増えます。点線が次の出現位置です。"))
-                        .font(.lubri(16)).multilineTextAlignment(.center).padding(.horizontal,18)
-                }
-            }.padding(.vertical,12).frame(maxWidth:440).frame(maxWidth:.infinity)
-        }.background { Paper() }.foregroundStyle(ivory).navigationTitle(GameText.text("ズラしサバイバル"))
-            .navigationBarTitleDisplayMode(.inline)
-    }
-    private func swipe(_ slide:Slide) {
-        guard game.swipe(slide) else { return }
-        best = max(best,game.score)
-    }
-}
-
-private struct TapRushScreen: View {
-    @State private var game = TapRush()
+private struct MiniMatchScreen:View {
+    let mode:MiniMatch.Mode
+    @State private var game:MiniMatch
+    @State private var playback = Playback()
     @State private var started = false
-    @AppStorage("mini.tap.best") private var best = 0
+    @State private var pending:Action?
+    @State private var origin:Int?
+    @State private var landingCount = 0
+    @State private var guides = true
     @Environment(\.scenePhase) private var phase
-    private var running: Bool { started && !game.over && phase == .active }
-    var body: some View {
-        ScrollView {
-            VStack(spacing:13) {
-                ArcadeScore(score:game.score,best:best)
-                HStack {
-                    Label(GameText.text("残り時間"),systemImage:"timer").font(.lubri(16))
-                    ProgressView(value:game.remaining,total:game.window).tint(neon)
-                    Text(GameText.text(String(format:"%.1f",game.remaining))).font(.lubri(17)).monospacedDigit()
-                }.padding(.horizontal,16)
-                ArcadeBoardView(tiles:game.tiles,target:started ? game.target : nil,onTap:tap)
-                    .frame(maxWidth:420).padding(.horizontal,10)
-                    .allowsHitTesting(running)
-                if !started {
-                    Button(GameText.text("スタート")){ start() }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
-                    Text(GameText.text("盤が自動でズレる。光る星の駒だけをタップ！"))
-                        .font(.lubri(16)).multilineTextAlignment(.center)
-                } else if game.over {
-                    Text(GameText.text("GAME OVER")).font(.lubri(32)).foregroundStyle(neon)
-                    Text(GameText.text(game.failure ?? "終了")).font(.lubri(18))
-                    Button(GameText.text("もう一度")){ start() }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
-                } else {
-                    Text(GameText.text("光った星の駒をタップ")).font(.lubri(19)).foregroundStyle(neon)
-                    Text(GameText.text("成功すると駒が増え、ズレる速さも上がります。ミスタップか時間切れで終了。"))
-                        .font(.lubri(16)).multilineTextAlignment(.center).padding(.horizontal,16)
-                }
-            }.padding(.vertical,12).frame(maxWidth:440).frame(maxWidth:.infinity)
-        }.background { Paper() }.foregroundStyle(ivory).navigationTitle(GameText.text("ズラしタップ"))
-            .navigationBarTitleDisplayMode(.inline)
-            .task(id:running) {
-                guard running else { return }
-                var last = Date()
-                while !Task.isCancelled && running {
-                    do { try await Task.sleep(for:.milliseconds(40)) } catch { return }
-                    guard !Task.isCancelled, running else { return }
-                    let now = Date()
-                    game.advance(min(0.12,max(0,now.timeIntervalSince(last))))
-                    last = now
-                }
-            }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appearance = MissionAppearance.standard
+    @AppStorage("sound") private var sound = true
+    @AppStorage("haptic") private var haptic = true
+    @AppStorage private var best:Int
+
+    init(mode:MiniMatch.Mode) {
+        self.mode = mode
+        _game = State(initialValue:MiniMatch(mode))
+        _best = AppStorage(wrappedValue:0,mode == .tap ? "mini.board.tap.best" : "mini.board.survival.best")
     }
-    private func start() { game = TapRush(); started = true }
-    private func tap(_ index:Int) {
-        guard running,game.hit(index) else { return }
-        best = max(best,game.score)
+    private var ready:Bool { started && phase == .active && pending == nil && !game.over }
+    private var ticking:Bool { ready && mode == .tap && origin == nil && game.turn.player == 1 }
+    private var targets:[Int] {
+        guard let origin, ready else { return [] }
+        return game.board.nextTargets(at:origin,landed:playback.board,player:1)
+    }
+    private var message:String {
+        if pending != nil { return playback.label.isEmpty ? "手番交代" : playback.feedback }
+        if game.remaining <= 0 { return "時間切れ" }
+        if game.turn.finished { return game.board.endReason }
+        if game.over { return "制限内で打てる手がありません" }
+        if origin != nil { return "発動先を選択" }
+        if !started { return mode == .tap ? "毎手5秒。石を置いた回数が得点。ズラし禁止" : "石を置けるのは3回。ズラした回数が得点" }
+        return game.turn.guidance(on:game.board) ?? "黒の手番"
+    }
+
+    var body:some View {
+        GeometryReader { geo in
+            let width = min(geo.size.width, max(240,geo.size.height-325),580)
+            ScrollView {
+                VStack(spacing:8) {
+                    ArcadeScore(score:game.score,best:best)
+                    HStack {
+                        Text(GameText.text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白")).font(.lubri(25))
+                        Button { guides.toggle() } label: {
+                            Image(systemName:guides ? "eye.fill":"eye.slash").frame(width:44,height:44)
+                        }.accessibilityLabel(GameText.text("操作ガイド"))
+                    }
+                    Stage(playback:playback,moves:ready && origin == nil ? game.moves : [],
+                          slides:ready && origin == nil ? game.slides : [],guides:guides && origin == nil,
+                          expanded:!guides,castCells:targets,appearance:appearance,
+                          play:submit)
+                        .frame(width:width,height:width).allowsHitTesting(ready)
+                    limits
+                    Text(GameText.text(message)).font(.lubri(19)).multilineTextAlignment(.center)
+                        .foregroundStyle(neon).frame(minHeight:50).itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
+                    if !started || (game.over && pending == nil) {
+                        Button(GameText.text(started ? "もう一度":"スタート")) {
+                            if started { game = MiniMatch(mode) }
+                            playback.explain(nil)
+                            playback.board = game.board
+                            started = true
+                        }.buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(ink)
+                    }
+                }.frame(maxWidth:width).frame(maxWidth:.infinity,minHeight:geo.size.height)
+            }.scrollBounceBehavior(.basedOnSize)
+        }.background { Paper() }.foregroundStyle(ivory)
+        .navigationTitle(GameText.text(mode == .tap ? "ズラしタップ":"ズラしサバイバル"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            let storage = UserDefaults.standard
+            appearance = MissionProgress.load(storage.data(forKey:"mission.v1") ?? Data(),
+                                              legacy:storage.data(forKey:"challenge.v1") ?? Data()).appearance
+        }
+        .task(id:pending) {
+            guard let action = pending else { return }
+            await resolve(action)
+            if !Task.isCancelled { pending = nil }
+        }
+        .task(id:ticking) {
+            guard ticking else { return }
+            var last = ContinuousClock.now
+            while ticking {
+                do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
+                guard ticking, !Task.isCancelled else { return }
+                let now = ContinuousClock.now
+                let delta = (now-last).components
+                game.advance(Double(delta.seconds)+Double(delta.attoseconds)/1e18)
+                last = now
+            }
+        }
+    }
+    private var limits:some View {
+        HStack {
+            if mode == .tap {
+                Label(GameText.text("残り時間"),systemImage:"timer")
+                ProgressView(value:game.remaining,total:MiniMatch.window).tint(neon)
+                Text(String(format:"%.1f",game.remaining)).monospacedDigit()
+            } else {
+                Text(GameText.text("置ける回数"))
+                Text("\(game.placements) / 3").foregroundStyle(neon)
+                Spacer()
+                Text("NEXT")
+                let skill = game.board.nextSkill
+                Button {
+                    if playback.showingNext { playback.explain(nil) }
+                    else { playback.explain(nil,next:skill,masked:skill.baseItem == .secret) }
+                } label: {
+                    if skill.baseItem == .secret { Text("？") }
+                    else { skill.badge(appearance:appearance).frame(width:44,height:44) }
+                }.disabled(!ready || origin != nil)
+            }
+        }.font(.lubri(19)).frame(minHeight:44).padding(.horizontal,16)
+    }
+    private func submit(_ action:Action) {
+        guard ready else { return }
+        playback.explain(nil)
+        if let origin {
+            guard case .cast(let cell) = action, targets.contains(cell) else { return }
+            pending = .link(origin,cell)
+        } else { pending = action }
+    }
+    private func resolve(_ action:Action) async {
+        if case .land(let cell) = action, game.moves.contains(cell),
+           let landing = game.board.linkedLanding(cell,player:1) {
+            await playback.animate(landing,reduced:reduced,sound:sound,haptic:haptic)
+            origin = cell
+            landingCount = landing.count
+            return
+        }
+        var next:Action? = action
+        while let step = next, !Task.isCancelled {
+            guard let move = game.play(step) else { return }
+            best = max(best,game.score)
+            let frames = Array(move.frames.dropFirst(landingCount))
+            origin = nil
+            landingCount = 0
+            await playback.animate(frames,reduced:reduced,sound:sound,haptic:haptic,move:move)
+            guard !Task.isCancelled, !game.over, game.turn.player == -1 else { return }
+            do { try await Task.sleep(for:.milliseconds(350)) } catch { return }
+            next = game.turn.computer(on:game.board,level:.easy,useSkills:true)
+        }
     }
 }
-
 
 private struct LanguageSettings: View {
     @AppStorage(GameLanguage.storageKey) private var language: GameLanguage = .systemDefault

@@ -746,3 +746,13 @@ struct CharmBadge:View {
         }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true)
     }
 }
+
+extension View {
+    func leadingExit(_ title:String = "閉じる", action:@escaping () -> Void) -> some View {
+        toolbar {
+            ToolbarItem(placement:.topBarLeading) {
+                Button(GameText.text(title),action:action).font(.lubri(18)).frame(minHeight:44)
+            }
+        }
+    }
+}

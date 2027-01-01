@@ -1261,41 +1261,47 @@ for index in MissionCatalog.seeds.indices {
 }
 print("Sequential mission catalog, backward migration, unlock selection and all puzzle solutions OK")
 
-assert([0,8,20,40,70,120].map(SwipeSurvival.kinds(at:)) == [3,4,5,6,7,8])
-var lineDemo = Array<ArcadeTile?>(repeating:nil,count:36)
-for i in [0,1,2,6,12] { lineDemo[i] = ArcadeTile(id:i,kind:1) }
-assert(ArcadeGrid.matches(lineDemo) == Set([0,1,2,6,12]))
-ArcadeGrid.rotate(&lineDemo,by:Slide(edge:1,line:0))
-assert(lineDemo[5]?.id == 0)
-for seed in 1...100 {
-    var survival = SwipeSurvival(seed:UInt64(seed))
-    var chooser = DrawStream(value:UInt64(seed))
-    while !survival.over && survival.score < 200 {
-        let before = survival.tiles.compactMap{$0}.count
-        let cleared = survival.cleared
-        let slide = Slide(edge:Int(chooser.next()%4),line:Int(chooser.next()%6))
-        assert(survival.swipe(slide))
-        assert(survival.tiles.compactMap{$0}.count == before+1-(survival.cleared-cleared))
-        assert(ArcadeGrid.matches(survival.tiles).isEmpty)
-        assert(Set(survival.tiles.compactMap{$0?.id}).count == survival.tiles.compactMap{$0}.count)
+var timedMini = MiniMatch(.tap,seed:1)
+assert(timedMini.play(.slide(timedMini.turn.slides(on:timedMini.board)[0])) == nil)
+timedMini.advance(5)
+assert(timedMini.over && timedMini.play(.land(8)) == nil)
+for mode in [MiniMatch.Mode.survival,.tap] {
+    for seed in 1...12 {
+        var mini = MiniMatch(mode,seed:UInt64(seed))
+        var shifts = 0, taps = 0
+        for _ in 0..<120 where !mini.over {
+            let human = mini.turn.player == 1
+            let legal = mini.turn.matchActions(on:mini.board)
+            let action:Action
+            mini.advance(1)
+            if !human {
+                assert(mini.remaining == 5)
+                action = mini.turn.computer(on:mini.board,level:.easy,useSkills:true)!
+            } else if let cell = mini.moves.first {
+                action = legal.first {
+                    switch $0 {
+                    case .land(let i), .link(let i,_): return i == cell
+                    default: return false
+                    }
+                }!
+                taps += 1
+            } else {
+                assert(mode == .survival)
+                if let cell = mini.board.moves(1).first { assert(mini.play(.land(cell)) == nil) }
+                action = .slide(mini.slides[0])
+                shifts += 1
+            }
+            let expected = mini.turn.preview(action,on:mini.board)!
+            let result = mini.play(action)
+            assert(result != nil && mini.board.stones == expected.frames.last!.after.stones)
+            assert(mini.turn.player == expected.after.player && mini.turn.streak == expected.after.streak)
+            assert(mini.score == (mode == .tap ? taps : shifts))
+            assert(mode == .tap || (mini.placements == 3-taps && taps <= 3))
+        }
+        assert(mini.over)
     }
-    if survival.over { assert(!survival.swipe(Slide(edge:0,line:0))) }
 }
-var rush = TapRush(seed:57)
-let oldTarget = rush.target, targetTile = rush.tiles[oldTarget]
-rush.advance(1)
-assert(rush.target != oldTarget && rush.tiles[rush.target] == targetTile)
-for _ in 0..<100 {
-    assert(rush.hit(rush.target))
-    assert(rush.remaining == rush.window)
-    assert(rush.tiles[rush.target] != nil)
-}
-assert(rush.score == 100 && rush.tiles.compactMap{$0}.count == 36)
-assert(!rush.hit((rush.target+1)%36) && rush.over)
-var timeoutRush = TapRush(seed:1)
-timeoutRush.advance(3)
-assert(timeoutRush.over && timeoutRush.remaining == 0)
-print("Swipe survival and moving target tap arcade regression tests OK")
+print("Restricted mini matches use standard turns and frames OK")
 
 // Global NEXT effects use the selected enemy as a second placement before
 // moving the board. Both colors and both supported sizes follow the same rule.
