@@ -210,6 +210,7 @@ struct FeatureView: View {
     @State private var continuous = false
     @State private var speed = 1.0
     @State private var practiceComplete = false
+    @State private var showingPractice = false
     @State private var showingMoves = false
     @State private var ready = false
 
@@ -289,6 +290,7 @@ struct FeatureView: View {
                     if done {
                         HStack {
                             Button("もう一度"){ seek(0) }
+                            Button("自力で逆転") { showingPractice = true }
                             Button(tutorialExit){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
                     } else if practiceComplete {
@@ -340,7 +342,7 @@ struct FeatureView: View {
                             Spacer()
                             if n == index { Image(systemName:"play.fill") }
                         }.lineLimit(1).minimumScaleFactor(0.7)
-                    }.accessibilityHint("この手の直前へ移動")
+                    }.accessibilityIdentifier("replayMove\(n+1)").accessibilityHint("この手の直前へ移動")
                 }.scrollContentBackground(.hidden).background { Paper() }
                     .navigationTitle("棋譜")
                     .toolbar { Button("閉じる") { showingMoves = false } }
@@ -353,6 +355,12 @@ struct FeatureView: View {
                 featuring = true
                 if reduced { seek(n) } else { begin(n,n+1) }
             } else { seek(0) }
+        }
+        .sheet(isPresented:$showingPractice) {
+            NavigationStack {
+                PuzzleScreen(day:nil,stage:nil,known:[],practice:true)
+                    .toolbar { Button("練習を閉じる") { showingPractice = false } }
+            }.tint(neon).preferredColorScheme(.dark)
         }
         .task(id:run) {
             guard run > 0 else {return}

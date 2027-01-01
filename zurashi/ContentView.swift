@@ -167,6 +167,7 @@ private struct MatchScreen: View {
             }
             let needsMigration = archive.discovered == nil || archive.recent.count > Archive.replayLimit
             archive.prepare()
+            if !archive.cpuLevels.contains(difficulty) { difficulty = .normal }
             if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
             let history = archive.active.timeline()
             best = archive.active.personalBest(in:history)
@@ -303,11 +304,11 @@ private struct MatchScreen: View {
                         piece(-1).resizable().scaledToFit().frame(width:26,height:26)
                     }
                     HStack(spacing:5) {
-                        ForEach([Level.easy,.normal,.hard],id:\.self) { choice in
+                        ForEach(archive.cpuLevels,id:\.self) { choice in
                             Button {
                                 difficulty = choice
                             } label: {
-                                Text(choice.rawValue)
+                                Text(choice.rawValue).lineLimit(1).minimumScaleFactor(0.63)
                                     .frame(maxWidth:.infinity,minHeight:46)
                                     .foregroundStyle(choice == difficulty ? ink : ivory)
                                     .background(choice == difficulty ? neon : cocoa,in:Capsule())
@@ -379,7 +380,7 @@ private struct MatchScreen: View {
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     ScrollView {
-                        FinishPanel(known:archive.collection,linked:archive.nextCollection,record:archive.active,board:board,best:best,
+                        FinishPanel(ultraJustUnlocked:level == .hard && archive.active.resultGap(board) > 0 && archive.stats[level.rawValue]?.wins == 1,known:archive.collection,linked:archive.nextCollection,record:archive.active,board:board,best:best,
                                 replay:{ show(archive.active,highlight:$0) },
                                 again:rematch,menu:{menu = true})
                             .frame(maxWidth:415).padding(12)
@@ -422,7 +423,7 @@ private struct MatchScreen: View {
                                 .animation(guideFade(reduced),value:turns.streak)
                         }
                     }
-                    Text("両者共通").font(.lubri(w*0.027)).foregroundStyle(ivory.opacity(0.8))
+                    Text(turns.streak == TurnState.limit ? "置くと2回に回復" : "両者共通").lineLimit(1).minimumScaleFactor(0.75).font(.lubri(w*0.027)).foregroundStyle(ivory.opacity(0.8))
                 }.accessibilityElement(children:.ignore).accessibilityLabel("両者共通の連続ズラし残り\(2-turns.streak)回")
                 score(-1,w)
             }.padding(.vertical,w*0.042)
@@ -585,7 +586,7 @@ private struct MatchScreen: View {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
                 }
                 Section("戦績・CPU戦はあなた、ふたり対戦は黒の成績") {
-                    ForEach(Level.allCases,id:\.self) { l in
+                    ForEach(archive.cpuLevels + [.local],id:\.self) { l in
                         let row = archive.stats[l.rawValue] ?? Stats()
                         VStack(alignment:.leading,spacing:5) {
                             HStack {
@@ -618,11 +619,11 @@ private struct MatchScreen: View {
                     }
                     Section("ズラし") {
                         Text("上下左右のスワイプか矢印で一列をズラせます。ズラした自分の石を起点に挟むと裏返ります。")
-                        Text("直前と同じ列を逆に戻すことはできません。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
-                        Text("石もスキルも一緒に動き、端を越えると反対側に戻ります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでスキルが出現します。空きがなければ出現しません。")
+                        Text("同じ手の繰り返しを防ぐため、直前と同じ列を逆に戻す方向には鍵が付きます。ズラしは両者合わせて連続2回まで。石を置くとリセットされます。")
+                        Text("石もスキルも一緒に動き、端を越えると反対側に戻ります。石を挟むときは、盤の端で判定が止まります。手動でズラすと、動かした列の空きマスからランダムに1つ選んでスキルが出現します。空きがなければ出現しません。")
                     }
                     Section("NEXT・スキル") {
-                        Text("NEXTをタップすると左に説明が出ます。NEXTは両者共通。列に空きがないときは次に持ち越します。")
+                        Text("右下のNEXTは次に出るスキルの予告です。新しく出るまで変わりません。金枠のNが付くNEXT版は全種類合わせて5％です。")
                         if board.directNext && !board.oldLinks {
                             Text("金色のNが付いたスキルがNEXT版です。そこに置き、反転後に自分の石を1つ選ぶと、その石からカードの効果が出ます。右下の予告は変わりません。")
                         } else {
@@ -642,7 +643,8 @@ private struct MatchScreen: View {
         switch l {
         case .easy: return "ランダムに選ぶ"
         case .normal: return "石数と次の手を重視"
-        case .hard: return "相手の応手まで読む"
+        case .hard: return archive.ultraUnlocked ? "相手の応手まで読む" : "相手の応手まで読む ・ 勝つとウルトラ解放"
+        case .ultra: return "7×7の盤面で「強い」に挑戦"
         case .local: return "同じ端末で交代"
         }
     }
@@ -844,7 +846,7 @@ private struct ChallengeLinks: View {
     }
 }
 
-private struct PuzzleScreen: View {
+struct PuzzleScreen: View {
     @State private var day: Int?
     @State private var index: Int
     @AppStorage("challenge.v1") private var data = Data()
@@ -860,12 +862,15 @@ private struct PuzzleScreen: View {
     @State private var guides = true
 
     let known: Set<Item>
-    init(day: Int?, stage: Int?, known: Set<Item>) {
+    let practice: Bool
+    init(day: Int?, stage: Int?, known: Set<Item>, practice:Bool = false) {
+        self.practice = practice
         self.known = known
         _day = State(initialValue:day)
         _index = State(initialValue:stage ?? 0)
     }
     private var title: String {
+        if practice { return "自力で逆転" }
         if let day { return "今日の一手 #\(day % Comeback.daily.count + 1)" }
         return "逆転チャレンジ 第\(index+1)問"
     }
@@ -880,6 +885,7 @@ private struct PuzzleScreen: View {
             return won ? "逆転成功！  \(attempts)回目でクリア" : "黒が白を上回れば成功。もう一度！"
         }
         if pending != nil { return playback.label }
+        if practice && !hinted { return "黒の番。どの列をズラせば逆転できる？" }
         return hinted ? puzzle?.hint ?? "" : "黒で1手。白より多くしよう"
     }
     var body: some View {
@@ -895,7 +901,7 @@ private struct PuzzleScreen: View {
                         }.accessibilityLabel("操作ガイド")
                     }
                     Stage(playback:playback,
-                          moves:available ? playback.board.moves(1) : [],
+                          moves:available && !practice ? playback.board.moves(1) : [],
                           slides:available ? TurnState().slides(on:playback.board) : [],
                           guides:guides) { action in
                         if available { pending = action }
@@ -919,7 +925,7 @@ private struct PuzzleScreen: View {
                 playback.board = end
                 let success = end.count(1) > end.count(-1)
                 if sound { playback.effects.result(success ? 1 : -1) }
-                if success {
+                if success && !practice {
                     var stats = ChallengeProgress.load(data)
                     stats.record(day:day,stage:day == nil ? index : nil)
                     if let encoded = try? JSONEncoder().encode(stats) { data = encoded }
@@ -937,7 +943,7 @@ private struct PuzzleScreen: View {
                     if let puzzle { playback.board = puzzle.board }
                     won = nil
                 }
-                if won == true {
+                if won == true && !practice {
                     ShareLink(item:shareResult) {
                         Label("共有",systemImage:"square.and.arrow.up")
                     }
@@ -951,7 +957,7 @@ private struct PuzzleScreen: View {
     private func loadPuzzle() {
         playback.explain(nil)
         let seed = day.map { Comeback.seed(day:$0) } ?? Comeback.stages[index]
-        puzzle = Comeback.playable(seed:seed,known:known)
+        puzzle = practice ? Comeback.shiftPractice : Comeback.playable(seed:seed,known:known)
         if let puzzle { playback.board = puzzle.board }
         attempts = 0
         hinted = false

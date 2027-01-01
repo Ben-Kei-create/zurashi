@@ -2,7 +2,7 @@ import XCTest
 final class Flow:XCTestCase {
     @MainActor func testFlow() {
         let app = XCUIApplication()
-        app.launchArguments = ["-openingEnabled","NO","-showMoveGuides","NO","-learned","NO","-zurashi.v1","invalid"]
+        app.launchArguments = ["-openingEnabled","NO","-learned","NO","-zurashi.v1","invalid"]
         app.launch()
         func press(_ label:String) {
             let b = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@",label)).firstMatch
@@ -33,7 +33,11 @@ final class Flow:XCTestCase {
         press("2行3列")
         press("ズラす練習へ")
         press("3番を右")
-        press("3行3列")
+        press("3行3列に置く")
+        press("自力で逆転")
+        press("6番を右")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS '1回目でクリア'")).firstMatch.waitForExistence(timeout:5))
+        press("練習を閉じる")
         press("タイトルへ")
         press("設定")
         XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout:3))
@@ -62,6 +66,7 @@ final class Flow:XCTestCase {
         XCTAssertTrue(help.waitForNonExistence(timeout:2))
         XCTAssertEqual(next.label,before)
         XCTAssertFalse(app.buttons["直前の一手を再生"].exists)
+        if app.buttons["3番を右へ"].exists { press("操作ガイド") }
         XCTAssertFalse(app.buttons["3番を右へ"].exists)
         press("操作ガイド")
         XCTAssertTrue(app.buttons["3番を右へ"].waitForExistence(timeout:2))
@@ -74,7 +79,7 @@ final class Flow:XCTestCase {
         XCTAssertTrue(app.buttons["直前の一手を再生"].waitForExistence(timeout:5))
         sleep(3)
         app.terminate()
-        app.launchArguments = ["-openingEnabled","NO","-learned", "YES", "-showMoveGuides", "NO"]
+        app.launchArguments = ["-openingEnabled","NO","-learned", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["CPU・やさしい"].waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["つづきから"].exists)
@@ -85,7 +90,8 @@ final class Flow:XCTestCase {
         XCTAssertTrue(app.buttons["CPU・やさしい"].waitForExistence(timeout:3))
         press("直前の一手を再生")
         press("棋譜")
-        press("1手目")
+        XCTAssertTrue(app.buttons["replayMove1"].waitForExistence(timeout:4))
+        app.buttons["replayMove1"].tap()
         press("次の手")
         sleep(2)
         press("閉じる")
@@ -124,6 +130,10 @@ final class Flow:XCTestCase {
         press("スタート")
         sleep(1)
         press("操作ガイド")
+        press("3番を右")
+        press("ロック中")
+        XCTAssertTrue(app.staticTexts["直前のズラしは逆に戻せません"].waitForExistence(timeout:1))
+        XCTAssertTrue(app.staticTexts["白の手番"].exists)
         for _ in 0..<45 {
             if app.buttons["もう一局"].exists {break}
             let legal = app.buttons.matching(NSPredicate(format:"label CONTAINS '列に置く' AND enabled == true")).firstMatch
@@ -146,7 +156,8 @@ final class Flow:XCTestCase {
         press("着手前")
         XCTAssertTrue(manual.waitForExistence(timeout:3))
         press("棋譜")
-        press("1手目")
+        XCTAssertTrue(app.buttons["replayMove1"].waitForExistence(timeout:4))
+        app.buttons["replayMove1"].tap()
         XCTAssertTrue(app.buttons["連続再生"].waitForExistence(timeout:3))
         press("閉じる")
         XCTAssertTrue(app.staticTexts["次は白が先手"].exists)

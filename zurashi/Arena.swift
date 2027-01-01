@@ -21,21 +21,25 @@ struct Arena: View {
     @GestureState private var touch: Int? = nil
     @State private var moved = false
     @State private var candidate: Slide?
+    @State private var lockNotice = 0
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduced
 
+    private var dimension:Int { board.size + 2 }
     var body:some View {
         Canvas { g,size in
-            g.scaleBy(x:size.width/800,y:size.width/800)
+            let scale = size.width / CGFloat(dimension*100)
+            g.scaleBy(x:scale,y:scale)
             paint(&g)
         }
         .aspectRatio(1,contentMode:.fit)
         .overlay {
             GeometryReader { geo in
-                let u = geo.size.width/8
-                ForEach(0..<64,id: \.self) { n in
-                    let x = n%8, y = n/8
-                    let i = (y-1)*6+x-1
-                    if x>0 && x<7 && y>0 && y<7 {
+                let u = geo.size.width/CGFloat(dimension)
+                ForEach(0..<(dimension*dimension),id: \.self) { n in
+                    let x = n%dimension, y = n/dimension
+                    let i = (y-1)*board.size+x-1
+                    if x>0 && x<=board.size && y>0 && y<=board.size {
                         let token = board.token(at:i)
                         Color.clear.contentShape(Rectangle())
                             .background {
@@ -55,25 +59,41 @@ struct Arena: View {
                             .accessibilityHidden(!castCells.contains(i) && !moves.contains(i) && token == nil && !(selected != nil && board.stones[i] != 0))
                             .accessibilityAction { tap(i) }
                             .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
-                    } else if (x>0 && x<7) || (y>0 && y<7) {
-                        let edge = x==0 ? 0 : x==7 ? 1 : y==0 ? 2 : 3
+                    } else if (x>0 && x<=board.size) || (y>0 && y<=board.size) {
+                        let edge = x==0 ? 0 : x==dimension-1 ? 1 : y==0 ? 2 : 3
                         let s = Slide(edge:edge,line:(edge<2 ? y : x)-1)
-                        let enabled = guides && slides.contains(s)
-                        Button { play(.slide(s)) } label: { Color.clear.contentShape(Rectangle()) }
-                            .accessibilityLabel("\(s.line+1)番を\(["右","左","下","上"][edge])へ")
-                            .accessibilityHidden(!enabled)
-                            .disabled(!enabled)
-                            .allowsHitTesting(enabled)
-                            .background {
-                                DirectionGuide(edge:edge,visible:guides,enabled:enabled,
-                                               locked:blocked == s,hot:emphasized(s))
-                                    .allowsHitTesting(false).accessibilityHidden(true)
+                        let locked = blocked == s
+                        let enabled = (guides || voiceOver) && (slides.contains(s) || locked)
+                        ZStack {
+                            DirectionGuide(edge:edge,visible:guides,enabled:enabled,
+                                           locked:locked,hot:emphasized(s))
+                                .accessibilityHidden(true)
+                            if enabled {
+                                Button {
+                                    if locked { lockNotice += 1 } else { play(.slide(s)) }
+                                } label: { Color.clear.contentShape(Rectangle()) }
+                                    .accessibilityLabel(locked ? "ロック中。直前のズラしは逆に戻せません" : "\(s.line+1)番を\(["右","左","下","上"][edge])へ")
                             }
-                            .frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
+                        }.frame(width:u,height:u).position(x:(CGFloat(x)+0.5)*u,y:(CGFloat(y)+0.5)*u)
                     }
                 }
             }.buttonStyle(.plain)
         }
+        .overlay {
+            if lockNotice != 0 && blocked != nil && frame == nil {
+                Label("直前のズラしは逆に戻せません",systemImage:"lock.fill")
+                    .font(.lubri(16)).foregroundStyle(neon)
+                    .padding(12).background(ink,in:Capsule())
+                    .overlay { Capsule().stroke(neon,lineWidth:1) }
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id:lockNotice) {
+            guard lockNotice != 0 else { return }
+            do { try await Task.sleep(for:.seconds(1.7)) } catch { return }
+            lockNotice = 0
+        }
+        .onChange(of:blocked) { lockNotice = 0 }
         .task(id: touch) {
             guard castCells.isEmpty, let i = touch, frame == nil, board.token(at:i) != nil else { return }
             do { try await Task.sleep(for:.milliseconds(320)) } catch { return }
@@ -102,7 +122,7 @@ struct Arena: View {
 
     private func input(_ i: Int, unit: CGFloat) -> some Gesture {
         func direction(_ d: CGSize) -> Slide? {
-            Slide.swipe(cell:i, dx:Double(d.width), dy:Double(d.height), unit:Double(unit))
+            Slide.swipe(cell:i, dx:Double(d.width), dy:Double(d.height), unit:Double(unit),size:board.size)
         }
         return DragGesture(minimumDistance:0)
             .updating($touch) { _, state, _ in state = i }
@@ -124,6 +144,8 @@ struct Arena: View {
                 if let slide = direction(d), slides.contains(slide) {
                     if !reduced { release(drag) }
                     play(.slide(slide))
+                } else if let blocked, direction(d) == blocked {
+                    lockNotice += 1
                 } else if !moved && max(abs(d.width),abs(d.height)) <= 9 {
                     tap(i)
                 }
@@ -149,15 +171,18 @@ struct Arena: View {
             slide = Slide(edge:edge,line:0)
             sweeping = true
         }
-        func point(_ i:Int)->CGPoint { CGPoint(x:150+i%6*100,y:150+i/6*100) }
+        let side = b.size
+        let span = CGFloat(side*100)
+        let middle = span/2+100
+        func point(_ i:Int)->CGPoint { CGPoint(x:150+i%side*100,y:150+i/side*100) }
         func box(_ p:CGPoint,_ w:Double,_ h:Double,_ r:Double)->Path {
             Path(roundedRect:CGRect(x:p.x-w/2,y:p.y-h/2,width:w,height:h),cornerRadius:r)
         }
-        let mid = CGPoint(x:400,y:400)
-        let grid = box(mid,610,610,22)
+        let mid = CGPoint(x:middle,y:middle)
+        let grid = box(mid,span+10,span+10,22)
         g.fill(grid,with:.color(ink))
         g.stroke(grid,with:.color(ivory.opacity(0.55)),lineWidth:3)
-        for i in 0..<36 {
+        for i in b.stones.indices {
             let p = point(i)
             let cell = box(p,96,96,11)
             g.fill(cell,with:.color(Color(red:0.335,green:0.225,blue:0.193)))
@@ -165,8 +190,8 @@ struct Arena: View {
         }
         if let s = candidate, touch != nil, frame == nil {
             let row = s.dx != 0
-            let center = point(s.cells[2])
-            let lane = box(CGPoint(x:row ? 400:center.x,y:row ? center.y:400),row ? 600:98,row ? 98:600,12)
+            let center = point(s.cells(size:side)[2])
+            let lane = box(CGPoint(x:row ? middle:center.x,y:row ? center.y:middle),row ? span:98,row ? 98:span,12)
             g.fill(lane,with:.color(neon.opacity(0.20)))
             g.stroke(lane,with:.color(neon),lineWidth:4)
         }
@@ -174,7 +199,7 @@ struct Arena: View {
             for j in 0..<3 {
                 let v = (t*1.5 - Double(j)*0.15)
                 if v > 0 && v < 1 {
-                    let r = 600 + 110*v
+                    let r = span + 110*v
                     g.stroke(box(mid,r,r,22),with:.color(neon.opacity(1-v)),lineWidth:7)
                 }
             }
@@ -183,8 +208,8 @@ struct Arena: View {
         } else if let s = slide {
             let horizontal = s.dx != 0
             let m = CGFloat(150+s.line*100)
-            let center = CGPoint(x:horizontal ? 400:m,y:horizontal ? m:400)
-            let lane = box(center,horizontal ? 608:98,horizontal ? 98:608,6)
+            let center = CGPoint(x:horizontal ? middle:m,y:horizontal ? m:middle)
+            let lane = box(center,horizontal ? span+8:98,horizontal ? 98:span+8,6)
             g.fill(lane,with:.color(neon.opacity(0.35*sin(t * .pi))))
             g.stroke(lane,with:.color(neon),lineWidth:4)
             for n in 0..<24 {
@@ -193,10 +218,10 @@ struct Arena: View {
                 let p = CGPoint(x:center.x+v*CGFloat(s.dx)+z*CGFloat(s.dy),y:center.y+v*CGFloat(s.dy)+z*CGFloat(s.dx))
                 g.fill(box(p,horizontal ? 104:2,horizontal ? 2:104,1),with:.color(neon.opacity(0.75)))
             }
-            burst(&g,point(s.cells[0]),t,neon)
-            burst(&g,point(s.cells[5]),t,neon)
+            burst(&g,point(s.cells(size:side)[0]),t,neon)
+            burst(&g,point(s.cells(size:side)[side-1]),t,neon)
         }
-        for i in 0..<36 {
+        for i in b.stones.indices {
             let p = point(i)
             var stone = b.stones[i], scale = 1.0, squash = 1.0
             var item = b.items[i]
@@ -264,12 +289,12 @@ struct Arena: View {
             }
             guard stone != 0 || item != nil else {continue}
             var c = g
-            if let s = slide ?? preview, sweeping || s.cells.contains(i) {
-                c.clip(to:box(mid,600,600,0))
+            if let s = slide ?? preview, sweeping || s.cells(size:side).contains(i) {
+                c.clip(to:box(mid,span,span,0))
                 let base = t < 0.12 ? -0.07*t/0.12 : 1-pow(1-(t-0.12)/0.88,3)*1.07+0.09*sin(2 * .pi*t + .pi)*sin(.pi*t)
                 let settled = carry > 0 && !sweeping ? 1 - (1-carry)*pow(1-t,3) : base
                 let u = preview == nil ? settled : drag
-                for d in [u,u-6,u+6] {
+                for d in [u,u-Double(side),u+Double(side)] {
                     let q = CGPoint(x:p.x+Double(s.dx)*100*d,y:p.y+Double(s.dy)*100*d)
                     item?.drawBadge(c, at:q, scale:1, legacy:b.oldLinks)
                     if stone != 0 { disc(c,q,stone,1,1) }
@@ -294,7 +319,7 @@ struct Arena: View {
             let origin = point(j)
             for i in frame?.targets ?? [] {
                 let target = point(i)
-                let distance = max(abs(i%6-j%6),abs(i/6-j/6))
+                let distance = max(abs(i%side-j%side),abs(i/side-j/side))
                 let delay = kind == .secret ? Double(distance-1)*0.08 : 0
                 let progress = max(0,(t-delay)/(0.72-delay))
                 let u = 1-pow(max(0,1-progress),2)
@@ -322,7 +347,13 @@ struct Arena: View {
         c.scaleBy(x:scale*squash,y:scale)
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
         if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:monoWild) }
-        else { c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78)) }
+        else {
+            c.draw(piece(stone),in:CGRect(x:-46,y:-39,width:92,height:78))
+            if stone == 1 {
+                c.stroke(Path(ellipseIn:CGRect(x:-40,y:-33,width:80,height:44)),
+                         with:.color(ivory.opacity(0.55)),lineWidth:1.8)
+            }
+        }
     }
     func burst(_ context:inout GraphicsContext,_ p:CGPoint,_ t:Double,_ color:Color) {
         var c = context

@@ -792,6 +792,9 @@ var result32 = Board(seed:1)
 result32.stones[0] = -1
 stats32.complete(result32,best:2)
 assert(stats32.stats[Level.normal.rawValue]?.wins == 1)
+stats32.complete(result32,best:2)
+assert(stats32.recent.count == 1 && stats32.stats[Level.normal.rawValue]?.wins == 1)
+stats32.active = Record(.normal,seed:322,humanWhite:true)
 result32.stones[0] = 1
 stats32.complete(result32,best:0)
 assert(stats32.stats[Level.normal.rawValue]?.losses == 1)
@@ -871,3 +874,91 @@ for n in 1...20000 {
 }
 assert(saved33 == 5)
 print("All 39 direct NEXT weights, 78 card numbers, preview persistence and both pending save formats OK")
+
+// Structurally valid coordinates can still break the shared shift rules.
+for moves in [[Action.slide(Slide(edge:0,line:0))],
+              [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:1,line:2))],
+              [.slide(Slide(edge:0,line:2)),.slide(Slide(edge:0,line:3)),.slide(Slide(edge:1,line:2))]] {
+    var bad = Archive()
+    bad.active.moves = moves
+    let data = try JSONEncoder().encode(bad)
+    assert(Archive.restore(data) == nil)
+}
+
+// Same visible NEXT, different private spawn positions and random removal streams.
+var samples = [Board]()
+for seed in 1...5000 {
+    var position = Board(seed:UInt64(seed))
+    guard position.nextSkill == .twin else { continue }
+    position.items[8] = .erase
+    position.stones[0] = -1
+    position.stones[4] = -1
+    position.stones[10] = -1
+    samples.append(position)
+    if samples.count == 12 { break }
+}
+assert(samples.count == 12)
+let shiftTest = Action.slide(Slide(edge:0,line:2))
+let actualSpawns = samples.map { TurnState().preview(shiftTest,on:$0)!.frames.last!.action }
+assert(actualSpawns.contains { $0 != actualSpawns[0] })
+for level in [Level.normal,.hard] {
+    let choices = samples.map { TurnState().computer(on:$0,level:level,useSkills:true)! }
+    assert(choices.allSatisfy { $0 == choices[0] })
+}
+print("Invalid shifts rejected and CPU choices independent of private draws OK")
+
+assert(Comeback.shiftPractice?.solution == .slide(Slide(edge:0,line:5)))
+assert(Comeback.shiftPractice?.board.items.isEmpty == true)
+
+// Ultra is earned by a human win against Hard, including a white player.
+var unlocked = Archive()
+assert(!unlocked.ultraUnlocked && !unlocked.cpuLevels.contains(.ultra))
+for (seed,level) in [Level.normal,.hard,.hard].enumerated() {
+    unlocked.active = Record(level,seed:UInt64(seed+1),humanWhite:seed == 2)
+    var final = Board()
+    final.stones[0] = seed == 0 ? 1 : -1
+    unlocked.complete(final,best:0)
+    assert(unlocked.ultraUnlocked == (seed == 2))
+}
+let ultraSave = try JSONEncoder().encode(unlocked)
+assert(Archive.restore(ultraSave)?.cpuLevels.last == .ultra)
+assert(Slide.swipe(cell:48,dx:42,dy:0,unit:40,size:7) == Slide(edge:0,line:6))
+assert(Item.border.area(from:24,size:7).count == 24)
+assert(Item.mirror.area(from:0,size:7) == [48])
+assert(Item.pairX.area(from:42,size:7) == [43])
+for edge in 0..<4 {
+    var field = Board(seed:47,size:7)
+    let slide = Slide(edge:edge,line:6)
+    let line = slide.cells(size:7)
+    assert(Set(line).count == 7)
+    field.items[line.last!] = .nextMirror
+    _ = field.resolve(.slide(slide),player:1)
+    assert(field.items[line[0]] == .nextMirror)
+}
+for seed in 1...100 {
+    var game = Record(.ultra,seed:UInt64(seed))
+    var field = game.initialBoard, state = game.initialTurn
+    assert(field.stones.count == 49 && field.moves(1).count == 4)
+    assert(field.nextSkill == Record(.hard,seed:UInt64(seed)).initialBoard.nextSkill)
+    var choices = DrawStream(value:UInt64(seed))
+    while !state.finished {
+        let options = state.matchActions(on:field)
+        let move:Action
+        if seed == 1 {
+            move = state.computer(on:field,level:.ultra,useSkills:true)!
+            assert(move == state.computer(on:field,level:.hard,useSkills:true))
+        } else {
+            move = options[Int(choices.next() % UInt64(options.count))]
+        }
+        let turn = state.preview(move,on:field)!
+        field = turn.frames.last!.after
+        state = turn.after
+        game.moves.append(move)
+        assert(field.stones.count == 49 && field.items.keys.allSatisfy { field.stones[$0] == 0 })
+        assert(game.moves.count < 300)
+    }
+    let saved = try JSONEncoder().encode(game)
+    let loaded = try JSONDecoder().decode(Record.self,from:saved)
+    assert(loaded.checkedTimeline()?.last?.frames.last?.after == field)
+}
+print("Ultra unlock, 7×7 wrapping, skill geometry, hard search and 100 match replays OK")

@@ -2,19 +2,20 @@ import Foundation
 
 struct Slide: Equatable, Codable {
     let edge: Int, line: Int
-    static func swipe(cell: Int, dx: Double, dy: Double, unit: Double) -> Slide? {
+    static func swipe(cell: Int, dx: Double, dy: Double, unit: Double, size:Int = 6) -> Slide? {
         let x = abs(dx), y = abs(dy)
-        guard (0..<36).contains(cell), max(x,y) >= max(16, unit * 0.42) else { return nil }
-        if x > y * 1.25 { return Slide(edge: dx > 0 ? 0 : 1, line: cell / 6) }
-        if y > x * 1.25 { return Slide(edge: dy > 0 ? 2 : 3, line: cell % 6) }
+        guard (0..<(size*size)).contains(cell), max(x,y) >= max(16, unit * 0.42) else { return nil }
+        if x > y * 1.25 { return Slide(edge: dx > 0 ? 0 : 1, line: cell / size) }
+        if y > x * 1.25 { return Slide(edge: dy > 0 ? 2 : 3, line: cell % size) }
         return nil
     }
     var dx: Int { [1,-1,0,0][edge] }
     var dy: Int { [0,0,1,-1][edge] }
-    var cells: [Int] {
-        (0..<6).map { i in
-            let n = edge % 2 == 0 ? i : 5-i
-            return edge < 2 ? line*6+n : n*6+line
+    var cells: [Int] { cells(size:6) }
+    func cells(size:Int) -> [Int] {
+        (0..<size).map { i in
+            let n = edge % 2 == 0 ? i : size-1-i
+            return edge < 2 ? line*size+n : n*size+line
         }
     }
 }
@@ -190,17 +191,17 @@ enum Item: String, CaseIterable, Codable {
         }
     }
 
-    func area(from i: Int) -> [Int] {
-        (0..<36).filter { j in
+    func area(from i: Int, size:Int = 6) -> [Int] {
+        (0..<(size*size)).filter { j in
             guard j != i else { return false }
-            let x = j%6, y = j/6
-            let dx = abs(x - i%6), dy = abs(y - i/6)
+            let x = j%size, y = j/size
+            let dx = abs(x - i%size), dy = abs(y - i/size)
             switch self {
-            case .mirror: return j == 35-i
+            case .mirror: return j == size*size-1-i
             case .skipX: return dx == 2 && dy == 2
             case .knightBlast: return dx * dy == 2
             case .heart: return (2...3).contains(x) && (2...3).contains(y)
-            case .fortress: return (x == 0 || x == 5) && (y == 0 || y == 5)
+            case .fortress: return (x == 0 || x == size-1) && (y == 0 || y == size-1)
             case .bishop: return dx == dy
             case .rook: return dx == 0 || dy == 0
             case .nova, .secret: return dx == 0 || dy == 0 || dx == dy
@@ -208,16 +209,16 @@ enum Item: String, CaseIterable, Codable {
             case .pairX: return dx == 1 && dy == 0
             case .pairY: return dy == 1 && dx == 0
             case .knight: return dx * dy == 2
-            case .corners: return (x == 0 || x == 5) && (y == 0 || y == 5)
+            case .corners: return (x == 0 || x == size-1) && (y == 0 || y == size-1)
             case .leap: return dx+dy == 2 && dx*dy == 0
             case .ring: return max(dx,dy) == 1
             case .cross: return dx+dy == 1
             case .saltire: return dx == 1 && dy == 1
             case .row: return dy == 0
             case .column: return dx == 0
-            case .rising: return x+y == i%6+i/6
-            case .falling: return x-y == i%6-i/6
-            case .border: return x == 0 || x == 5 || y == 0 || y == 5
+            case .rising: return x+y == i%size+i/size
+            case .falling: return x-y == i%size-i/size
+            case .border: return x == 0 || x == size-1 || y == 0 || y == size-1
             case .halo: return max(dx,dy) == 1
             case .blast: return dx+dy == 1
             case .xBlast: return dx == 1 && dy == 1
@@ -416,18 +417,24 @@ struct Board: Codable, Equatable {
             guard stones[i] == player else { return false }
             if skill == .steal { return true }
             let shape: Item = skill == .twin ? .cross : skill
-            return shape.area(from:i).contains { stones[$0] == 0 }
+            return shape.area(from:i,size:size).contains { stones[$0] == 0 }
         }
     }
 
-    var stones = Array(repeating:0,count:36)
+    let size: Int
+    var stones: [Int]
     var items: [Int:Item] = [:]
-    init(seed: UInt64 = UInt64.random(in: 1...UInt64.max)) {
-        rng = DrawStream(value: seed)
-        stones[14] = -1
-        stones[21] = -1
-        stones[15] = 1
-        stones[20] = 1
+    init(seed: UInt64 = UInt64.random(in: 1...UInt64.max), size:Int = 6) {
+        precondition(size == 6 || size == 7)
+        self.size = size
+        rng = DrawStream(value:seed)
+        stones = Array(repeating:0,count:size*size)
+        // On an odd board, use the upper-left of the four central 2×2 squares.
+        let start = (size/2-1)*(size+1)
+        stones[start] = -1
+        stones[start+size+1] = -1
+        stones[start+1] = 1
+        stones[start+size] = 1
     }
     static let wild = 2
     func token(at i:Int) -> Item? { stones[i] == Self.wild ? .rainbow : items[i] }
@@ -437,9 +444,9 @@ struct Board: Codable, Equatable {
         var result = [Int]()
         for dx in -1...1 {
             for dy in -1...1 where dx != 0 || dy != 0 {
-                var x = i%6+dx, y = i/6+dy, ray = [Int]()
-                while (0..<6).contains(x) && (0..<6).contains(y) {
-                    let j = y*6+x
+                var x = i%size+dx, y = i/size+dy, ray = [Int]()
+                while (0..<size).contains(x) && (0..<size).contains(y) {
+                    let j = y*size+x
                     if stones[j] != -player {
                         if stones[j] == player || stones[j] == Self.wild { result += ray }
                         break
@@ -459,7 +466,7 @@ struct Board: Codable, Equatable {
         stones.indices.filter { canPlace($0, player: p) }
     }
     func allows(_ s:Slide) -> Bool {
-        let line = s.cells
+        let line = s.cells(size:size)
         let first = line[0]
         return line.contains { stones[$0] != stones[first] || items[$0] != items[first] }
     }
@@ -475,8 +482,15 @@ struct Board: Codable, Equatable {
     }
     func ownStones(_ player:Int) -> [Int] { stones.indices.filter { stones[$0] == player } }
 
+    // Sample removals independently of both private streams, even after an earlier −3.
+    func searchCopy() -> Board {
+        var copy = self
+        copy.removalStream = DrawStream(value:1)
+        return copy
+    }
+
     // Rotate stones and items together. Only landing and cloning can cover an item.
-    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true) -> [Frame] {
+    mutating func resolve(_ first:Action, player:Int, legacySpawn:Bool = false, classicItems:Bool = false, legacyTwin:Bool = false, legacyDraw:Bool = false, previousOdds:Bool = false, beforeSecret:Bool = false, legacyRules:Bool = false, historicalCast:Bool = false, canSpawn:Bool = true, search:Bool = false) -> [Frame] {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
@@ -510,9 +524,9 @@ struct Board: Codable, Equatable {
                 let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext)
                 queue.append(.trigger(i,skill))
             case .slide(let s):
-                let line = s.cells
+                let line = s.cells(size:size)
                 for (n,i) in line.enumerated() {
-                    let source = line[(n+5)%6]
+                    let source = line[(n+size-1)%size]
                     stones[i] = old.stones[source]
                     items[i] = old.items[source]
                     if stones[i] != 0 { hits.append(i) }
@@ -521,7 +535,7 @@ struct Board: Codable, Equatable {
                     queue = queue.map { event in
                         guard case .trigger(let origin,let pending) = event,
                               let index = line.firstIndex(of:origin) else { return event }
-                        return .trigger(line[(index+1)%6],pending)
+                        return .trigger(line[(index+1)%size],pending)
                     }
                 }
                 if canSpawn && frames.isEmpty {
@@ -529,7 +543,10 @@ struct Board: Codable, Equatable {
                     if legacySpawn {
                         if vacant.contains(line[0]) { queue.append(.spawn(line[0])) }
                     } else if !vacant.isEmpty {
-                        let index = Int(rng.next() % UInt64(vacant.count))
+                        // Consume the position draw to keep the public NEXT aligned.
+                        // Search uses a representative vacancy, never the hidden draw.
+                        let draw = rng.next()
+                        let index = search ? vacant.count / 2 : Int(draw % UInt64(vacant.count))
                         queue.append(.spawn(vacant[index]))
                     }
                 }
@@ -547,10 +564,10 @@ struct Board: Codable, Equatable {
                 switch item {
                 case .allRight,.allLeft,.allUp,.allDown:
                     guard let edge = item.sweep else { continue }
-                    for axis in 0..<6 {
-                        let cells = Slide(edge:edge,line:axis).cells
+                    for axis in 0..<size {
+                        let cells = Slide(edge:edge,line:axis).cells(size:size)
                         for (n,dest) in cells.enumerated() {
-                            let source = cells[(n+5)%6]
+                            let source = cells[(n+size-1)%size]
                             stones[dest] = old.stones[source]
                             items[dest] = old.items[source]
                             if stones[dest] != 0 { hits.append(dest) }
@@ -560,9 +577,9 @@ struct Board: Codable, Equatable {
                     let direction = Slide(edge:edge,line:0)
                     queue = queue.map { event in
                         guard case .trigger(let origin,let pending) = event else { return event }
-                        let x = (origin%6 + direction.dx + 6) % 6
-                        let y = (origin/6 + direction.dy + 6) % 6
-                        return .trigger(y*6+x,pending)
+                        let x = (origin%size + direction.dx + size) % size
+                        let y = (origin/size + direction.dy + size) % size
+                        return .trigger(y*size+x,pending)
                     }
                 case .erase:
                     var enemies = stones.indices.filter { stones[$0] == -player }
@@ -576,16 +593,16 @@ struct Board: Codable, Equatable {
                 case .rainbow:
                     stones[i] = Self.wild
                 case .down:
-                    queue.insert(.slide(Slide(edge:2,line:i%6)),at:0)
+                    queue.insert(.slide(Slide(edge:2,line:i%size)),at:0)
                 case .left:
-                    queue.insert(.slide(Slide(edge:1,line:i/6)),at:0)
+                    queue.insert(.slide(Slide(edge:1,line:i/size)),at:0)
                 case .lift:
-                    queue.insert(.slide(Slide(edge:3,line:i%6)),at:0)
+                    queue.insert(.slide(Slide(edge:3,line:i%size)),at:0)
                 case .right:
-                    queue.insert(.slide(Slide(edge:0,line:i/6)),at:0)
+                    queue.insert(.slide(Slide(edge:0,line:i/size)),at:0)
                 case .steal:
                     func distance(_ j: Int) -> Int {
-                        let x = j%6-i%6, y = j/6-i/6
+                        let x = j%size-i%size, y = j/size-i/size
                         return x*x + y*y
                     }
                     let enemies = stones.indices.filter { stones[$0] == -player }
@@ -593,11 +610,11 @@ struct Board: Codable, Equatable {
                     if !targets.isEmpty { queue.insert(.flip(targets), at:0) }
                 case .twin:
                     if legacyTwin {
-                        hits = [i-6,i+6].filter { stones.indices.contains($0) && stones[$0] != Self.wild }
+                        hits = [i-size,i+size].filter { stones.indices.contains($0) && stones[$0] != Self.wild }
                     } else {
-                        hits = [i-6,i+6,i-1,i+1].filter { j in
+                        hits = [i-size,i+size,i-1,i+1].filter { j in
                             stones.indices.contains(j) && stones[j] == 0 &&
-                            (j/6 == i/6 || j%6 == i%6)
+                            (j/size == i/size || j%size == i%size)
                         }
                         if hits.isEmpty { continue }
                     }
@@ -605,7 +622,7 @@ struct Board: Codable, Equatable {
                     for j in hits { stones[j] = player }
                 default:
                     guard let mode = item.pattern else { continue }
-                    for j in item.area(from:i) where stones[j] != Self.wild {
+                    for j in item.area(from:i,size:size) where stones[j] != Self.wild {
                         if mode == .clear {
                             if stones[j] == -player { targets.append(j); stones[j] = 0 }
                         } else if stones[j] == 0 || (mode == .claim && stones[j] == -player) {
@@ -657,7 +674,7 @@ struct TurnState: Codable {
 
     func slides(on board: Board) -> [Slide] {
         guard !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
-        return (0..<24).map { Slide(edge: $0/6, line: $0%6) }.filter { slide in
+        return (0..<(board.size*4)).map { Slide(edge: $0/board.size, line: $0%board.size) }.filter { slide in
             let inverse = Slide(edge: slide.edge ^ 1, line: slide.line)
             return last != inverse && board.allows(slide)
         }
@@ -724,20 +741,14 @@ struct TurnState: Codable {
         var top = Int.min
         var choice: Action?
         for action in choices {
-            var next = board
-            // Standard matches can consider the visible NEXT but never the following draw.
-            if !useSkills { next.rng = DrawStream(value: 1) }
-            let frames = next.resolve(action, player: player)
-            if !useSkills, case .spawn(let cell) = frames.last?.action {
-                next.items[cell] = nil
-                next.stones[cell] = 0
-            }
+            var next = board.searchCopy()
+            let frames = next.resolve(action,player:player,canSpawn:useSkills,search:true)
             var future = self
             _ = future.finish(action, on: next)
             var score = next.value(for: player, terminal: future.finished)
             if !future.finished {
                 score += future.player == player ? 20 : 0
-                if level == .hard {
+                if level == .hard || level == .ultra {
                     var worst = future.player == player ? Int.min : Int.max
                     let spent: Bool
                     switch action {
@@ -747,8 +758,10 @@ struct TurnState: Codable {
                     let replies = useSkills && !spent ? future.matchActions(on:next) : future.actions(on:next)
                     for reply in replies {
                         var response = next
-                        _ = response.resolve(reply, player: future.player, canSpawn:!useSkills)
-                        let value = response.value(for: player, terminal: !response.hasBothColors || !response.stones.contains(0), mobility: false)
+                        _ = response.resolve(reply, player: future.player, canSpawn:false)
+                        var afterReply = future
+                        _ = afterReply.finish(reply,on:response)
+                        let value = response.value(for: player, terminal:afterReply.finished, mobility:false)
                         worst = future.player == player ? max(worst,value) : min(worst,value)
                     }
                     score = score / 3 + worst
@@ -761,7 +774,8 @@ struct TurnState: Codable {
 }
 
 enum Level: String, Codable, CaseIterable {
-    case easy = "やさしい", normal = "ふつう", hard = "強い", local = "ふたり"
+    case easy = "やさしい", normal = "ふつう", hard = "強い", ultra = "ウルトラ", local = "ふたり"
+    var boardSize: Int { self == .ultra ? 7 : 6 }
 }
 
 struct DrawStream: Codable, Equatable {
@@ -833,7 +847,7 @@ struct Record: Codable {
     private var targetedNext: Bool?
     private var standaloneNext: Bool?
     var initialBoard: Board {
-        var b = Board(seed:seed)
+        var b = Board(seed:seed,size:level.boardSize)
         b.oldLinks = standaloneNext != true
         b.directNext = b.oldLinks || targetedNext == true
         return b
@@ -896,27 +910,40 @@ struct Record: Codable {
         self.seed = seed
     }
     var safeToReplay: Bool {
+        let size = level.boardSize
         let bounds = [edgeSpawnCount,classicItemCount,legacyTwinCount,oldDrawCount,previousOddsCount,beforeSecretCount,beforeNextCount]
         guard bounds.compactMap({ $0 }).allSatisfy({ (0...moves.count).contains($0) }) else { return false }
         return moves.allSatisfy { action in
             switch action {
-            case .link(let cell,let target): return (0..<36).contains(cell) && (0..<36).contains(target)
-            case .land(let i), .cast(let i): return (0..<36).contains(i)
-            case .slide(let s): return (0..<4).contains(s.edge) && (0..<6).contains(s.line)
+            case .link(let cell,let target): return (0..<(size*size)).contains(cell) && (0..<(size*size)).contains(target)
+            case .land(let i), .cast(let i): return (0..<(size*size)).contains(i)
+            case .slide(let s): return (0..<4).contains(s.edge) && (0..<size).contains(s.line)
             default: return false
             }
         }
     }
     func timeline() -> [Moment] {
+        checkedTimeline(validating:false) ?? []
+    }
+
+    func checkedTimeline(validating:Bool = true) -> [Moment]? {
+        guard safeToReplay else { return nil }
         var board = initialBoard, state = initialTurn
         var result = [Moment]()
         for (index, action) in moves.enumerated() {
+            // Contemporary records cannot bypass locks, skip NEXT targeting or continue after a win.
+            // Historical replays use the rules encoded by their migration offsets.
+            if validating && targetedNext == true {
+                guard state.accepts(action,on:board) else { return nil }
+                if case .land(let cell) = action, board.linkedLanding(cell,player:state.player) != nil { return nil }
+            }
             let player = state.player
             let frames = board.resolve(action,player:player,legacySpawn:index < (edgeSpawnCount ?? moves.count),classicItems:index < (classicItemCount ?? moves.count),legacyTwin:index < (legacyTwinCount ?? moves.count),legacyDraw:index < (oldDrawCount ?? moves.count),
                                        previousOdds:index < (previousOddsCount ?? moves.count),
                                        beforeSecret:index < (beforeSecretCount ?? moves.count),
                                        legacyRules:index < (beforeNextCount ?? moves.count),historicalCast:true)
-            _ = state.finish(action,on:board,hasRecordedNext:index + 1 < moves.count)
+            guard !frames.isEmpty else { return nil }
+            _ = state.finish(action,on:board,hasRecordedNext:targetedNext != true && index + 1 < moves.count)
             result.append(Moment(player:player,frames:frames,after:state))
         }
         return result
@@ -980,11 +1007,9 @@ struct Stats: Codable {
 struct Archive: Codable {
     static let replayLimit = 3
     static func restore(_ data:Data) -> Archive? {
-        guard let archive = try? JSONDecoder().decode(Self.self,from:data),
-              archive.active.safeToReplay, archive.recent.allSatisfy({ $0.safeToReplay }) else { return nil }
+        guard let archive = try? JSONDecoder().decode(Self.self,from:data) else { return nil }
         for record in [archive.active] + archive.recent {
-            let history = record.timeline()
-            if history.contains(where:{ $0.frames.isEmpty }) { return nil }
+            guard let history = record.checkedTimeline() else { return nil }
             if let cell = record.pendingLanding {
                 let state = history.last?.after ?? record.initialTurn
                 let board = history.last?.frames.last?.after ?? record.initialBoard
@@ -994,6 +1019,8 @@ struct Archive: Codable {
         return archive
     }
 
+    var ultraUnlocked: Bool { (stats[Level.hard.rawValue]?.wins ?? 0) > 0 }
+    var cpuLevels: [Level] { ultraUnlocked ? [.easy,.normal,.hard,.ultra] : [.easy,.normal,.hard] }
     var active = Record(.normal)
     var stats: [String:Stats] = [:]
     var recent: [Record] = []
@@ -1072,6 +1099,7 @@ struct Archive: Codable {
     }
 
     mutating func complete(_ board:Board, best:Int, at date:Date? = Date()) {
+        guard active.completedAt == nil, recent.first?.seed != active.seed else { return }
         active.completedAt = date
         let key = active.level.rawValue
         var row = stats[key] ?? Stats()
@@ -1089,6 +1117,8 @@ struct Archive: Codable {
 struct Comeback {
     let board: Board
     let solution: Action
+
+    static let shiftPractice = build(seed:93,plain:true)
 
     static func build(seed: UInt64, plain: Bool = false) -> Comeback? {
         var stream = DrawStream(value: seed)
@@ -1437,7 +1467,8 @@ extension Moment {
     }
 
     var moveLabel: String {
-        func cell(_ n:Int) -> String { "\(n/6+1)行\(n%6+1)列" }
+        let size = frames.first?.before.size ?? 6
+        func cell(_ n:Int) -> String { "\(n/size+1)行\(n%size+1)列" }
         let side = player == 1 ? "黒" : "白"
         let move: String
         switch frames.first?.action {

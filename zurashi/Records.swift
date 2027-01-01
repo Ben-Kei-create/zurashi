@@ -69,6 +69,7 @@ private struct DiscoveryStrip: View {
 }
 
 struct FinishPanel: View {
+    let ultraJustUnlocked:Bool
     let known: Set<Item>, linked: Set<Item>
     let record: Record
     let board: Board
@@ -110,8 +111,16 @@ struct FinishPanel: View {
                     }
                 }
             Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
-            Text(board.endReason).font(.lubri(17)).foregroundStyle(ivory)
+            let wildCount = board.stones.filter { $0 == Board.wild }.count
+            Text(board.endReason + (wildCount == 0 ? "" : "  ・  虹駒\(wildCount)枚は得点外"))
+                .font(.lubri(17)).foregroundStyle(ivory).multilineTextAlignment(.center)
                 .accessibilityIdentifier("endReason")
+            if ultraJustUnlocked {
+                Label("ウルトラ解放  ・  CPU対戦で7×7に挑戦",systemImage:"lock.open.fill")
+                    .font(.lubri(17)).foregroundStyle(neon)
+                    .padding(.horizontal,12).padding(.vertical,7)
+                    .background(neon.opacity(0.12),in:Capsule())
+            }
             if gaps.count > 1 { LeadGraph(gaps:gaps,featuredTurn:featuredTurn) }
             Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if record.level != .local { Text(record.sideLabel).font(.lubri(16)).foregroundStyle(ivory) }

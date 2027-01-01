@@ -119,9 +119,9 @@ import UserMessagingPlatform
         ConsentInformation.shared.requestConsentInfoUpdate(with: RequestParameters()) { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
-                consentUpdated = error == nil
-                privacyRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
-                if consentUpdated { preload() }
+                self.consentUpdated = error == nil
+                self.privacyRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+                if self.consentUpdated { self.preload() }
             }
         }
     }
