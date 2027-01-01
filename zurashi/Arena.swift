@@ -15,6 +15,7 @@ struct Arena: View {
     var release: (Double) -> Void = { _ in }
     var carry = 0.0
     var appearance = MissionAppearance.standard
+    var localStyle: LocalMatchStyle? = nil
     @State private var drag = 0.0
     let play:(Action)->Void
     @State private var info: Int?
@@ -364,8 +365,9 @@ struct Arena: View {
         c.fill(Path(ellipseIn:CGRect(x:-43,y:-14,width:86,height:57)),with:.color(ink.opacity(0.65)))
         if stone == Board.wild { Item.rainbow.drawBadge(c,at:.zero,scale:1.12,monoWild:appearance.monoWild) }
         else {
-            MissionArt.drawPiece(c,player:stone,appearance:appearance)
-            if stone == 1 && appearance.piece == "piece.original" {
+            let style = localStyle?.appearance(for:stone) ?? appearance
+            MissionArt.drawPiece(c,player:stone,appearance:style)
+            if stone == 1 && style.piece == "piece.original" {
                 c.stroke(Path(ellipseIn:CGRect(x:-40,y:-33,width:80,height:44)),
                          with:.color(ivory.opacity(0.55)),lineWidth:1.8)
             }
@@ -509,7 +511,8 @@ extension Item {
         switch self {
         case .gameChanger: return Image(systemName:"hurricane")
         case .relay: return Image("PowerRight")
-        case .rainbow: return piece(-1)
+        case .rainbow,.whiteDrop: return piece(-1)
+        case .blackDrop: return piece(1)
         case .twin: return Image("PowerTwin")
         case .steal: return Image("PowerSteal")
         case .lift: return Image("PowerLift")

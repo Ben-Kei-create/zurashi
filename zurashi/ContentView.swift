@@ -60,6 +60,8 @@ private struct MatchScreen: View {
     @State private var choosingCPU = false
     @State private var choosingLocal = false
     @State private var localWhiteFirst = false
+    @AppStorage("localLayout") private var localLayout: LocalLayout = .sideBySide
+    @State private var localCustomizationSide: LocalPlayer?
     @AppStorage("humanWhite") private var humanWhite = false
     @State private var confirmRefresh = false
     @State private var showRules = false
@@ -73,7 +75,9 @@ private struct MatchScreen: View {
     @State private var showArcade = false
     @AppStorage("mission.v1") private var missionData = Data()
     @AppStorage("challenge.v1") private var legacyChallengeData = Data()
-    private var appearance: MissionAppearance { MissionProgress.load(missionData,legacy:legacyChallengeData).appearance }
+    private var missionProgress: MissionProgress { MissionProgress.load(missionData,legacy:legacyChallengeData) }
+    private var appearance: MissionAppearance { missionProgress.appearance }
+    private var tableAppearance: MissionAppearance { archive.active.localStyle?.appearance(for:turn) ?? appearance }
     @State private var linkOrigin: Board?
     private var casting: Bool { archive.active.pendingLanding != nil && !busy }
     private var castTargets: [Int] {
@@ -157,6 +161,11 @@ private struct MatchScreen: View {
         .sheet(isPresented:$showArcade) {
             NavigationStack {
                 MiniArcadeView().toolbar { Button("閉じる") { showArcade = false } }
+            }.tint(neon)
+        }
+        .sheet(item:$localCustomizationSide) { side in
+            NavigationStack {
+                MissionCustomization(localSide:side).toolbar { Button("閉じる") { localCustomizationSide = nil } }
             }.tint(neon)
         }
         .sheet(isPresented:$showMissions) {
@@ -387,11 +396,14 @@ private struct MatchScreen: View {
                         }
                     }
                 }
+                if choosingLocal {
+                    localSetup
+                }
                 boardOptions
-                if !classic && !appearance.skillOdds.isStandard {
+                if !choosingLocal && !classic && !appearance.skillOdds.isStandard {
                     VStack(alignment:.leading,spacing:4) {
                         Text("駒の効果・両者共通").font(.lubri(16)).foregroundStyle(neon)
-                        Text(appearance.skillOdds.effects.map(\.label).joined(separator:"  /  "))
+                        Text(appearance.skillOdds.labels.joined(separator:"  /  "))
                             .font(.caption).foregroundStyle(ivory).fixedSize(horizontal:false,vertical:true)
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
@@ -400,7 +412,7 @@ private struct MatchScreen: View {
                 .animation(guideFade(reduced),value:selectedSize)
             Button {
                 guard [6,8].contains(selectedSize), selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
-                if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift) }
+                if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift,layout:localLayout) }
                 else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic,classicShift:classicShift) }
             } label: {
                 Label("スタート",systemImage:"play.fill")
@@ -412,6 +424,34 @@ private struct MatchScreen: View {
             Button { choosingCPU = false; choosingLocal = false } label: {
                 Label("モード選択に戻る",systemImage:"chevron.left").frame(minHeight:44)
             }
+        }
+    }
+    private var localSetup: some View {
+        VStack(alignment:.leading,spacing:7) {
+            Text("対戦スタイル")
+            HStack(spacing:6) {
+                ForEach(LocalLayout.allCases,id:\.self) { style in
+                    setupOption(style.title,selected:localLayout == style) { localLayout = style }
+                }
+            }
+            HStack(spacing:6) {
+                ForEach(LocalPlayer.allCases) { side in
+                    let look = missionProgress.appearance(for:side)
+                    Button { localCustomizationSide = side } label: {
+                        VStack(spacing:4) {
+                            HStack(spacing:4) {
+                                MissionPiece(player:side.color,appearance:look).frame(width:36,height:30)
+                                Text(side.title + "のカスタム").font(.lubri(14))
+                            }
+                            Text(look.skillOdds.labels.isEmpty ? "補正なし" : look.skillOdds.labels.joined(separator:" / "))
+                                .font(.caption2).lineLimit(2).minimumScaleFactor(0.8)
+                        }.frame(maxWidth:.infinity,minHeight:70)
+                            .background(cocoa,in:RoundedRectangle(cornerRadius:12))
+                    }.buttonStyle(.plain)
+                }
+            }
+            Text("両者の装備による出現率を平均し、同じ盤面に反映します。")
+                .font(.caption).foregroundStyle(ivory.opacity(0.8))
         }
     }
     private func resumeMatch() {
@@ -450,7 +490,7 @@ private struct MatchScreen: View {
         let previous = archive.active
         reset(previous.level,whiteFirst:previous.startsWhite,asWhite:previous.playsWhite,
               size:previous.boardSize == 7 ? 8 : previous.boardSize,
-              classic:previous.classic,classicShift:previous.classicShift)
+              classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout)
     }
     private var table: some View {
         GeometryReader { geo in
@@ -463,7 +503,13 @@ private struct MatchScreen: View {
                         .animation(reduced ? nil : .easeInOut(duration:0.36),value:turn)
                         .allowsHitTesting(false)
                 }
-                game(w,height:geo.size.height).allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
+                Group {
+                    if level == .local && archive.active.localLayout == .faceToFace {
+                        faceToFaceGame(min(geo.size.width*0.98,max(150,geo.size.height-224),680))
+                    } else {
+                        game(w,height:geo.size.height)
+                    }
+                }.allowsHitTesting(!turns.finished).accessibilityHidden(turns.finished)
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     ScrollView {
@@ -476,6 +522,39 @@ private struct MatchScreen: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
+    }
+    private func faceToFaceGame(_ w:CGFloat) -> some View {
+        VStack(spacing:4) {
+            faceToFacePanel(-1,w).rotationEffect(.degrees(180))
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,
+                  guides:assisted && !casting,expanded:!assisted,castCells:castTargets,
+                  appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
+                .frame(width:w,height:w)
+            faceToFacePanel(1,w)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private func faceToFacePanel(_ player:Int,_ w:CGFloat) -> some View {
+        let active = turn == player
+        return HStack(spacing:8) {
+            score(player,w)
+            VStack(spacing:3) {
+                Text(active ? (busy ? "処理中" : "あなたの手番") : "相手の手番")
+                    .font(.lubri(14)).foregroundStyle(active ? neon : ivory.opacity(0.65))
+                Text(active ? (playback.tip?.detail ?? hint) : board.allowsShift ? "ズラし残り \(max(0,TurnState.limit-turns.streak))回" : "クラシック")
+                    .font(.caption2).lineLimit(2).minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
+                HStack(spacing:8) {
+                    Button { guides.toggle() } label: {
+                        Image(systemName:assisted ? "eye.fill" : "eye.slash")
+                            .frame(minWidth:44,minHeight:44)
+                    }.accessibilityLabel("アシスト")
+                    Button { menu = true } label: {
+                        Image(systemName:"pause.fill").frame(minWidth:44,minHeight:44)
+                    }.accessibilityLabel("設定").disabled(busy)
+                }.buttonStyle(.plain)
+            }.frame(maxWidth:.infinity)
+            if !board.classic { nextBox(w*0.65) }
+        }.frame(width:w,height:100)
     }
     func game(_ w:CGFloat,height:CGFloat) -> some View {
         // Reserve the actual fixed heights first. Keep half of the surplus above
@@ -526,7 +605,7 @@ private struct MatchScreen: View {
                 }
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:castTargets,appearance:appearance,play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:castTargets,appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
                 .frame(width:w,height:w)
             Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack(spacing:w*0.03) {
@@ -593,7 +672,12 @@ private struct MatchScreen: View {
                 if hidden {
                     Text("？").font(.lubri(w*0.105)).frame(height:w*0.155)
                 } else {
-                    skill.badge(appearance:appearance).frame(width:w*0.155,height:w*0.155)
+                    if let drop = skill.dropColor {
+                        MissionPiece(player:drop,appearance:archive.active.localStyle?.appearance(for:drop) ?? appearance)
+                            .frame(width:w*0.155,height:w*0.155)
+                    } else {
+                        skill.badge(appearance:tableAppearance).frame(width:w*0.155,height:w*0.155)
+                    }
                 }
             }.lineLimit(1).minimumScaleFactor(0.68)
                 .foregroundStyle(usingPreview ? ink : ivory)
@@ -610,7 +694,7 @@ private struct MatchScreen: View {
         let active = turn == p
         let count = board.count(p)
         return HStack(spacing:w*0.02) {
-            MissionPiece(player:p,appearance:appearance).frame(width:w*0.109)
+            MissionPiece(player:p,appearance:archive.active.localStyle?.appearance(for:p) ?? appearance).frame(width:w*0.109)
             VStack(alignment:.leading,spacing:0) {
                 Text(level == .local ? (p == 1 ? "BLACK" : "WHITE") : (archive.active.isCPU(p) ? "CPU" : "あなた")).tracking(0.8)
                     .font(.lubri(w*0.032))
@@ -672,7 +756,7 @@ private struct MatchScreen: View {
                     }
                     NavigationLink("遊び方") { rules }
                 }
-                MissionLinks(showMission:atTitle)
+                MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local)
                 preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
@@ -730,7 +814,7 @@ private struct MatchScreen: View {
             return
         }
         #endif
-        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift)
+        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout)
     }
     @discardableResult func save() -> Bool {
         guard let data = try? JSONEncoder().encode(archive) else {
@@ -741,13 +825,14 @@ private struct MatchScreen: View {
         storage = data
         return true
     }
-    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool, classicShift:Bool = false) {
+    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool, classicShift:Bool = false, layout:LocalLayout = .sideBySide) {
         playback.explain(nil)
         menu = false
         linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
-        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds)
+        let localStyle = l == .local ? LocalMatchStyle(layout:layout,black:missionProgress.appearance(for:.black),white:missionProgress.appearance(for:.white)) : nil
+        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds,localStyle:localStyle)
         playback.board = archive.active.initialBoard
         turns = archive.active.initialTurn
         best = 0
@@ -858,6 +943,7 @@ private struct MatchScreen: View {
 
 private struct MissionLinks: View {
     let showMission: Bool
+    var localMatch = false
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
@@ -874,6 +960,11 @@ private struct MissionLinks: View {
                     }
                 }
             }
+            if localMatch {
+                ForEach(LocalPlayer.allCases) { side in
+                    NavigationLink(side.title + "のカスタマイズ") { MissionCustomization(localSide:side) }
+                }
+            } else {
             NavigationLink {
                 MissionCustomization()
             } label: {
@@ -883,6 +974,7 @@ private struct MissionLinks: View {
                     Text("\(MissionReward.unlocked(after:progress.count).count) / \(MissionReward.catalog.count)")
                         .font(.caption).foregroundStyle(neon)
                 }
+            }
             }
         }
     }
@@ -942,9 +1034,11 @@ private struct MissionScreen: View {
 }
 
 private struct MissionCustomization: View {
+    var localSide:LocalPlayer? = nil
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
+    private var selectedAppearance:MissionAppearance { progress.appearance(for:localSide) }
     private var previewBoard: Board {
         var board = Board(seed:1)
         if let index = board.stones.indices.first(where:{ board.stones[$0] == 0 && board.items[$0] == nil }) {
@@ -958,25 +1052,32 @@ private struct MissionCustomization: View {
                 let board = previewBoard
                 let state = TurnState()
                 VStack(spacing:4) {
-                    Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
+                    Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:selectedAppearance,play:{_ in})
                         .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
                         .allowsHitTesting(false).accessibilityHidden(true)
                     Text("側面・表面色・柄は独立。駒の効果は次の対局から、両者が使える共有スキルの出現率に反映。").font(.caption)
                 }.frame(maxWidth:.infinity)
             }
             Section("共有スキル出現率") {
-                if progress.appearance.skillOdds.isStandard {
+                if selectedAppearance.skillOdds.isStandard {
                     Text("標準の出現率").font(.caption)
                 } else {
-                    ForEach(progress.appearance.skillOdds.effects,id:\.family) { effect in
+                    ForEach(selectedAppearance.skillOdds.effects,id:\.family) { effect in
                         HStack {
                             Text(effect.label).foregroundStyle(neon)
                             Spacer()
-                            Text(progress.appearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
+                            Text(selectedAppearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
                         }
                     }
                 }
-                Text("＋% は元の出現率に対する上昇率。増えた分は他の種類の出現率から差し引きます。CPU・相手も利用できます。ミッションとクラシックには反映されません。")
+                if selectedAppearance.skillOdds.stoneDrops > 0 {
+                    HStack {
+                        Text("白黒駒出現").foregroundStyle(neon)
+                        Spacer()
+                        Text(selectedAppearance.skillOdds.rateLabel(.stone)).font(.caption.monospacedDigit())
+                    }
+                }
+                Text("＋% は元の出現率に対する上昇率。同系統は合算・上限+160%。白黒駒出現は合計確率（黒白は半々）。増えた分は他の種類から差し引きます。ミッション・クラシック対象外。2Pでは両者の設定を平均します。")
                     .font(.caption).foregroundStyle(ivory.opacity(0.8))
             }
             ForEach(MissionCategory.allCases,id:\.self) { category in
@@ -991,17 +1092,17 @@ private struct MissionCustomization: View {
                 }
             }
         }.scrollContentBackground(.hidden).background { Paper() }.foregroundStyle(ivory)
-            .navigationTitle("カスタマイズ").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(localSide.map { $0.title + "のカスタマイズ" } ?? "カスタマイズ").navigationBarTitleDisplayMode(.inline)
     }
     private func rewardButton(_ reward:MissionReward) -> some View {
         let unlocked = progress.isUnlocked(reward)
-        let selected = progress.appearance.value(reward.category) == reward.id
+        let selected = selectedAppearance.value(reward.category) == reward.id
         let hidden = reward.isSecret && !unlocked
-        var preview = progress.appearance
+        var preview = selectedAppearance
         preview.apply(reward)
         return Button {
             var next = progress
-            guard next.select(reward), let encoded = try? JSONEncoder().encode(next) else { return }
+            guard next.select(reward,for:localSide), let encoded = try? JSONEncoder().encode(next) else { return }
             data = encoded
         } label: {
             VStack(spacing:6) {
@@ -1015,8 +1116,8 @@ private struct MissionCustomization: View {
                     MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
                     Text(reward.name).font(.lubri(15)).foregroundStyle(reward.isSecret ? neon : ivory).lineLimit(1)
                 }
-                if !hidden, let bonus = reward.bonus {
-                    Text(bonus.label).font(.system(size:10,weight:.bold)).foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
+                if !hidden, let label = reward.effectLabel {
+                    Text(label).font(.system(size:10,weight:.bold)).foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
                 } else {
                     Text(hidden ? "？" : "補正なし").font(.system(size:10)).foregroundStyle(ivory.opacity(0.65))
                 }

@@ -39,6 +39,7 @@ enum Item: String, CaseIterable, Codable {
 
     case allUp = "全体・上", allDown = "全体・下", allLeft = "全体・左", allRight = "全体・右"
     case erase = "−3", rainbow = "虹駒"
+    case blackDrop = "黒駒", whiteDrop = "白駒"
 
     case diagonal = "斜め分身"
     case pairX = "横分身"
@@ -321,7 +322,8 @@ enum Item: String, CaseIterable, Codable {
         return table
     }()
     var isCollectible: Bool { self == .gameChanger || isPayload }
-    var isPayload: Bool { self != .gameChanger && self != .rainbow && self != .relay && !isNext }
+    var isPayload: Bool { self != .gameChanger && self != .rainbow && self != .relay && dropColor == nil && !isNext }
+    var dropColor: Int? { self == .blackDrop ? 1 : self == .whiteDrop ? -1 : nil }
     static func visibleCatalog(known:Set<Item>) -> [Item] {
         rankedCatalog.filter { $0 != .secret || known.contains(.secret) } + (known.contains(.gameChanger) ? [.gameChanger] : [])
     }
@@ -405,6 +407,7 @@ enum Item: String, CaseIterable, Codable {
         case .relay: return "ここに置き、自分の石を選んで右下のスキルを発動。虹駒とNEXTは対象外"
         case .erase: return "相手の石をランダムに最大3枚消す"
         case .rainbow: return "両色の挟む端に使える。得点・生存には含まない"
+        case .blackDrop,.whiteDrop: return "ズラした列の空きに" + (self == .blackDrop ? "黒" : "白") + "の駒が直接出現。得点に加わるが、出現時は反転しない。"
         case .twin: return "上下左右の空きマスに自分の石を作る"
         case .down: return "縦一列を下に1マス動かす"
         case .left: return "横一列を左に1マス動かす"
@@ -461,7 +464,7 @@ struct Frame {
 // Each bucket is exclusive. The rare bucket intentionally contains the
 // lowest-frequency powerful skills, including the two one-ticket secrets.
 enum SkillFamily: String, CaseIterable, Codable {
-    case growth, shift, sweep, claim, removal, next, rainbow, rare
+    case growth, shift, sweep, claim, removal, next, rainbow, rare, stone
     var title: String {
         switch self {
         case .growth: return "分身"
@@ -472,6 +475,7 @@ enum SkillFamily: String, CaseIterable, Codable {
         case .next: return "NEXT"
         case .rainbow: return "虹駒"
         case .rare: return "希少スキル"
+        case .stone: return "白黒駒出現"
         }
     }
     static func of(_ item:Item) -> Self {
@@ -479,6 +483,7 @@ enum SkillFamily: String, CaseIterable, Codable {
         case .gameChanger,.secret,.corners,.ring,.border,.halo,.heart,.fortress,.bishop,.rook,.nova: return .rare
         case .relay: return .next
         case .rainbow: return .rainbow
+        case .blackDrop,.whiteDrop: return .stone
         case .allUp,.allDown,.allLeft,.allRight: return .sweep
         case .lift,.down,.left,.right: return .shift
         case .erase,.blast,.xBlast,.rowBlast,.colBlast,.knightBlast: return .removal
@@ -498,7 +503,11 @@ struct SkillBonus: Equatable {
 // modifiers (not cosmetic IDs) preserves existing save and replay semantics.
 struct SkillOdds: Codable, Equatable {
     private var bonuses: [String:Int] = [:]
-    init(_ effects:[SkillBonus] = []) {
+    private var dropPercent: Int?
+    private var secondBonuses: [String:Int]?
+    private var secondDropPercent: Int?
+    init(_ effects:[SkillBonus] = [],stoneDrops:Int = 0) {
+        dropPercent = stoneDrops > 0 ? stoneDrops : nil
         for effect in effects {
             bonuses[effect.family.rawValue,default:0] += effect.percent
         }
@@ -509,29 +518,59 @@ struct SkillOdds: Codable, Equatable {
             return percent == 0 ? nil : SkillBonus(family:family,percent:percent)
         }
     }
-    var isStandard: Bool { effects.isEmpty }
+    var stoneDrops: Int { min(15,max(0,dropPercent ?? 0)) }
+    var isStandard: Bool {
+        effects.isEmpty && stoneDrops == 0 && (secondBonuses?.values.allSatisfy { $0 == 0 } ?? true) && (secondDropPercent ?? 0) == 0
+    }
+    var labels: [String] { effects.map(\.label) + (stoneDrops > 0 ? ["白黒駒出現 \(stoneDrops)%"] : []) }
+    static func shared(_ black:Self,_ white:Self) -> Self {
+        var combined = black
+        combined.secondBonuses = white.bonuses
+        combined.secondDropPercent = white.dropPercent
+        return combined
+    }
     // Increase the chosen group's real probability by its stated relative %
     // (e.g. NEXT 5% +50% = 7.5%). Fund increases by reducing only the
     // other buckets proportionally. Keep 100x resolution for one-ticket items.
-    var table: [(item:Item,weight:Int)] {
+    private var individualTable: [(item:Item,weight:Int)] {
         let changes = Dictionary(uniqueKeysWithValues:effects.map { ($0.family,$0.percent) })
-        guard !changes.isEmpty else { return Item.odds }
+        guard !changes.isEmpty || stoneDrops > 0 else { return Item.odds.map { ($0.item,$0.weight*100) } }
         let total = Item.ticketCount * 100
+        let dropWeight = total * stoneDrops / 100
         let source = Item.odds.map { ($0.item,$0.weight,changes[SkillFamily.of($0.item)] ?? 0) }
         let boosted = source.reduce(0) { $0 + ($1.2 > 0 ? $1.1 * (100 + $1.2) : 0) }
         let neutral = source.reduce(0) { $0 + ($1.2 == 0 ? $1.1 : 0) }
         // Invalid/out-of-range saved loadouts must never starve ordinary deals.
-        guard neutral > 0, total - boosted >= neutral else { return Item.odds }
-        let remainder = total - boosted
+        guard neutral > 0, total - boosted - dropWeight >= neutral else { return Item.odds.map { ($0.item,$0.weight*100) } }
+        let remainder = total - boosted - dropWeight
         var previous = 0
         var cumulative = 0
-        return source.map { item,weight,boost in
+        var result: [(item:Item,weight:Int)] = source.map { item,weight,boost in
             if boost > 0 { return (item,weight * (100 + boost)) }
             cumulative += weight
             let next = cumulative * remainder / neutral
             let assigned = next - previous
             previous = next
             return (item,assigned)
+        }
+        if dropWeight > 0 { result += [(.blackDrop,dropWeight/2),(.whiteDrop,dropWeight/2)] }
+        return result
+    }
+    var table: [(item:Item,weight:Int)] {
+        if isStandard { return Item.odds }
+        let first = individualTable
+        guard let secondBonuses else { return first }
+        var second = Self()
+        second.bonuses = secondBonuses
+        second.dropPercent = secondDropPercent
+        let other = second.individualTable
+        // Equal contribution from each player keeps the shared pool symmetric.
+        let keys = Item.odds.map(\.item) + [.blackDrop,.whiteDrop]
+        let lhs = Dictionary(uniqueKeysWithValues:first.map { ($0.item,$0.weight) })
+        let rhs = Dictionary(uniqueKeysWithValues:other.map { ($0.item,$0.weight) })
+        return keys.compactMap { item in
+            let weight = lhs[item,default:0] + rhs[item,default:0]
+            return weight > 0 ? (item,weight) : nil
         }
     }
     func probability(_ family:SkillFamily) -> Double {
@@ -592,6 +631,9 @@ struct Board: Codable, Equatable {
     }
     static let wild = 2
     func token(at i:Int) -> Item? { stones[i] == Self.wild ? .rainbow : items[i] }
+    func dealToken(at i:Int) -> Item? {
+        token(at:i) ?? (stones[i] == 1 ? .blackDrop : stones[i] == -1 ? .whiteDrop : nil)
+    }
     var hasBothColors: Bool { stones.contains(1) && stones.contains(-1) }
     func count(_ player:Int) -> Int { stones.filter{$0 == player}.count }
     func captures(_ i:Int,_ player:Int) -> [Int] {
@@ -758,6 +800,7 @@ struct Board: Codable, Equatable {
                 guard stones[i] == 0 && items[i] == nil else { continue }
                 let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals,skillOdds:skillOdds)
                 if token == .rainbow { stones[i] = Self.wild }
+                else if let color = token.dropColor { stones[i] = color }
                 else { items[i] = token }
             case .trigger(let i,let item):
                 switch item {
@@ -1068,6 +1111,8 @@ struct Record: Codable {
     private var classicMode:Bool?
     private var classicShiftMode:Bool?
     private(set) var skillOdds:SkillOdds?
+    private(set) var localStyle:LocalMatchStyle?
+    var localLayout:LocalLayout { localStyle?.layout ?? .sideBySide }
     var classic:Bool { classicMode == true }
     var classicShift:Bool { classic && classicShiftMode == true }
     var boardSize:Int { chosenSize ?? level.legacySize }
@@ -1127,8 +1172,10 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil) {
-        self.skillOdds = classic || skillOdds?.isStandard != false ? nil : skillOdds
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil, localStyle:LocalMatchStyle? = nil) {
+        self.localStyle = level == .local ? localStyle : nil
+        let chosenOdds = self.localStyle?.odds ?? skillOdds
+        self.skillOdds = classic || chosenOdds?.isStandard != false ? nil : chosenOdds
         classicMode = classic ? true : nil
         classicShiftMode = classic && classicShift ? true : nil
         chosenSize = classic ? 8 : (size ?? (level == .ultra ? 8 : 6))
@@ -1961,7 +2008,6 @@ struct MissionReward: Identifiable, Equatable {
         case "piece.obsidian": return SkillBonus(family:.removal,percent:15)
         case "piece.ceramic": return SkillBonus(family:.growth,percent:20)
         case "piece.metal": return SkillBonus(family:.sweep,percent:35)
-        case "piece.wood": return SkillBonus(family:.shift,percent:25)
         case "piece.crystal": return SkillBonus(family:.rare,percent:90)
         case "piece.secret.raijin": return SkillBonus(family:.claim,percent:35)
         case "piece.secret.fujin": return SkillBonus(family:.sweep,percent:50)
@@ -1975,7 +2021,6 @@ struct MissionReward: Identifiable, Equatable {
         case "face.plum": return SkillBonus(family:.rare,percent:25)
         case "facePattern.sun": return SkillBonus(family:.claim,percent:8)
         case "facePattern.waves": return SkillBonus(family:.sweep,percent:10)
-        case "facePattern.checker": return SkillBonus(family:.growth,percent:12)
         case "facePattern.swirl": return SkillBonus(family:.shift,percent:15)
         case "facePattern.fuji": return SkillBonus(family:.rare,percent:30)
         case "facePattern.moon": return SkillBonus(family:.next,percent:25)
@@ -1983,6 +2028,14 @@ struct MissionReward: Identifiable, Equatable {
         default: return nil
         }
     }
+    var stoneDropPercent:Int {
+        switch id {
+        case "piece.wood": return 8
+        case "facePattern.checker": return 4
+        default: return 0
+        }
+    }
+    var effectLabel:String? { bonus?.label ?? (stoneDropPercent > 0 ? "白黒駒出現 \(stoneDropPercent)%" : nil) }
     var isSecret: Bool { id.hasPrefix("piece.secret.") }
     func displayName(unlocked:Bool) -> String {
         isSecret && !unlocked ? "シークレット駒" : name
@@ -2036,7 +2089,7 @@ struct MissionReward: Identifiable, Equatable {
     static func unlocked(after count:Int) -> [Self] { catalog.filter { $0.required <= count } }
 }
 
-struct MissionAppearance: Equatable {
+struct MissionAppearance: Codable, Equatable {
     var color = "color.original"
     var piece = "piece.original"
     var faceColor = "face.original"
@@ -2046,7 +2099,8 @@ struct MissionAppearance: Equatable {
     var rainbow = "rainbow.original"
     var monoWild: Bool { rainbow == "rainbow.mono" }
     var skillOdds: SkillOdds {
-        SkillOdds(MissionReward.catalog.filter { value($0.category) == $0.id }.compactMap(\.bonus))
+        let selected = MissionReward.catalog.filter { value($0.category) == $0.id }
+        return SkillOdds(selected.compactMap(\.bonus),stoneDrops:selected.reduce(0) { $0 + $1.stoneDropPercent })
     }
     static let standard = Self()
     func value(_ category:MissionCategory) -> String {
@@ -2072,9 +2126,27 @@ struct MissionAppearance: Equatable {
         }
     }
 }
+enum LocalPlayer: String, CaseIterable, Codable, Identifiable {
+    case black, white
+    var id:String { rawValue }
+    var title:String { self == .black ? "黒" : "白" }
+    var color:Int { self == .black ? 1 : -1 }
+}
+enum LocalLayout: String, CaseIterable, Codable {
+    case sideBySide, faceToFace
+    var title:String { self == .sideBySide ? "隣で対戦" : "向かい合って対戦" }
+}
+struct LocalMatchStyle: Codable, Equatable {
+    let layout:LocalLayout
+    let black:MissionAppearance
+    let white:MissionAppearance
+    func appearance(for player:Int) -> MissionAppearance { player == 1 ? black : white }
+    var odds:SkillOdds { .shared(black.skillOdds,white.skillOdds) }
+}
 struct MissionProgress: Codable, Equatable {
     private(set) var clearedCount = 0
     private var selected: [String:String] = [:]
+    private var localSelected: [String:[String:String]]?
     var count: Int { min(MissionCatalog.count,max(0,clearedCount)) }
     var nextIndex: Int? { count < MissionCatalog.count ? count : nil }
     func isCleared(_ index:Int) -> Bool { index >= 0 && index < count }
@@ -2090,14 +2162,22 @@ struct MissionProgress: Codable, Equatable {
         MissionReward.catalog.contains(reward) && count >= reward.required
     }
     @discardableResult
-    mutating func select(_ reward:MissionReward) -> Bool {
+    mutating func select(_ reward:MissionReward,for side:LocalPlayer? = nil) -> Bool {
         guard isUnlocked(reward) else { return false }
-        selected[reward.category.rawValue] = reward.id
+        if let side {
+            var all = localSelected ?? [:]
+            var choices = all[side.rawValue] ?? [:]
+            choices[reward.category.rawValue] = reward.id
+            all[side.rawValue] = choices
+            localSelected = all
+        } else { selected[reward.category.rawValue] = reward.id }
         return true
     }
-    var appearance: MissionAppearance {
+    var appearance: MissionAppearance { appearance(for:nil) }
+    func appearance(for side:LocalPlayer?) -> MissionAppearance {
+        let choices = side.map { localSelected?[$0.rawValue] ?? [:] } ?? selected
         var result = MissionAppearance.standard
-        for reward in MissionReward.unlocked(after:count) where selected[reward.category.rawValue] == reward.id {
+        for reward in MissionReward.unlocked(after:count) where choices[reward.category.rawValue] == reward.id {
             result.apply(reward)
         }
         return result
