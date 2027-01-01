@@ -36,6 +36,7 @@ final class Flow:XCTestCase {
         press("1P")
         press("モード選択に戻る")
         press("1P")
+        press("黒・先手")
         press("やさしい")
         press("スタート")
         let next = app.buttons["nextHelp"]
@@ -112,6 +113,8 @@ final class Flow:XCTestCase {
         app.launch()
         press("スタート")
         press("2P")
+        press("黒から")
+        press("スタート")
         sleep(1)
         press("操作ガイド")
         for _ in 0..<45 {
@@ -158,6 +161,25 @@ final class Flow:XCTestCase {
         XCTAssertFalse(app.buttons["強い"].exists)
         press("スタート")
         press("2P")
+        press("白から")
+        press("スタート")
         XCTAssertTrue(app.buttons["ふたり対戦"].waitForExistence(timeout:4))
+        XCTAssertTrue(app.staticTexts["白の手番"].waitForExistence(timeout:3))
+        press("メニュー")
+        press("タイトルに戻る")
+        press("スタート")
+        press("1P")
+        press("白・後手")
+        press("ふつう")
+        press("スタート")
+        let whiteTurn = app.staticTexts["白の手番"]
+        XCTAssertTrue(whiteTurn.waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["直前の一手を再生"].waitForExistence(timeout:5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(whiteTurn.waitForExistence(timeout:5))
+        press("直前の一手を再生")
+        press("棋譜")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "黒")).firstMatch.waitForExistence(timeout:3))
     }
 }

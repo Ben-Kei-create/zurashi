@@ -11,6 +11,7 @@ struct ScoreCard: View {
     let board:Board
     let best:Int
     let level:Level
+    let sideLabel:String
     var body:some View {
         VStack(spacing:16) {
             Wordmark().frame(width:248)
@@ -18,7 +19,7 @@ struct ScoreCard: View {
             Arena(board:board,frame:nil,progress:1,moves:[],slides:[],play:{_ in})
                 .frame(width:350,height:350)
             Text(best > 0 ? "\(level == .local ? "対局" : "あなた")最高 \(best) COMBO" : "点差 \(abs(board.count(1) - board.count(-1)))").font(.lubri(38)).italic().foregroundStyle(neon)
-            Text(level == .local ? "ふたり対戦" : "CPU  /  \(level.rawValue)").bold()
+            Text((level == .local ? "ふたり対戦" : "CPU・" + level.rawValue) + "  /  " + sideLabel).bold()
         }.font(.lubri(18)).foregroundStyle(ivory).padding(24).background(ink)
     }
 }
@@ -82,7 +83,7 @@ struct FinishPanel: View {
     @AppStorage("honor.selected") private var title = ""
     private var comeback: Bool { award?.hasPrefix("大逆転") == true }
     var body:some View {
-        let diff = board.count(1)-board.count(-1)
+        let diff = record.resultGap(board)
         let outcome = diff == 0 ? "DRAW" : record.level == .local ? (diff > 0 ? "BLACK WINS" : "WHITE WINS") : (diff > 0 ? "YOU WIN" : "YOU LOSE")
         VStack(spacing:14) {
             if let award {
@@ -111,6 +112,7 @@ struct FinishPanel: View {
                 .accessibilityIdentifier("endReason")
             if gaps.count > 1 { LeadGraph(gaps:gaps,featuredTurn:featuredTurn) }
             Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
+            if record.level != .local { Text(record.sideLabel).font(.lubri(16)).foregroundStyle(ivory) }
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
             }
@@ -141,12 +143,12 @@ struct FinishPanel: View {
             .onAppear {
                 award = record.victoryTitle()
                 let history = record.timeline()
-                featuredTurn = record.level.replayPeakIndex(in:history).map { $0 + 1 }
+                featuredTurn = record.peakIndex(in:history).map { $0 + 1 }
                 gaps = [0] + history.compactMap { $0.frames.last?.after.scoreGap }
                 DispatchQueue.main.async {
                     withAnimation(reduced ? nil : .spring(duration:0.44)){ appeared = true }
                 }
-                let renderer = ImageRenderer(content:ScoreCard(board:board,best:best,level:record.level))
+                let renderer = ImageRenderer(content:ScoreCard(board:board,best:best,level:record.level,sideLabel:record.sideLabel))
                 renderer.scale = 3
                 if let cg = renderer.cgImage { image = Image(decorative:cg,scale:3) }
             }
@@ -215,7 +217,7 @@ struct ReplayRow: View {
                 Button(action:showGame) {
                     VStack(alignment:.leading,spacing:4) {
                         Text(result).foregroundStyle(ivory)
-                        Text("\(record.level.rawValue)・\(record.moves.count)手").font(.lubri(15))
+                        Text("\(record.level.rawValue)・\(record.moves.count)手・\(record.sideLabel)").font(.lubri(15))
                         if let date = record.completedAt {
                             Text(date,format:.dateTime.year().month().day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)

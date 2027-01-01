@@ -682,7 +682,7 @@ extension Record {
         let history = timeline()
         guard let end = history.last?.frames.last?.after else { return nil }
         let winner = (end.count(1) - end.count(-1)).signum()
-        guard winner != 0, level.credits(winner) else { return nil }
+        guard winner != 0, !isCPU(winner) else { return nil }
         let gap = history.compactMap { $0.frames.last?.after }.map { $0.count(-winner) - $0.count(winner) }.max() ?? 0
         if gap >= 10 { return "大逆転勝利！  \(gap)点差から逆転" }
         if end.count(-winner) == 0 { return "完全勝利！" }
@@ -725,6 +725,22 @@ struct Record: Codable {
         b.oldLinks = standaloneNext != true
         return b
     }
+    // A missing choice is a pre-selection game. Local scores stay black-relative.
+    private var humanWhite: Bool?
+    var playsWhite: Bool { level != .local && humanWhite == true }
+    var humanSide: Int { playsWhite ? -1 : 1 }
+    func isCPU(_ side:Int) -> Bool { level != .local && side != humanSide }
+    func resultGap(_ board:Board) -> Int { board.scoreGap * humanSide }
+    var sideLabel: String {
+        if level == .local { return startsWhite ? "白先手" : "黒先手" }
+        return playsWhite ? "あなたは白・後手" : "あなたは黒・先手"
+    }
+    func personalBest(in history:[Moment]) -> Int {
+        level.highlight(in:history,human:humanSide)?.combo ?? 0
+    }
+    func peakIndex(in history:[Moment]) -> Int? {
+        level.replayPeakIndex(in:history,human:humanSide)
+    }
     private var whiteFirst: Bool?
     var startsWhite: Bool { level == .local && whiteFirst == true }
     var initialTurn: TurnState { TurnState(whiteFirst:startsWhite) }
@@ -751,8 +767,9 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false) {
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false) {
         standaloneNext = true
+        self.humanWhite = level != .local && humanWhite ? true : nil
         self.whiteFirst = level == .local && whiteFirst ? true : nil
         beforeNextCount = 0
         beforeSecretCount = 0
@@ -817,11 +834,11 @@ struct Moment {
 }
 
 extension Level {
-    func credits(_ player: Int) -> Bool { self == .local || player == 1 }
+    func credits(_ player: Int, human:Int = 1) -> Bool { self == .local || player == human }
 
     // Keep combo records independent from the choice of replay.
-    func replayPeakIndex(in history: [Moment]) -> Int? {
-        let eligible = history.indices.filter { credits(history[$0].player) }
+    func replayPeakIndex(in history: [Moment], human:Int = 1) -> Int? {
+        let eligible = history.indices.filter { credits(history[$0].player,human:human) }
         let reversals = eligible.filter { history[$0].comebackCaption != nil }
         if let best = reversals.max(by: { a,b in
             (history[a].gain,history[a].combo) < (history[b].gain,history[b].combo)
@@ -835,8 +852,8 @@ extension Level {
         replayPeakIndex(in:history).map { history[$0] }
     }
 
-    func highlight(in history: [Moment]) -> Moment? {
-        history.filter { credits($0.player) }.max {
+    func highlight(in history: [Moment], human:Int = 1) -> Moment? {
+        history.filter { credits($0.player,human:human) }.max {
             ($0.combo, $0.gain) < ($1.combo, $1.gain)
         }
     }
@@ -934,7 +951,7 @@ struct Archive: Codable {
         for level in Level.allCases where level != .local {
             guard var row = stats[level.rawValue] else { continue }
             row.best = recent.filter { $0.level == level }
-                .compactMap { level.highlight(in: $0.timeline())?.combo }.max() ?? 0
+                .map { $0.personalBest(in:$0.timeline()) }.max() ?? 0
             stats[level.rawValue] = row
         }
         personalBests = true
@@ -944,7 +961,7 @@ struct Archive: Codable {
         active.completedAt = date
         let key = active.level.rawValue
         var row = stats[key] ?? Stats()
-        let diff = board.count(1)-board.count(-1)
+        let diff = active.resultGap(board)
         if diff > 0 { row.wins += 1 }
         else if diff < 0 { row.losses += 1 }
         else { row.draws += 1 }

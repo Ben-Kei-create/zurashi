@@ -774,3 +774,53 @@ old31.active.moves = [first]
 old31.prepare()
 assert(old31.collection.contains(.secret) && old31.active.discoveries == nil)
 print("Per-match discoveries, separate NEXT entries, duplicate filtering and save migration OK")
+
+let white32 = Record(.normal,seed:321,humanWhite:true)
+assert(white32.playsWhite && white32.isCPU(1) && !white32.isCPU(-1))
+assert(white32.initialTurn.player == 1 && !white32.startsWhite)
+assert(white32.peakIndex(in:[reversal26,white28]) == 1)
+assert(white32.personalBest(in:[playerMoment,cpuMoment]) == cpuMoment.combo)
+let local32 = Record(.local,whiteFirst:true,humanWhite:true)
+assert(!local32.isCPU(1) && !local32.isCPU(-1) && local32.initialTurn.player == -1)
+assert(!local32.rematchStartsWhite && local32.humanSide == 1)
+let legacy32 = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(Record(.normal)))
+assert(!legacy32.playsWhite && legacy32.isCPU(-1))
+var stats32 = Archive()
+stats32.active = white32
+var result32 = Board(seed:1)
+result32.stones[0] = -1
+stats32.complete(result32,best:2)
+assert(stats32.stats[Level.normal.rawValue]?.wins == 1)
+result32.stones[0] = 1
+stats32.complete(result32,best:0)
+assert(stats32.stats[Level.normal.rawValue]?.losses == 1)
+for level in [Level.easy,.normal,.hard] {
+    var archive32 = Archive()
+    archive32.active = Record(level,seed:321,humanWhite:true)
+    var board32 = archive32.active.initialBoard
+    var turn32 = archive32.active.initialTurn
+    while !turn32.finished {
+        let step = turn32.computer(on:board32,level:level,useSkills:true)!
+        let move = turn32.preview(step,on:board32)!
+        archive32.recordMove(step,frames:move.frames)
+        board32 = move.frames.last!.after
+        turn32 = move.after
+        if archive32.active.moves.count == 1 {
+            let data = try JSONEncoder().encode(archive32)
+            archive32 = Archive.restore(data)!
+            assert(archive32.active.playsWhite && turn32.player == -1)
+        }
+    }
+    let history = archive32.active.timeline()
+    assert(history.first?.player == 1 && history.last?.frames.last?.after == board32)
+    let expected = history.filter { $0.player == -1 }.map(\.combo).max() ?? 0
+    assert(archive32.active.personalBest(in:history) == expected)
+    assert(history[archive32.active.peakIndex(in:history)!].player == -1)
+    assert((archive32.active.victoryTitle() != nil) == (board32.scoreGap < 0))
+    archive32.complete(board32,best:expected)
+    let saved = try JSONEncoder().encode(archive32)
+    let decoded = Archive.restore(saved)!
+    assert(decoded.recent[0].playsWhite)
+    assert(decoded.stats[level.rawValue]?.wins == (board32.scoreGap < 0 ? 1 : 0))
+}
+print("CPU black opening, white human results and highlights, restoration and local selection OK")
