@@ -29,14 +29,14 @@ private struct DiscoveryStrip: View {
     let known: Set<Item>, linked: Set<Item>
     let entries: [SkillDiscovery]
     var mastered = false
+    var accent:Color = neon
     @State private var selected: SkillDiscovery?
 
     var body: some View {
         VStack(alignment:.leading, spacing:6) {
             HStack {
-                Text("この対局で" + (mastered ? "習得" : "出現") + "  \(entries.count)件").foregroundStyle(neon)
+                Text("この対局で" + (mastered ? "習得" : "出現") + "  \(entries.count)件").foregroundStyle(accent)
                 Spacer()
-                Text("タップで実演").foregroundStyle(ivory.opacity(0.8))
             }.font(.lubri(15))
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:8) {
@@ -84,12 +84,15 @@ struct FinishPanel: View {
     @State private var appeared = false
     @State private var award: String?
     @State private var gaps: [Int] = []
-    @State private var featuredTurn: Int?
     @AppStorage("honor.selected") private var title = ""
     private var comeback: Bool { award?.hasPrefix("大逆転") == true }
     var body:some View {
         let diff = record.resultGap(board)
         let outcome = diff == 0 ? "DRAW" : record.level == .local ? (diff > 0 ? "BLACK WINS" : "WHITE WINS") : (diff > 0 ? "YOU WIN" : "YOU LOSE")
+        let lost = outcome == "YOU LOSE"
+        let resultAccent = lost ? Color(red:0.73,green:0.60,blue:0.92) : neon
+        let resultPanel = lost ? Color(red:0.17,green:0.10,blue:0.25) : cocoa
+        let resultInk = lost ? Color(red:0.095,green:0.055,blue:0.15) : ink
         VStack(spacing:14) {
             if let award {
                 Text(award).font(.lubri(comeback ? 27 : 22)).foregroundStyle(.yellow)
@@ -98,7 +101,7 @@ struct FinishPanel: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .transition(reduced ? .identity : .scale.combined(with:.opacity))
             }
-            Text(outcome).font(.lubri(43)).italic().foregroundStyle(neon)
+            Text(outcome).font(.lubri(43)).italic().foregroundStyle(resultAccent)
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
                 .background {
                     if award != nil && !reduced {
@@ -123,7 +126,7 @@ struct FinishPanel: View {
                     .padding(.horizontal,12).padding(.vertical,7)
                     .background(neon.opacity(0.12),in:Capsule())
             }
-            if gaps.count > 1 { LeadGraph(gaps:gaps,featuredTurn:featuredTurn) }
+            if gaps.count > 1 { LeadGraph(gaps:gaps,accent:resultAccent,background:resultInk) }
             Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.sizeLabel)   /   \(record.moves.count) 手   /   \(record.isSpectating ? "CPU観戦" : record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if record.level != .local || record.isSpectating { Text(record.sideLabel).font(.lubri(16)).foregroundStyle(ivory) }
             if best > 0 {
@@ -137,17 +140,16 @@ struct FinishPanel: View {
             }
             Button(action:again) {
                 Label("もう一局",systemImage:"arrow.clockwise").bold().frame(maxWidth:.infinity,minHeight:42)
-            }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(.black)
+            }.buttonStyle(.borderedProminent).tint(resultAccent).foregroundStyle(.black)
             HStack {
-                Button("見せ場"){replay(true)}
-                Button("全手再生"){replay(false)}
+                Button("REPLAY"){replay(false)}
                 Button("メニュー",action:menu)
             }.buttonStyle(.bordered)
             if let finds = record.discoveries, !finds.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:finds)
+                DiscoveryStrip(known:known,linked:linked,entries:finds,accent:resultAccent)
             }
             if let learned = record.masteries, !learned.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true)
+                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true,accent:resultAccent)
             }
             HStack(spacing:24) {
                 if let image {
@@ -156,12 +158,11 @@ struct FinishPanel: View {
                     }
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).frame(minHeight:44)
-        }.padding(20).background(cocoa,in:RoundedRectangle(cornerRadius:24))
-            .overlay(RoundedRectangle(cornerRadius:24).stroke(neon.opacity(0.7),lineWidth:2))
+        }.padding(20).background(resultPanel,in:RoundedRectangle(cornerRadius:24))
+            .overlay(RoundedRectangle(cornerRadius:24).stroke(resultAccent.opacity(0.7),lineWidth:2))
             .onAppear {
                 award = record.victoryTitle()
                 let history = record.timeline()
-                featuredTurn = record.peakIndex(in:history).map { $0 + 1 }
                 gaps = [0] + history.compactMap { $0.frames.last?.after.scoreGap }
                 DispatchQueue.main.async {
                     withAnimation(reduced ? nil : .spring(duration:0.44)){ appeared = true }
@@ -175,7 +176,8 @@ struct FinishPanel: View {
 
 private struct LeadGraph: View {
     let gaps: [Int]
-    let featuredTurn: Int?
+    let accent:Color
+    let background:Color
     var body: some View {
         let black = max(0,gaps.max() ?? 0)
         let white = max(0,-(gaps.min() ?? 0))
@@ -183,9 +185,7 @@ private struct LeadGraph: View {
             HStack {
                 Text("黒 最大＋\(black)")
                 Spacer()
-                if let featuredTurn {
-                    Text("見せ場  \(featuredTurn)手目").foregroundStyle(neon)
-                } else { Text("点差の推移") }
+                Text("点差の推移")
                 Spacer()
                 Text("白 最大＋\(white)")
             }.font(.lubri(14)).foregroundStyle(ivory)
@@ -206,21 +206,10 @@ private struct LeadGraph: View {
                         context.fill(Path(ellipseIn:CGRect(x:p.x-3,y:p.y-3,width:6,height:6)),with:.color(ivory))
                     }
                 }
-                context.stroke(line,with:.color(neon),style:StrokeStyle(lineWidth:2,lineJoin:.round))
-                if let n = featuredTurn, gaps.indices.contains(n) {
-                    let x = CGFloat(n)*step
-                    let y = mid-CGFloat(gaps[n])*unit
-                    var marker = Path()
-                    marker.move(to:CGPoint(x:x,y:0))
-                    marker.addLine(to:CGPoint(x:x,y:size.height))
-                    context.stroke(marker,with:.color(ivory.opacity(0.55)),lineWidth:1)
-                    let dot = Path(ellipseIn:CGRect(x:x-4,y:y-4,width:8,height:8))
-                    context.fill(dot,with:.color(vermilion))
-                    context.stroke(dot,with:.color(ivory),lineWidth:2)
-                }
-            }.frame(height:48).padding(.horizontal,6).background(ink,in:RoundedRectangle(cornerRadius:8))
+                context.stroke(line,with:.color(accent),style:StrokeStyle(lineWidth:2,lineJoin:.round))
+            }.frame(height:48).padding(.horizontal,6).background(background,in:RoundedRectangle(cornerRadius:8))
         }.accessibilityElement(children:.ignore)
-            .accessibilityLabel("最大リードは黒が\(black)点、白が\(white)点。グラフは上が黒、下が白。" + (featuredTurn.map { "見せ場は\($0)手目" } ?? ""))
+            .accessibilityLabel("最大リードは黒が\(black)点、白が\(white)点。グラフは上が黒、下が白。")
     }
 }
 
@@ -228,7 +217,6 @@ struct ReplayRow: View {
     let known: Set<Item>, linked: Set<Item>
     let record:Record
     let showGame:()->Void
-    let showPeak:()->Void
     @State private var result = ""
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
@@ -243,7 +231,6 @@ struct ReplayRow: View {
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }.accessibilityHint("全手を再生")
-                Button("見せ場",action:showPeak).frame(minHeight:44)
             }.buttonStyle(.borderless)
             if let finds = record.discoveries, !finds.isEmpty {
                 DiscoveryStrip(known:known,linked:linked,entries:finds)
@@ -253,7 +240,7 @@ struct ReplayRow: View {
             }
         }
             .task(id:record.seed) {
-                result = record.timeline().last?.frames.last?.after.resultLine ?? "全手再生"
+                result = record.timeline().last?.frames.last?.after.resultLine ?? "REPLAY"
             }
     }
 }

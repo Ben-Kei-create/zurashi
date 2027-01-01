@@ -82,7 +82,10 @@ struct Arena: View {
         }
         .overlay {
             if lockNotice != 0 && blocked != nil && frame == nil {
-                Label("直前のズラしは逆に戻せません",systemImage:"lock.fill")
+                HStack(spacing:6) {
+                    MenuEmblem(name:"lock.fill").frame(width:24,height:24)
+                    Text("直前のズラしは逆に戻せません")
+                }
                     .font(.lubri(16)).foregroundStyle(neon)
                     .padding(12).background(ink,in:Capsule())
                     .overlay { Capsule().stroke(neon,lineWidth:1) }
@@ -681,8 +684,8 @@ private struct DirectionGuide: View {
     var body: some View {
         ZStack {
             if locked {
-                Image(systemName:"lock.fill").resizable().scaledToFit()
-                    .foregroundStyle(.orange).scaleEffect(0.4)
+                MenuEmblem(name:"lock.fill")
+                    .foregroundStyle(neon).scaleEffect(0.54)
                     .transition(.opacity)
             } else {
                 Canvas { g,size in

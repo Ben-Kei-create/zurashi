@@ -542,7 +542,8 @@ struct MenuEmblem: View {
             case "house.fill":
                 stamp(path([3,21,24,3,45,21,40,21,40,43,8,43,8,21]))
                 g.fill(Path(CGRect(x:20,y:28,width:10,height:15)),with:.color(vermilion))
-            case "arrow.clockwise":
+            case "arrow.clockwise","arrow.counterclockwise":
+                if name == "arrow.counterclockwise" { g.translateBy(x:48,y:0); g.scaleBy(x:-1,y:1) }
                 var ring = Path()
                 ring.addArc(center:CGPoint(x:24,y:25),radius:16,startAngle:.degrees(-60),endAngle:.degrees(245),clockwise:false)
                 g.stroke(ring,with:.foreground,style:StrokeStyle(lineWidth:5,lineCap:.round))

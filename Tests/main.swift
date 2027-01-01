@@ -1478,3 +1478,32 @@ for humanWhite in [false,true] {
     }
 }
 print("Player-only charm odds, CPU default odds and per-side NEXT consistency OK")
+
+// Undo rewinds a human decision (plus CPU response) or exactly one local move.
+for level in [Level.normal,.local] {
+    var rewind = Archive()
+    rewind.active = Record(level,seed:44,size:6,skillOdds:dropOdds)
+    var original = rewind.active.initialBoard
+    var turn = rewind.active.initialTurn
+    let startBoard = original
+    let first = turn.actions(on:original).first!
+    let frames = original.resolve(first,player:turn.player)
+    rewind.recordMove(first,frames:frames,player:turn.player)
+    _ = turn.finish(first,on:original)
+    if level != .local {
+        let reply = turn.actions(on:original).first!
+        let frames = original.resolve(reply,player:turn.player)
+        rewind.recordMove(reply,frames:frames,player:turn.player)
+        _ = turn.finish(reply,on:original)
+    }
+    assert(rewind.undoActive())
+    assert(rewind.active.moves.isEmpty && rewind.active.initialBoard == startBoard)
+    assert(rewind.active.checkedTimeline()?.isEmpty == true)
+    let saved = try JSONEncoder().encode(rewind)
+    assert(Archive.restore(saved)?.active.moves.isEmpty == true)
+}
+var pendingUndo = Archive()
+pendingUndo.active.pendingLanding = 8
+assert(pendingUndo.undoActive() && pendingUndo.active.pendingLanding == nil)
+assert(!pendingUndo.undoActive())
+print("Undo restores canonical board/RNG and cancels pending landing; no finished game rollback")
