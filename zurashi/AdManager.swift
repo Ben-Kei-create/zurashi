@@ -226,6 +226,7 @@ struct AdPreferences: View {
                 Button(GameText.text(ads.privacyRequired ? "プライバシー設定" : "広告の同意設定を確認")) {
                     Task { await ads.privacy() }
                 }
+                Link(GameText.text("プライバシーポリシー"),destination:URL(string:"https://ben-kei-create.github.io/zurashi/privacy.html")!)
                 Link("Googleによるデータの使用",destination:URL(string:"https://policies.google.com/technologies/partner-sites?hl=ja")!)
                 if !ads.message.isEmpty { Text(GameText.text(ads.message)).font(.footnote) }
             }.disabled(ads.working)
