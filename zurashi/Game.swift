@@ -364,11 +364,19 @@ enum Item: String, CaseIterable, Codable {
         return ticket(index,in:payloadOdds).nextVariant
     }
 
-    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false, direct:Bool = true, legacyDeals:Bool = false) -> Item {
+    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false, direct:Bool = true, legacyDeals:Bool = false, skillOdds:SkillOdds? = nil) -> Item {
         let value = rng.next()
         if !classic && !legacy {
             if previous { return ticket(Int(value % 10000), in:previousOdds) }
             if direct && !beforeSecret && !oldLinks {
+                if !legacyDeals, let profile = skillOdds, !profile.isStandard {
+                    let weights = profile.table
+                    let total = UInt64(weights.reduce(0) { $0 + $1.weight })
+                    let token = ticket(Int(value % total),in:weights)
+                    if token != .relay { return token }
+                    // The NEXT bucket uses the original payload mix, independently of its frequency.
+                    return ticket(Int(value / total % UInt64(payloadCount)),in:payloadOdds).nextVariant
+                }
                 let item = directTicket(value)
                 return legacyDeals && item == .gameChanger ? .twin : item
             }
@@ -450,8 +458,96 @@ struct Frame {
     var castSkill: Item? = nil
     var swipeNumber: Int? = nil
 }
+// Each bucket is exclusive. The rare bucket intentionally contains the
+// lowest-frequency powerful skills, including the two one-ticket secrets.
+enum SkillFamily: String, CaseIterable, Codable {
+    case growth, shift, sweep, claim, removal, next, rainbow, rare
+    var title: String {
+        switch self {
+        case .growth: return "分身"
+        case .shift: return "列移動"
+        case .sweep: return "全体移動"
+        case .claim: return "制圧"
+        case .removal: return "消去"
+        case .next: return "NEXT"
+        case .rainbow: return "虹駒"
+        case .rare: return "希少スキル"
+        }
+    }
+    static func of(_ item:Item) -> Self {
+        switch item {
+        case .gameChanger,.secret,.corners,.ring,.border,.halo,.heart,.fortress,.bishop,.rook,.nova: return .rare
+        case .relay: return .next
+        case .rainbow: return .rainbow
+        case .allUp,.allDown,.allLeft,.allRight: return .sweep
+        case .lift,.down,.left,.right: return .shift
+        case .erase,.blast,.xBlast,.rowBlast,.colBlast,.knightBlast: return .removal
+        case .twin,.diagonal,.pairX,.pairY,.knight,.leap,.mirror,.skipX: return .growth
+        default: return item.isNext ? .next : .claim
+        }
+    }
+}
+
+struct SkillBonus: Equatable {
+    let family: SkillFamily
+    let percent: Int
+    var label: String { "\(family.title) +\(percent)%" }
+}
+
+// The selected odds are frozen when a match starts. Storing the numerical
+// modifiers (not cosmetic IDs) preserves existing save and replay semantics.
+struct SkillOdds: Codable, Equatable {
+    private var bonuses: [String:Int] = [:]
+    init(_ effects:[SkillBonus] = []) {
+        for effect in effects {
+            bonuses[effect.family.rawValue,default:0] += effect.percent
+        }
+    }
+    var effects: [SkillBonus] {
+        SkillFamily.allCases.compactMap { family in
+            let percent = min(160,max(0,bonuses[family.rawValue] ?? 0))
+            return percent == 0 ? nil : SkillBonus(family:family,percent:percent)
+        }
+    }
+    var isStandard: Bool { effects.isEmpty }
+    // Increase the chosen group's real probability by its stated relative %
+    // (e.g. NEXT 5% +50% = 7.5%). Fund increases by reducing only the
+    // other buckets proportionally. Keep 100x resolution for one-ticket items.
+    var table: [(item:Item,weight:Int)] {
+        let changes = Dictionary(uniqueKeysWithValues:effects.map { ($0.family,$0.percent) })
+        guard !changes.isEmpty else { return Item.odds }
+        let total = Item.ticketCount * 100
+        let source = Item.odds.map { ($0.item,$0.weight,changes[SkillFamily.of($0.item)] ?? 0) }
+        let boosted = source.reduce(0) { $0 + ($1.2 > 0 ? $1.1 * (100 + $1.2) : 0) }
+        let neutral = source.reduce(0) { $0 + ($1.2 == 0 ? $1.1 : 0) }
+        // Invalid/out-of-range saved loadouts must never starve ordinary deals.
+        guard neutral > 0, total - boosted >= neutral else { return Item.odds }
+        let remainder = total - boosted
+        var previous = 0
+        var cumulative = 0
+        return source.map { item,weight,boost in
+            if boost > 0 { return (item,weight * (100 + boost)) }
+            cumulative += weight
+            let next = cumulative * remainder / neutral
+            let assigned = next - previous
+            previous = next
+            return (item,assigned)
+        }
+    }
+    func probability(_ family:SkillFamily) -> Double {
+        let weights = table
+        let all = weights.reduce(0) { $0 + $1.weight }
+        let matching = weights.reduce(0) { $0 + (SkillFamily.of($1.item) == family ? $1.weight : 0) }
+        return Double(matching) * 100 / Double(all)
+    }
+    func rateLabel(_ family:SkillFamily) -> String {
+        String(format:"%.2f%% → %.2f%%",Self().probability(family),probability(family))
+    }
+}
+
 struct Board: Codable, Equatable {
     var rng: DrawStream
+    var skillOdds: SkillOdds? = nil
     // Random removal must not reroll the shared NEXT slot.
     private var removalStream: DrawStream?
     var classic = false
@@ -466,7 +562,7 @@ struct Board: Codable, Equatable {
     var nextSkill: Item {
         var copy = rng
         _ = copy.next() // position draw, also consumed when casting directly
-        return Item.draw(using:&copy,oldLinks:oldLinks,direct:directNext)
+        return Item.draw(using:&copy,oldLinks:oldLinks,direct:directNext,skillOdds:classic ? nil : skillOdds)
     }
     private func legacyTargets(_ player:Int) -> [Int] {
         let skill = nextSkill
@@ -624,7 +720,7 @@ struct Board: Codable, Equatable {
                 }
                 guard linked || (historicalCast && legacyTargets(player).contains(i)) else { return [] }
                 _ = rng.next()
-                let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext)
+                let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext,skillOdds:classic ? nil : skillOdds)
                 queue.append(.trigger(i,skill))
             case .slide(let s):
                 let line = s.cells(size:size)
@@ -660,7 +756,7 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext,legacyDeals:legacyDeals,skillOdds:skillOdds)
                 if token == .rainbow { stones[i] = Self.wild }
                 else { items[i] = token }
             case .trigger(let i,let item):
@@ -971,6 +1067,7 @@ struct Record: Codable {
     private var chosenSize:Int?
     private var classicMode:Bool?
     private var classicShiftMode:Bool?
+    private(set) var skillOdds:SkillOdds?
     var classic:Bool { classicMode == true }
     var classicShift:Bool { classic && classicShiftMode == true }
     var boardSize:Int { chosenSize ?? level.legacySize }
@@ -978,6 +1075,7 @@ struct Record: Codable {
     var initialBoard: Board {
         var b = Board(seed:seed,size:boardSize)
         b.classic = classic
+        b.skillOdds = classic ? nil : skillOdds
         b.classicShift = classicShift ? true : nil
         b.oldLinks = standaloneNext != true
         b.directNext = b.oldLinks || targetedNext == true
@@ -1029,7 +1127,8 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false) {
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil) {
+        self.skillOdds = classic || skillOdds?.isStandard != false ? nil : skillOdds
         classicMode = classic ? true : nil
         classicShiftMode = classic && classicShift ? true : nil
         chosenSize = classic ? 8 : (size ?? (level == .ultra ? 8 : 6))
@@ -1815,7 +1914,7 @@ struct RuleGuidePage {
             RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは次に出る種類の予告で、出現まで変わりません。",moments:play(spawn,[slideA],spawn:true)),
             RuleGuidePage(title:"スキルを発動",explanation:"合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。",moments:sample(Item.twin.demonstrations.first ?? [])),
             RuleGuidePage(title:"つながる連鎖",explanation:"分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。",moments:play(chain,[.land(8)])),
-            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の出現率は全種類合わせて5％。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
+            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の基本出現率は全種類合わせて5％。駒の効果によって増減します。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
             RuleGuidePage(title:"虹駒は特別",explanation:"虹駒は4％で出現。どちらの色でも挟む端に使えますが、裏返し・消去・得点の対象外です。自分の通常石が0枚なら負けです。",moments:play(rainbow,[.land(14)])),
             RuleGuidePage(title:"盤サイズとアシスト",explanation:"新規対局は6×6と8×8。アシストありは置けるマスと矢印を表示し、なしは盤を広げて操作できます。CPU戦で6×6に勝つと8×8が解放されます。",moments:play(eight,[.land(19)])),
             RuleGuidePage(title:"パスと決着",explanation:"置くこともズラすこともできなければ自動パス。盤が埋まる、双方とも動けない、または片方の石が0枚になった時点で決着です。",moments:play(end,[.land(0)]))
@@ -1857,6 +1956,33 @@ struct MissionReward: Identifiable, Equatable {
     let category: MissionCategory
     let name: String
     let required: Int
+    var bonus: SkillBonus? {
+        switch id {
+        case "piece.obsidian": return SkillBonus(family:.removal,percent:15)
+        case "piece.ceramic": return SkillBonus(family:.growth,percent:20)
+        case "piece.metal": return SkillBonus(family:.sweep,percent:35)
+        case "piece.wood": return SkillBonus(family:.shift,percent:25)
+        case "piece.crystal": return SkillBonus(family:.rare,percent:90)
+        case "piece.secret.raijin": return SkillBonus(family:.claim,percent:35)
+        case "piece.secret.fujin": return SkillBonus(family:.sweep,percent:50)
+        case "piece.secret.ryurin": return SkillBonus(family:.next,percent:60)
+        case "piece.secret.fuji": return SkillBonus(family:.rare,percent:80)
+        case "piece.secret.gesshoku": return SkillBonus(family:.rare,percent:120)
+        case "face.indigo": return SkillBonus(family:.shift,percent:8)
+        case "face.wine": return SkillBonus(family:.removal,percent:10)
+        case "face.jade": return SkillBonus(family:.growth,percent:12)
+        case "face.gold": return SkillBonus(family:.next,percent:18)
+        case "face.plum": return SkillBonus(family:.rare,percent:25)
+        case "facePattern.sun": return SkillBonus(family:.claim,percent:8)
+        case "facePattern.waves": return SkillBonus(family:.sweep,percent:10)
+        case "facePattern.checker": return SkillBonus(family:.growth,percent:12)
+        case "facePattern.swirl": return SkillBonus(family:.shift,percent:15)
+        case "facePattern.fuji": return SkillBonus(family:.rare,percent:30)
+        case "facePattern.moon": return SkillBonus(family:.next,percent:25)
+        case "rainbow.mono": return SkillBonus(family:.rainbow,percent:20)
+        default: return nil
+        }
+    }
     var isSecret: Bool { id.hasPrefix("piece.secret.") }
     func displayName(unlocked:Bool) -> String {
         isSecret && !unlocked ? "シークレット駒" : name
@@ -1919,6 +2045,9 @@ struct MissionAppearance: Equatable {
     var arrow = "arrow.original"
     var rainbow = "rainbow.original"
     var monoWild: Bool { rainbow == "rainbow.mono" }
+    var skillOdds: SkillOdds {
+        SkillOdds(MissionReward.catalog.filter { value($0.category) == $0.id }.compactMap(\.bonus))
+    }
     static let standard = Self()
     func value(_ category:MissionCategory) -> String {
         switch category {

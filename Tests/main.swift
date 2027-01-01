@@ -1327,3 +1327,49 @@ for size in [6,8] {
     }
 }
 print("Global NEXT enemy targeting, placement captures and board shift for both colors and sizes OK")
+
+// Item modifiers change the *shared* probability, not the owner's strength.
+// Exhaust every unlocked stone/tint/pattern/rainbow combination.
+let affectedCategories: [MissionCategory] = [.piece,.faceColor,.facePattern,.rainbow]
+let options = affectedCategories.map { category in MissionReward.catalog.filter { $0.category == category } }
+let baseOdds = SkillOdds()
+assert(MissionAppearance.standard.skillOdds.isStandard)
+for side in options[0] {
+    for tint in options[1] {
+        for pattern in options[2] {
+            for rainbow in options[3] {
+                var style = MissionAppearance.standard
+                for reward in [side,tint,pattern,rainbow] { style.apply(reward) }
+                let odds = style.skillOdds
+                let table = odds.table
+                assert(table.allSatisfy { $0.weight > 0 })
+                assert(table.reduce(0) { $0 + $1.weight } == Item.ticketCount * (odds.isStandard ? 1 : 100))
+                for effect in odds.effects {
+                    let expected = baseOdds.probability(effect.family) * (1 + Double(effect.percent)/100)
+                    assert(abs(odds.probability(effect.family)-expected) < 0.00001)
+                }
+            }
+        }
+    }
+}
+let oddsBoost = SkillOdds([SkillBonus(family:.next,percent:50),SkillBonus(family:.rare,percent:80)])
+assert(abs(oddsBoost.probability(.next)-7.5) < 0.00001)
+for size in [6,8] {
+    for white in [false,true] {
+        var match = Record(.local,seed:71,whiteFirst:white,size:size,skillOdds:oddsBoost)
+        var initial = match.initialBoard
+        let state = match.initialTurn
+        let slide = state.slides(on:initial).first!
+        let next = initial.nextSkill
+        let frames = initial.resolve(.slide(slide),player:state.player)
+        let spawn = frames.first { if case .spawn = $0.action { return true }; return false }!
+        if case .spawn(let cell) = spawn.action { assert(spawn.after.token(at:cell) == next) }
+        match.moves.append(.slide(slide))
+        let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(match))
+        assert(restored.skillOdds == oddsBoost)
+        assert(restored.checkedTimeline()?.last?.frames.last?.after == initial)
+    }
+}
+assert(Record(.local,classic:true,classicShift:true,skillOdds:oddsBoost).initialBoard.skillOdds == nil)
+assert(Record(.normal,skillOdds:SkillOdds()).initialBoard.skillOdds == nil)
+print("Shared item odds, all cosmetic combinations, preview/spawn and frozen replays OK")

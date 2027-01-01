@@ -388,6 +388,13 @@ private struct MatchScreen: View {
                     }
                 }
                 boardOptions
+                if !classic && !appearance.skillOdds.isStandard {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text("駒の効果・両者共通").font(.lubri(16)).foregroundStyle(neon)
+                        Text(appearance.skillOdds.effects.map(\.label).joined(separator:"  /  "))
+                            .font(.caption).foregroundStyle(ivory).fixedSize(horizontal:false,vertical:true)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
                 .animation(guideFade(reduced),value:selectedSize)
@@ -740,7 +747,7 @@ private struct MatchScreen: View {
         linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
-        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift)
+        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds)
         playback.board = archive.active.initialBoard
         turns = archive.active.initialTurn
         best = 0
@@ -954,8 +961,23 @@ private struct MissionCustomization: View {
                     Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
                         .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
                         .allowsHitTesting(false).accessibilityHidden(true)
-                    Text("側面・表面の色・表面の柄は別々に選べます。ルールや強さは変わりません。").font(.caption)
+                    Text("側面・表面色・柄は独立。駒の効果は次の対局から、両者が使える共有スキルの出現率に反映。").font(.caption)
                 }.frame(maxWidth:.infinity)
+            }
+            Section("共有スキル出現率") {
+                if progress.appearance.skillOdds.isStandard {
+                    Text("標準の出現率").font(.caption)
+                } else {
+                    ForEach(progress.appearance.skillOdds.effects,id:\.family) { effect in
+                        HStack {
+                            Text(effect.label).foregroundStyle(neon)
+                            Spacer()
+                            Text(progress.appearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
+                        }
+                    }
+                }
+                Text("＋% は元の出現率に対する上昇率。増えた分は他の種類の出現率から差し引きます。CPU・相手も利用できます。ミッションとクラシックには反映されません。")
+                    .font(.caption).foregroundStyle(ivory.opacity(0.8))
             }
             ForEach(MissionCategory.allCases,id:\.self) { category in
                 Section(category.title) {
@@ -993,10 +1015,15 @@ private struct MissionCustomization: View {
                     MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
                     Text(reward.name).font(.lubri(15)).foregroundStyle(reward.isSecret ? neon : ivory).lineLimit(1)
                 }
+                if !hidden, let bonus = reward.bonus {
+                    Text(bonus.label).font(.system(size:10,weight:.bold)).foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
+                } else {
+                    Text(hidden ? "？" : "補正なし").font(.system(size:10)).foregroundStyle(ivory.opacity(0.65))
+                }
                 if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
                 else if unlocked { Text("解放済み").foregroundStyle(neon) }
                 else { Label("#\(reward.required)",systemImage:"lock.fill") }
-            }.font(.caption).frame(width:95,height:100)
+            }.font(.caption).frame(width:112,height:122)
                 .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : reward.isSecret ? neon.opacity(0.63) : ivory.opacity(0.25)))
                 .opacity(unlocked ? 1 : 0.55)
@@ -1621,7 +1648,7 @@ struct ItemDemo: View {
         HStack(spacing:14) {
             card.badge.frame(width:66,height:66)
             VStack(alignment:.leading,spacing:6) {
-                Text("出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
+                Text("基本出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
                 Text(card.detail).font(.system(.body,design:.rounded,weight:.medium))
                 if nextMode { Text(card.selectionPrompt).font(.caption).foregroundStyle(neon) }
                 if onVariantTap != nil {
