@@ -1395,7 +1395,12 @@ struct SkillBrowser: View {
         let found = known.union(linked)
         return Item.visibleCatalog(known:found).filter { found.contains($0) }
     }
-    private var alternateFound: Bool { (card.isNext ? known : linked).contains(card.baseItem) }
+    private var alternate: Item? { card.availableCounterpart(known:known,linked:linked) }
+    private var alternateFound: Bool { alternate != nil }
+    private func switchVariant() {
+        guard let alternate else { return }
+        withAnimation(guideFade(reduced)) { card = alternate }
+    }
     private func advance(_ delta:Int) {
         guard pages.count > 1, let i = pages.firstIndex(of:card.baseItem) else { return }
         let base = pages[(i + delta + pages.count) % pages.count]
@@ -1411,9 +1416,7 @@ struct SkillBrowser: View {
                 Spacer(minLength:0)
                 Text(String(format:"No.%02d",card.number)).monospacedDigit()
                 if card.baseItem.isPayload && (card.baseItem != .secret || alternateFound) {
-                    Button {
-                        withAnimation(guideFade(reduced)) { card = card.isNext ? card.baseItem : card.nextVariant }
-                    } label: {
+                    Button(action:switchVariant) {
                         Label(card.isNext ? "通常へ" : "NEXTへ",systemImage:alternateFound ? "arrow.triangle.2.circlepath" : "lock.fill")
                             .padding(.horizontal,12).frame(height:34)
                             .background(skillGold.opacity(0.13),in:Capsule()).frame(minHeight:44)
@@ -1428,7 +1431,8 @@ struct SkillBrowser: View {
             if (card.isNext ? nextMastered : mastered).contains(card.baseItem) {
                 Label("習得済み",systemImage:"checkmark.seal.fill").font(.caption.bold()).foregroundStyle(skillGold)
             }
-            ItemDemo(item:card.baseItem,nextMode:card.isNext).id(card).transition(.opacity)
+            ItemDemo(item:card.baseItem,nextMode:card.isNext,onVariantTap:alternateFound ? switchVariant : nil)
+                .id(card).transition(.opacity)
         }.font(.system(.body,design:.rounded)).background(card.isNext ? Color.black : ink)
             .navigationTitle(card.rawValue).navigationBarTitleDisplayMode(.inline)
             .contentShape(Rectangle())
@@ -1443,6 +1447,7 @@ struct SkillBrowser: View {
 struct ItemDemo: View {
     let item: Item
     let nextMode: Bool
+    var onVariantTap: (() -> Void)? = nil
     private var card: Item { nextMode ? item.nextVariant : item }
     @State private var playback = Playback()
     @State private var playing = true
@@ -1456,26 +1461,46 @@ struct ItemDemo: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     private var running: Bool { playing && phase == .active }
+    private var skillHeader: some View {
+        HStack(spacing:14) {
+            card.badge.frame(width:66,height:66)
+            VStack(alignment:.leading,spacing:6) {
+                Text("出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
+                Text(item.detail).font(.system(.body,design:.rounded,weight:.medium))
+                if nextMode { Text("置いた後、選んだ自分の石から発動").font(.caption).foregroundStyle(neon) }
+                if onVariantTap != nil {
+                    Label(nextMode ? "タップで通常版へ" : "タップでNEXT版へ",systemImage:"arrow.triangle.2.circlepath")
+                        .font(.caption.weight(.semibold)).foregroundStyle(skillGold)
+                }
+            }
+            Spacer(minLength:0)
+        }.padding(.horizontal).contentShape(Rectangle())
+    }
     var body: some View {
         ScrollView {
             VStack(spacing:12) {
-                HStack(spacing:14) {
-                    card.badge.frame(width:66,height:66)
-                    VStack(alignment:.leading,spacing:6) {
-                        Text("出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
-                        Text(item.detail).font(.system(.body,design:.rounded,weight:.medium))
-                        if nextMode { Text("置いた後、選んだ自分の石から発動").font(.caption).foregroundStyle(neon) }
-                    }
-                    Spacer()
-                }.padding(.horizontal)
+                if let onVariantTap {
+                    Button(action:onVariantTap) { skillHeader }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("skillDetailVariant")
+                        .accessibilityHint(nextMode ? "通常版に切り替えます" : "NEXT版に切り替えます")
+                } else {
+                    skillHeader
+                }
                 HStack(spacing:10) {
                     Text("実演 \(example + 1) / 2").foregroundStyle(ivory.opacity(0.8))
                     Text(playback.swipeProgress.isEmpty ? caption : playback.swipeProgress).foregroundStyle(neon)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }.font(.system(.subheadline,design:.rounded,weight:.semibold))
-                Stage(playback:playback,moves:[],slides:[],guides:false,castCells:focus.map { [$0] } ?? [])
-                    .aspectRatio(1,contentMode:.fit).frame(maxWidth:400)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                ZStack {
+                    Stage(playback:playback,moves:[],slides:[],guides:false,castCells:focus.map { [$0] } ?? [])
+                        .aspectRatio(1,contentMode:.fit)
+                        .allowsHitTesting(false)
+                    if let onVariantTap {
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform:onVariantTap)
+                    }
+                }.frame(maxWidth:400).aspectRatio(1,contentMode:.fit)
+                    .accessibilityHidden(true)
                 HStack(spacing:14) {
                     Text(openingScore).foregroundStyle(ivory.opacity(0.75))
                     Image(systemName:"arrow.right").foregroundStyle(neon)
