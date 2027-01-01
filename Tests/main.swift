@@ -1610,3 +1610,21 @@ for mode in MiniMatch.Mode.allCases where mode.solo {
         if seed == 1 { print(mode,run.steps,run.round,run.score) }
     }
 }
+
+#if DEBUG
+do {
+    var opened = Archive()
+    let match = opened.active.seed
+    opened.unlockEverything()
+    assert(opened.collection == Set(Item.allCases.filter(\.isCollectible)) && opened.mastery == opened.collection)
+    assert(opened.nextCollection == Set(Item.allCases.filter(\.isPayload)) && opened.nextMastery == opened.nextCollection)
+    assert(opened.maxSize == 8 && opened.ultraUnlocked && opened.classicUnlocked)
+    assert(opened.active.seed == match && opened.stats.values.allSatisfy { $0.played == 0 })
+    assert(Archive.restore(try! JSONEncoder().encode(opened)) != nil)
+    var missions = MissionProgress()
+    missions.unlockEverything()
+    assert(missions.nextIndex == nil)
+    assert(MissionReward.catalog.allSatisfy { missions.isUnlocked($0) } && CharmReward.catalog.allSatisfy { missions.isUnlocked($0) })
+    print("Developer unlock OK")
+}
+#endif

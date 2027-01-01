@@ -3265,3 +3265,27 @@ Googleによるデータの使用|Google’s use of data|Google 数据使用|Goo
 または {0}|or {0}|或 {0}|또는 {0}|ou {0}|o {0}|oder {0}
 """#
 }
+
+#if DEBUG
+// Development builds only. Release, TestFlight and App Store builds never
+// compile this block, so there is nothing to hide before submission.
+extension Archive {
+    mutating func unlockEverything() {
+        discovered = Set(Item.allCases.filter(\.isCollectible))
+        mastered = discovered
+        nextDiscoveries = Set(Item.allCases.filter(\.isPayload))
+        nextMastered = nextDiscoveries
+        highestSize = 8
+        if classicSeed == nil { classicSeed = 1 }
+        // Opens Ultra without inventing wins in the player's record.
+        if stats[Level.ultra.rawValue] == nil { stats[Level.ultra.rawValue] = Stats() }
+    }
+}
+extension MissionProgress {
+    mutating func unlockEverything() {
+        clearedCount = MissionCatalog.count
+        highestAppeared = 100
+        highestMastered = 100
+    }
+}
+#endif

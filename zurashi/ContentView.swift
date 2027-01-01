@@ -81,6 +81,12 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.v1") private var storage = Data()
     @AppStorage("zurashi.backup") private var backup = Data()
     @AppStorage("zurashi.recovery") private var recovery = Data()
+    #if DEBUG
+    // Progress kept aside while the developer unlock is active.
+    @AppStorage("developer.archive") private var developerArchive = Data()
+    @AppStorage("developer.mission") private var developerMission = Data()
+    @State private var confirmDeveloperRestore = false
+    #endif
     @State private var choosingMode = false
     @State private var flippingMenu = false
     private enum TitleDestination:String { case rules, missions, arcade, skills, charms, settings }
@@ -259,24 +265,30 @@ private struct MatchScreen: View {
             _ = syncSkillUnlocks()
             if !archive.cpuLevels.contains(difficulty) { difficulty = .normal }
             if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
-            let history = archive.active.timeline()
-            best = archive.active.personalBest(in:history)
-            turns = history.last?.after ?? archive.active.initialTurn
-            playback.board = history.last?.frames.last?.after ?? archive.active.initialBoard
+            loadActiveMatch()
             // A pre-update save may now end immediately with only a wild item left.
             if turns.finished && !board.hasBothColors && board.stones.contains(Board.wild)
                 && archive.recent.first?.seed != archive.active.seed {
                 archive.complete(board, best: best, at:nil)
                 save()
             }
-            if let cell = archive.active.pendingLanding,
-               let landed = board.linkedLanding(cell,player:turn)?.last?.after {
-                linkOrigin = board
-                playback.board = landed
-            }
+            loadPendingLanding()
             // A cold launch always opens the title. The saved board, pending NEXT
             // selection and side to move are restored only when Continue is pressed.
             ready = true
+        }
+    }
+    private func loadActiveMatch() {
+        let history = archive.active.timeline()
+        best = archive.active.personalBest(in:history)
+        turns = history.last?.after ?? archive.active.initialTurn
+        playback.board = history.last?.frames.last?.after ?? archive.active.initialBoard
+    }
+    private func loadPendingLanding() {
+        if let cell = archive.active.pendingLanding,
+           let landed = board.linkedLanding(cell,player:turn)?.last?.after {
+            linkOrigin = board
+            playback.board = landed
         }
     }
     private var canResume: Bool { !turns.finished && (!archive.active.moves.isEmpty || archive.active.pendingLanding != nil || cpuTurn) }
@@ -910,6 +922,63 @@ private struct MatchScreen: View {
             Toggle(GameText.text("振動"),isOn:$haptic)
         }
     }
+    #if DEBUG
+    private var developerUnlocked: Bool { !developerArchive.isEmpty }
+    private var developerSection: some View {
+        Section {
+            if developerUnlocked {
+                Button("元の進行状況に戻す") { confirmDeveloperRestore = true }
+                    .foregroundStyle(vermilion)
+                    .accessibilityIdentifier("developerRestore")
+                    .confirmationDialog("全開放する前の状態に戻しますか？",isPresented:$confirmDeveloperRestore,titleVisibility:.visible) {
+                        Button("元に戻す",role:.destructive) { restoreDeveloperProgress() }
+                        Button("キャンセル",role:.cancel) {}
+                    } message: {
+                        Text("全開放してからの対局・戦績・ミッションの記録は消えます。")
+                    }
+            } else {
+                Button("全開放する") { unlockDeveloperProgress() }
+                    .accessibilityIdentifier("developerUnlock")
+            }
+        } header: {
+            Text("開発者モード")
+        } footer: {
+            Text(developerUnlocked ? "全開放中です。" : "スキル・ミッション・外見・チャーム・8×8・ウルトラ・クラシックを解放します。今の進行状況は保管され、あとで戻せます。")
+        }
+    }
+    private func unlockDeveloperProgress() {
+        guard !playback.busy, !developerUnlocked,
+              let savedArchive = try? JSONEncoder().encode(archive),
+              let savedMission = try? JSONEncoder().encode(missionProgress) else { return }
+        var progress = missionProgress
+        progress.unlockEverything()
+        guard let openedMission = try? JSONEncoder().encode(progress) else { return }
+        developerMission = savedMission
+        developerArchive = savedArchive
+        archive.unlockEverything()
+        missionData = openedMission
+        if save() { notice = "全開放しました。" }
+    }
+    private func restoreDeveloperProgress() {
+        guard atTitle, !playback.busy, developerUnlocked else { return }
+        guard let saved = Archive.restore(developerArchive) else {
+            notice = "保管した進行状況を読み込めませんでした。"
+            return
+        }
+        linkOrigin = nil
+        archive = saved
+        missionData = developerMission
+        loadActiveMatch()
+        loadPendingLanding()
+        if !archive.cpuLevels.contains(difficulty) { difficulty = .normal }
+        if selectedSize > archive.maxSize { selectedSize = 6 }
+        if !archive.classicUnlocked { classic = false }
+        guard save() else { return }
+        developerArchive = Data()
+        developerMission = Data()
+        notice = "元の進行状況に戻しました。"
+    }
+    #endif
     var options: some View {
         NavigationStack {
             List {
@@ -974,6 +1043,9 @@ private struct MatchScreen: View {
                         ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) })
                     }
                 }
+                #if DEBUG
+                if atTitle { developerSection }
+                #endif
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle(GameText.text("設定")).leadingExit("戻る") { if atTitle && titleDestination == .settings { closeTitleDestination() } else { menu = false } }
         }.tint(neon)
             .allowsHitTesting(!confirmRefresh && notice.isEmpty)
