@@ -1541,3 +1541,42 @@ assert(GameText.text("分身 NEXT",language:.en) == "Clone NEXT")
 assert(GameText.text("盤面全体を右に1マス動かす",language:.en) == "Shift the whole board one square Right")
 assert(Item(rawValue:"分身") != nil)
 print("Seven-language display catalogue verified")
+
+// Easy starts with placements for either color. A shift remains legal if forced.
+for size in [6,8] {
+    for white in [false,true] {
+        let position = Board(seed:38,size:size)
+        let turn = TurnState(whiteFirst:white)
+        let moves = position.moves(turn.player)
+        for skills in [false,true] {
+            for _ in 0..<12 {
+                guard case .land(let cell) = turn.computer(on:position,level:.easy,useSkills:skills) else {
+                    fatalError("Easy shifted instead of opening with a stone")
+                }
+                assert(moves.contains(cell))
+                let response = turn.preview(.land(cell),on:position)!
+                let after = response.frames.last!.after
+                guard case .land = response.after.computer(on:after,level:.easy,useSkills:skills) else {
+                    fatalError("Easy shifted on its opening reply")
+                }
+            }
+        }
+        var linked = position
+        for cell in moves { linked.items[cell] = .nextTwin }
+        guard case .link = turn.computer(on:linked,level:.easy,useSkills:true) else {
+            fatalError("A NEXT landing should count as placing a stone")
+        }
+        var isolated = position
+        isolated.stones = Array(repeating:0,count:size*size)
+        isolated.stones[0] = 1
+        isolated.stones[size*size-1] = -1
+        assert(isolated.moves(turn.player).isEmpty)
+        guard case .slide(let slide) = turn.computer(on:isolated,level:.easy,useSkills:true) else {
+            fatalError("Easy must take a forced shift")
+        }
+        assert(turn.slides(on:isolated).contains(slide))
+        isolated.classic = true
+        assert(turn.computer(on:isolated,level:.easy) == nil)
+    }
+}
+print("Easy placement openings, NEXT, forced shifts and no moves on both board sizes OK")

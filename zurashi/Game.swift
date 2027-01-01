@@ -998,23 +998,47 @@ struct TurnState: Codable {
         return finished ? nil : -player
     }
 
+    private func easyMove(on board:Board, choices:[Action], useSkills:Bool) -> Action? {
+        // A targeted NEXT is also a placement. Skills that shift a line
+        // automatically are not voluntary slides.
+        let placements = choices.filter {
+            if case .slide = $0 { return false }
+            return true
+        }
+        let slides = choices.filter {
+            if case .slide = $0 { return true }
+            return false
+        }
+        let secondHalf = board.stones.filter { $0 != 0 }.count * 2 >= board.stones.count
+
+        func score(_ action:Action) -> Int {
+            var next = board.searchCopy(), future = self
+            _ = next.resolve(action,player:player,canSpawn:useSkills,search:true)
+            _ = future.finish(action,on:next)
+            // Guard against an immediate wipeout while the CPU has few stones.
+            // Only inspect the public board, never a future draw.
+            if !future.finished, future.player != player, next.count(player) <= 4 {
+                let replies = useSkills ? future.matchActions(on:next) : future.actions(on:next)
+                for reply in replies {
+                    var response = next
+                    _ = response.resolve(reply,player:future.player,canSpawn:false,search:true)
+                    if !response.stones.contains(player) { return -9000 }
+                }
+            }
+            return next.value(for:player,terminal:future.finished,mobility:false)
+        }
+
+        // With no placement the rules still require a shift, even early on.
+        var candidates = Array((placements.isEmpty ? slides : placements).shuffled().prefix(3))
+        if secondHalf && !placements.isEmpty && Int.random(in:0..<5) == 0 {
+            candidates += slides.shuffled().prefix(2)
+        }
+        return candidates.map { ($0,score($0)) }.max { $0.1 < $1.1 }?.0
+    }
+
     func computer(on board: Board, level: Level = .normal, useSkills: Bool = false) -> Action? {
         let choices = useSkills ? matchActions(on:board) : actions(on:board)
-        if level == .easy {
-            // Still choose freely most turns; occasionally choose the most
-            // promising of three legal moves using only the public preview.
-            if Int.random(in:0..<3) != 0 { return choices.randomElement() }
-            let candidates = choices.shuffled().prefix(3)
-            return candidates.max { lhs,rhs in
-                func score(_ action:Action) -> Int {
-                    var copy = board.searchCopy(), future = self
-                    _ = copy.resolve(action,player:player,canSpawn:useSkills,search:true)
-                    _ = future.finish(action,on:copy)
-                    return copy.value(for:player,terminal:future.finished,mobility:false)
-                }
-                return score(lhs) < score(rhs)
-            }
-        }
+        if level == .easy { return easyMove(on:board,choices:choices,useSkills:useSkills) }
         var top = Int.min
         var choice: Action?
         for action in choices {
