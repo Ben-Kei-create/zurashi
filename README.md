@@ -100,11 +100,11 @@ swiftc zurashi/AdPolicy.swift Tests/Ads/main.swift -o /tmp/zurashi-ads-test && /
 
 ### 本番配信の準備
 
-Release の広告ユニットIDは空欄で、広告と購入の動作を停止しています。本番の広告配信や商品の販売は開始していません。
+広告版の Release には本番用の AdMob アプリIDとインタースティシャル広告ユニットIDを設定済みです。通常の動作確認には Debug を使います。Release で確認する場合は、事前に AdMob でテストデバイスを登録してください。
 
-1. AdMob に iOS アプリとインタースティシャルを登録し、管理画面にも表示頻度の上限を設定します。プライバシーとメッセージで対象地域の同意フォームを公開し、実機で検証してください。
+1. AdMob で iOS アプリとインタースティシャルの登録内容を確認し、管理画面にも表示頻度の上限を設定します。プライバシーとメッセージで対象地域の同意フォームを公開し、実機で検証してください。
 2. App Store Connect で非消耗型の `com.benkei.zurashi.removeads` を登録します。日本の価格候補は400円です。アプリ内には StoreKit が返す現地価格を表示します。
 3. 自社のプライバシーポリシー、App Store のデータ収集申告、トラッキングの有無、利用する広告ネットワークの SKAdNetwork 設定を確認します。現状は ATT 許可をリクエストしません。
-4. 広告版ターゲットの Release のみ `GAD_APP_ID` と `GAD_INTERSTITIAL_ID` を自社の本番値へ変更します。Debug のサンプルIDは維持してください。配信前に実機と StoreKit Sandbox で確認します。
+4. 広告版ターゲットの Release の `GAD_APP_ID` と `GAD_INTERSTITIAL_ID` が配信先の登録と一致することを確認します。Debug のサンプルIDは維持してください。配信前に実機と StoreKit Sandbox で確認します。
 
 [AdMob の配置](https://developers.google.com/admob/ios/interstitial?hl=ja) · [頻度制限](https://support.google.com/admob/answer/6244508?hl=ja) · [同意管理](https://developers.google.com/admob/ios/privacy?hl=ja) · [App Review](https://developer.apple.com/jp/app-store/review/guidelines/)
