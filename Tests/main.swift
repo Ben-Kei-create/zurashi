@@ -1420,3 +1420,25 @@ for size in [6,8] {
 }
 assert(Record(.local,classic:true,localStyle:split).initialBoard.skillOdds == nil)
 print("Independent local loadouts, face-to-face persistence, shared black/white stone drops and replay OK")
+
+var observation = Archive()
+let observing = SpectatorMatch(black:.normal,white:.hard)
+observation.active = Record(.local,seed:91,size:6,spectator:observing)
+assert(observation.active.isSpectating && observation.active.isCPU(1) && observation.active.isCPU(-1))
+assert(observation.active.cpuDifficulty(for:1) == .normal && observation.active.cpuDifficulty(for:-1) == .hard)
+var observingBoard = observation.active.initialBoard
+var observingTurn = observation.active.initialTurn
+for _ in 0..<12 {
+    guard !observingTurn.finished,let action = observingTurn.computer(on:observingBoard,level:observation.active.cpuDifficulty(for:observingTurn.player),useSkills:true) else { break }
+    let frames = observingBoard.resolve(action,player:observingTurn.player)
+    assert(!frames.isEmpty)
+    assert(observation.recordMove(action,frames:frames,player:observingTurn.player) == nil)
+    _ = observingTurn.finish(action,on:observingBoard)
+}
+assert(observation.active.moves.count > 0)
+observation.complete(observingBoard,best:99)
+assert(observation.stats.isEmpty && observation.recent.isEmpty && observation.collection.isEmpty && observation.nextCollection.isEmpty && observation.mastery.isEmpty && observation.nextMastery.isEmpty)
+assert(observation.maxSize == 6 && !observation.ultraUnlocked && !observation.classicUnlocked)
+let restoredObservation = Archive.restore(try JSONEncoder().encode(observation))!
+assert(restoredObservation.active.spectator == observing && restoredObservation.active.timeline().last?.frames.last?.after == observingBoard)
+print("CPU spectator levels, replay, no player stats or discovery progression OK")

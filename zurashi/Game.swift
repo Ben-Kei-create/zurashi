@@ -1093,6 +1093,14 @@ struct SkillDiscovery: Codable, Hashable, Identifiable {
     var title: String { nextMode ? item.nextVariant.rawValue : item.rawValue }
 }
 
+struct SpectatorMatch: Codable, Equatable {
+    let black:Level
+    let white:Level
+    func difficulty(for player:Int) -> Level {
+        let level = player == 1 ? black : white
+        return level == .local ? .normal : level
+    }
+}
 struct Record: Codable {
     // Older records have no reliable first-discovery attribution.
     private(set) var discoveries: [SkillDiscovery]?
@@ -1112,6 +1120,9 @@ struct Record: Codable {
     private var classicShiftMode:Bool?
     private(set) var skillOdds:SkillOdds?
     private(set) var localStyle:LocalMatchStyle?
+    private(set) var spectator:SpectatorMatch?
+    var isSpectating:Bool { spectator != nil }
+    var modeLabel:String { isSpectating ? "CPU観戦" : level == .local ? "ふたり対戦" : "CPU・" + level.rawValue }
     var localLayout:LocalLayout { localStyle?.layout ?? .sideBySide }
     var classic:Bool { classicMode == true }
     var classicShift:Bool { classic && classicShiftMode == true }
@@ -1130,9 +1141,11 @@ struct Record: Codable {
     private var humanWhite: Bool?
     var playsWhite: Bool { level != .local && humanWhite == true }
     var humanSide: Int { playsWhite ? -1 : 1 }
-    func isCPU(_ side:Int) -> Bool { level != .local && side != humanSide }
+    func isCPU(_ side:Int) -> Bool { isSpectating || (level != .local && side != humanSide) }
+    func cpuDifficulty(for side:Int) -> Level { spectator?.difficulty(for:side) ?? level }
     func resultGap(_ board:Board) -> Int { board.scoreGap * humanSide }
     var sideLabel: String {
+        if let spectator { return "黒・\(spectator.black.rawValue) / 白・\(spectator.white.rawValue)" }
         if level == .local { return startsWhite ? "白先手" : "黒先手" }
         return playsWhite ? "あなたは白・後手" : "あなたは黒・先手"
     }
@@ -1172,8 +1185,9 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil, localStyle:LocalMatchStyle? = nil) {
-        self.localStyle = level == .local ? localStyle : nil
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false, skillOdds:SkillOdds? = nil, localStyle:LocalMatchStyle? = nil, spectator:SpectatorMatch? = nil) {
+        self.spectator = level == .local ? spectator : nil
+        self.localStyle = level == .local && spectator == nil ? localStyle : nil
         let chosenOdds = self.localStyle?.odds ?? skillOdds
         self.skillOdds = classic || chosenOdds?.isStandard != false ? nil : chosenOdds
         classicMode = classic ? true : nil
@@ -1413,6 +1427,10 @@ struct Archive: Codable {
 
     @discardableResult
     mutating func recordMove(_ action: Action, frames: [Frame], player: Int = 1) -> SkillDiscovery? {
+        if active.isSpectating {
+            active.append(action,discoveries:[],masteries:[])
+            return nil
+        }
         let human = !active.isCPU(player)
         let events = progress(frames,turn:active.moves.count+1,human:human,includeActivations:true)
         active.append(action,discoveries:events.found,masteries:events.learned)
@@ -1435,7 +1453,7 @@ struct Archive: Codable {
             if discovered == nil { discovered = [] }
             if mastered == nil { mastered = [] }
             if nextMastered == nil { nextMastered = [] }
-            for record in recent + [active] {
+            for record in recent + [active] where !record.isSpectating {
                 for (index,moment) in record.timeline().enumerated() {
                     _ = progress(moment.frames,turn:index+1,human:!record.isCPU(moment.player),includeActivations:true)
                 }
@@ -1454,6 +1472,8 @@ struct Archive: Codable {
     mutating func complete(_ board:Board, best:Int, at date:Date? = Date()) {
         guard active.completedAt == nil, recent.first?.seed != active.seed else { return }
         active.completedAt = date
+        // Observing CPU games never changes player progression, records or unlocks.
+        if active.isSpectating { return }
         let key = active.level.rawValue
         var row = stats[key] ?? Stats()
         let diff = active.resultGap(board)
