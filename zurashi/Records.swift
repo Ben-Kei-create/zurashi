@@ -107,13 +107,6 @@ struct FinishPanel: View {
         let resultPanel = lost ? Color(red:0.17,green:0.10,blue:0.25) : cocoa
         let resultInk = lost ? Color(red:0.095,green:0.055,blue:0.15) : ink
         VStack(spacing:14) {
-            if let award {
-                Text(award).font(.lubri(comeback ? 27 : 22)).foregroundStyle(.yellow)
-                    .shadow(color:comeback ? vermilion : .clear,radius:9)
-                    .rotationEffect(.degrees(comeback && !reduced ? -4 : 0))
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .transition(reduced ? .identity : .scale.combined(with:.opacity))
-            }
             Text(outcome).font(.lubri(43)).italic().foregroundStyle(resultAccent)
                 .scaleEffect(appeared || reduced ? 1 : 0.64)
                 .background {
@@ -140,8 +133,6 @@ struct FinishPanel: View {
                     .background(neon.opacity(0.12),in:Capsule())
             }
             if gaps.count > 1 { LeadGraph(gaps:gaps,accent:resultAccent,background:resultInk) }
-            Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.sizeLabel)   /   \(record.moves.count) 手   /   \(record.isSpectating ? "CPU観戦" : record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
-            if record.level != .local || record.isSpectating { Text(record.sideLabel).font(.lubri(16)).foregroundStyle(ivory) }
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
             }
@@ -170,7 +161,7 @@ struct FinishPanel: View {
             HStack(spacing:24) {
                 if let image {
                     ShareLink(item:image,preview:SharePreview("ズラーシ",image:image)) {
-                        Label("結果画像",systemImage:"photo")
+                        Label("シェア",systemImage:"square.and.arrow.up")
                     }
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).frame(minHeight:44)
