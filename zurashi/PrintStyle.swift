@@ -266,6 +266,27 @@ struct MissionPiece: View {
 
 // A menu control is a printed game piece, not a glossy system pill.
 // The same shape, ink and side rim are used for primary actions and selectors.
+@Observable final class MenuPageDirection {
+    var backwards = false
+}
+struct MenuPageSlide:AnimatableModifier {
+    let direction:MenuPageDirection
+    let entering:Bool
+    var fraction:CGFloat
+    var animatableData:CGFloat {
+        get { fraction }
+        set { fraction = newValue }
+    }
+    func body(content: Content) -> some View {
+        GeometryReader { geometry in
+            // Forward: incoming page +width, outgoing page -width.
+            // Back: incoming page -width, outgoing page +width.
+            let sign:CGFloat = direction.backwards == entering ? -1:1
+            content.frame(width:geometry.size.width,height:geometry.size.height)
+                .offset(x:fraction*sign*geometry.size.width)
+        }
+    }
+}
 enum MenuMotion {
     // A single gesture: start flipping, render the first frame, then glide
     // the page in the same interval rather than waiting for the flip to end.

@@ -80,7 +80,12 @@ private struct MatchScreen: View {
     @State private var flippingMenu = false
     private enum TitleDestination:String { case rules, missions, arcade, skills, charms, settings }
     @State private var titleDestination:TitleDestination?
-    @State private var movingBack = false
+    @State private var pageDirection = MenuPageDirection()
+    @State private var pageAnimating = false
+    private var movingBack:Bool {
+        get { pageDirection.backwards }
+        nonmutating set { pageDirection.backwards = newValue }
+    }
     @State private var menuEffects = Effects()
     @AppStorage("mission.v1") private var missionData = Data()
     @AppStorage("challenge.v1") private var legacyChallengeData = Data()
@@ -174,10 +179,14 @@ private struct MatchScreen: View {
     }
     private var pageTransition:AnyTransition {
         if reduced { return .opacity }
-        // Forward: current page travels to the left, the next enters from the right.
-        // Returning mirrors that motion.
-        return .asymmetric(insertion:.move(edge:movingBack ? .leading:.trailing),
-                           removal:.move(edge:movingBack ? .trailing:.leading))
+        // Both the outgoing page and its replacement read the same current
+        // navigation direction, rather than retaining the direction they had
+        // when they were first inserted.
+        return .asymmetric(
+            insertion:.modifier(active:MenuPageSlide(direction:pageDirection,entering:true,fraction:1),
+                                identity:MenuPageSlide(direction:pageDirection,entering:true,fraction:0)),
+            removal:.modifier(active:MenuPageSlide(direction:pageDirection,entering:false,fraction:1),
+                              identity:MenuPageSlide(direction:pageDirection,entering:false,fraction:0)))
     }
     var body:some View {
         ZStack {
@@ -193,6 +202,12 @@ private struct MatchScreen: View {
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .clipped()
         .animation(reduced ? nil : .timingCurve(0.27,0.08,0.24,1,duration:MenuMotion.page),value:screenKey)
+        .allowsHitTesting(!pageAnimating)
+        .task(id:screenKey) {
+            pageAnimating = !reduced
+            if !reduced { do { try await Task.sleep(for:.seconds(MenuMotion.page)) } catch { return } }
+            pageAnimating = false
+        }
         .foregroundStyle(ivory)
         .background { screenBackdrop }
         .preferredColorScheme(.dark)
