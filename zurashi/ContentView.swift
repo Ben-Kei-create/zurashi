@@ -76,6 +76,10 @@ private struct MatchScreen: View {
     private var appearance: MissionAppearance { MissionProgress.load(missionData,legacy:legacyChallengeData).appearance }
     @State private var linkOrigin: Board?
     private var casting: Bool { archive.active.pendingLanding != nil && !busy }
+    private var castTargets: [Int] {
+        guard casting, let cell = archive.active.pendingLanding, let origin = linkOrigin else { return [] }
+        return origin.nextTargets(at:cell,landed:board,player:turn)
+    }
     @State private var animatingNext: Item?
     @State private var notice = ""
     @AppStorage("sound") private var sound = true
@@ -99,7 +103,7 @@ private struct MatchScreen: View {
         }
         if casting {
             if let cell = archive.active.pendingLanding, let token = linkOrigin?.items[cell], token.isNext {
-                return token.rawValue + "を発動！\n光る自分の石を1つ選択"
+                return token.rawValue + "を発動！\n" + token.selectionPrompt
             }
             let target = board.nextSkill
             let masked = target == .secret && !archive.collection.contains(target) && !archive.nextCollection.contains(target)
@@ -114,7 +118,7 @@ private struct MatchScreen: View {
         if moves.contains(where:{ board.isLink($0) }) {
             if board.directNext && !board.oldLinks { return "金枠のNに置くと、発動する石を選べます" }
             if !board.nextSkill.isPayload { return "右下が虹駒・NEXTのときは連携なし" }
-            if !board.oldLinks { return "盤上のNEXTに置いて、自分の石を選択" }
+            if !board.oldLinks { return "盤上のNEXTに置いて、光る石を選択" }
             return "稲妻マークに置くと、自分の石でNEXT発動"
         }
         if turns.streak == 2 { return "石を置くと、また2回ズラせます" }
@@ -515,7 +519,7 @@ private struct MatchScreen: View {
                 }
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:casting ? board.ownStones(turn) : [],appearance:appearance,play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:castTargets,appearance:appearance,play:play)
                 .frame(width:w,height:w)
             Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack(spacing:w*0.03) {
@@ -1609,8 +1613,8 @@ struct ItemDemo: View {
             card.badge.frame(width:66,height:66)
             VStack(alignment:.leading,spacing:6) {
                 Text("出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
-                Text(item.detail).font(.system(.body,design:.rounded,weight:.medium))
-                if nextMode { Text("置いた後、選んだ自分の石から発動").font(.caption).foregroundStyle(neon) }
+                Text(card.detail).font(.system(.body,design:.rounded,weight:.medium))
+                if nextMode { Text(card.selectionPrompt).font(.caption).foregroundStyle(neon) }
                 if onVariantTap != nil {
                     Label(nextMode ? "タップで通常版へ" : "タップでNEXT版へ",systemImage:"arrow.triangle.2.circlepath")
                         .font(.caption.weight(.semibold)).foregroundStyle(skillGold)
@@ -1688,7 +1692,7 @@ struct ItemDemo: View {
                         try await Task.sleep(for:.milliseconds(680))
                         if case .cast(let target) = frames[trigger].action {
                             focus = target
-                            caption = "自分の石を選択  \(target/6+1)行\(target%6+1)列"
+                            caption = card.selectionPrompt + "  \(target/6+1)行\(target%6+1)列"
                             try await Task.sleep(for:.milliseconds(1050))
                             focus = nil
                         }

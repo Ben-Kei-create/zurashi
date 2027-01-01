@@ -562,7 +562,7 @@ for seed in 1...10000 {
     let data = try JSONEncoder().encode(album)
     let loaded = Archive.restore(data)!
     assert(loaded.active.pendingLanding == cell)
-    let move = Action.link(cell,landed.ownStones(state.player)[0])
+    let move = Action.link(cell,b.nextTargets(at:cell,landed:landed,player:state.player)[0])
     let result = state.preview(move,on:b)!
     album.active.pendingLanding = nil
     album.active.moves.append(move)
@@ -678,7 +678,7 @@ for item in Item.catalog {
               let cast = frames.first(where: { if case .cast = $0.action {return true}; return false }),
               case .cast(let target) = cast.action else {fatalError(item.rawValue)}
         assert(before.items[cell] == item.nextVariant && cast.castSkill == item && before.nextSkill == frames.last!.after.nextSkill)
-        assert(before.stones[target] == 1 && target != cell)
+        assert(cast.before.stones[target] == (item.nextTargetsEnemy ? -1 : 1) && target != cell)
         assert(TurnState().accepts(.link(cell,target),on:before))
         assert(cast.before.scoreGap < 0 && frames.last!.after.scoreGap > 0)
         assert(frames.contains { $0.action == .trigger(target,item) })
@@ -859,7 +859,7 @@ for n in 1...20000 {
     var restored = Archive.restore(data)!
     restored.prepare()
     assert(restored.active.timeline().last!.frames.last!.after == b)
-    let action = Action.link(cell,after.ownStones(-1)[0])
+    let action = Action.link(cell,b.nextTargets(at:cell,landed:after,player:-1)[0])
     let frames = b.resolve(action,player:-1)
     restored.active.pendingLanding = nil
     assert(restored.recordMove(action,frames:frames,player:-1) == nil)
@@ -1248,3 +1248,43 @@ var timeoutRush = TapRush(seed:1)
 timeoutRush.advance(3)
 assert(timeoutRush.over && timeoutRush.remaining == 0)
 print("Swipe survival and moving target tap arcade regression tests OK")
+
+// Global NEXT effects use the selected enemy as a second placement before
+// moving the board. Both colors and both supported sizes follow the same rule.
+for size in [6,8] {
+    for player in [1,-1] {
+        for skill in [Item.allRight,.allLeft,.allUp,.allDown] {
+            var origin = Board(seed:91,size:size)
+            origin.stones = origin.stones.map { $0 * player }
+            for index in 0...2 { origin.stones[index] = -player }
+            origin.stones[3] = player
+            origin.stones[size*size-1] = -player
+            let cell = size*(size/2-2)+(size/2-1)
+            origin.items[cell] = skill.nextVariant
+            let landed = origin.linkedLanding(cell,player:player)!.last!.after
+            assert(landed.stones[0] == -player)
+            assert(origin.nextTargets(at:cell,landed:landed,player:player) == landed.ownStones(-player))
+            assert(origin.nextTargets(at:cell,landed:landed,player:player,legacy:true) == landed.ownStones(player))
+            let state = TurnState(whiteFirst:player == -1)
+            assert(state.accepts(.link(cell,0),on:origin))
+            assert(!state.accepts(.link(cell,3),on:origin))
+            assert(state.accepts(.link(cell,3),on:origin,legacyEnemyNext:true))
+            let action = Action.link(cell,0)
+            var final = origin
+            let frames = final.resolve(action,player:player)
+            let cast = frames.firstIndex { $0.action == .cast(0) }!
+            let trigger = frames.firstIndex { $0.action == .trigger(0,skill) }!
+            assert(frames[cast].after.stones[0] == player)
+            assert(cast < trigger && frames[cast+1].action == .flip([1,2]))
+            assert(frames[trigger].before.stones[0...3].allSatisfy { $0 == player })
+            var expected = frames[trigger].before
+            _ = expected.resolve(.trigger(0,skill),player:player)
+            assert(expected.stones == final.stones)
+            var old = origin
+            let oldFrames = old.resolve(.link(cell,3),player:player,legacyEnemyNext:true)
+            assert(!oldFrames.isEmpty)
+            assert(oldFrames.first { $0.action == .cast(3) }!.before == oldFrames.first { $0.action == .cast(3) }!.after)
+        }
+    }
+}
+print("Global NEXT enemy targeting, placement captures and board shift for both colors and sizes OK")
