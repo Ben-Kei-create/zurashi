@@ -1895,6 +1895,27 @@ struct TurnAccent {
 }
 
 
+// An actual NEXT turn can be shown in two parts without simulating any
+// invented positions. The middle board is the same one used for live targeting.
+struct GuideNextSelection {
+    let landing:[Frame]
+    let activation:[Frame]
+    let candidates:[Int]
+    let selected:Int
+}
+extension Moment {
+    var guideNextSelection:GuideNextSelection? {
+        guard let index = frames.firstIndex(where:{ if case .cast = $0.action { return true }; return false }),
+              index > 0, let first = frames.first,
+              case .land(let cell) = first.action,
+              case .cast(let selected) = frames[index].action,
+              first.before.items[cell]?.isNext == true else { return nil }
+        let candidates = first.before.nextTargets(at:cell,landed:frames[index].before,player:player)
+        guard candidates.contains(selected) else { return nil }
+        return GuideNextSelection(landing:Array(frames[..<index]),activation:Array(frames[index...]),candidates:candidates,selected:selected)
+    }
+}
+
 struct RuleGuidePage {
     let title: String
     let explanation: String
@@ -1961,7 +1982,7 @@ struct RuleGuidePage {
             RuleGuidePage(title:"スキルが出現",explanation:"空きがある列を手動でズラすと、その列の空きからランダムにスキルが出現。右下のNEXTは次に出る種類の予告で、出現まで変わりません。",moments:play(spawn,[slideA],spawn:true)),
             RuleGuidePage(title:"スキルを発動",explanation:"合法手としてスキルに石を置くと効果が発動。置けないスキルはタップ、置けるスキルは長押しで説明を確認できます。",moments:sample(Item.twin.demonstrations.first ?? [])),
             RuleGuidePage(title:"つながる連鎖",explanation:"分身や移動などで別のスキルが発動すると連鎖。自動ズラしは残り回数を消費しません。自分の手で発動すれば図鑑で習得になります。",moments:play(chain,[.land(8)])),
-            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の基本出現率は全種類合わせて5％。駒の効果によって増減します。",moments:sample(Item.twin.nextDemonstrations.first ?? [])),
+            RuleGuidePage(title:"NEXT版を使う",explanation:"金色のN付きカードに置いて反転した後、光る石を1つ選びます。位置に関係するスキルは自分の石、全体移動などは相手の石を選びます。NEXT版の基本出現率は全種類合わせて5％。駒の効果によって増減します。",moments:sample(Item.twin.nextDemonstrations.first ?? []) + sample(Item.allRight.nextDemonstrations.first ?? [])),
             RuleGuidePage(title:"虹駒は特別",explanation:"虹駒は4％で出現。どちらの色でも挟む端に使えますが、裏返し・消去・得点の対象外です。自分の通常石が0枚なら負けです。",moments:play(rainbow,[.land(14)])),
             RuleGuidePage(title:"盤サイズとアシスト",explanation:"新規対局は6×6と8×8。アシストありは置けるマスと矢印を表示し、なしは盤を広げて操作できます。CPU戦で6×6に勝つと8×8が解放されます。",moments:play(eight,[.land(19)])),
             RuleGuidePage(title:"パスと決着",explanation:"置くこともズラすこともできなければ自動パス。盤が埋まる、双方とも動けない、または片方の石が0枚になった時点で決着です。",moments:play(end,[.land(0)]))

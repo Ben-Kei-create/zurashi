@@ -1163,7 +1163,16 @@ assert(rulePages[1].moments.first!.gain == 7) // placement plus three flips
 assert(rulePages[4].moments.count == 3 && rulePages[4].moments.last!.after.streak == 0)
 assert(rulePages[5].moments.first!.frames.contains { if case .spawn = $0.action { return true }; return false })
 assert(rulePages[7].moments.first!.combo >= 2)
-assert(rulePages[8].moments.first!.frames.contains { if case .cast = $0.action { return true }; return false })
+assert(rulePages[8].moments.count == 2)
+for (index,moment) in rulePages[8].moments.enumerated() {
+    let selection = moment.guideNextSelection!
+    assert(selection.landing.last!.after == selection.activation.first!.before)
+    assert(selection.candidates.count > 1 && selection.candidates.contains(selection.selected))
+    let selectedColor = selection.activation.first!.before.stones[selection.selected]
+    assert(selectedColor == (index == 0 ? moment.player : -moment.player))
+    if case .cast(let target) = selection.activation.first!.action { assert(target == selection.selected) }
+    else { fatalError("Expected cast after displayed NEXT targeting") }
+}
 assert(rulePages[9].moments.first!.frames.last!.after.stones[16] == Board.wild)
 assert(rulePages[10].opening.size == 8)
 assert(rulePages[11].moments.last!.after.finished)

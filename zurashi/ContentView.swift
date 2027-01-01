@@ -1928,6 +1928,7 @@ private struct RuleGuideCard: View {
     @State private var playback = Playback()
     @State private var markedMoves = [Int]()
     @State private var markedSlides = [Slide]()
+    @State private var markedCastCells = [Int]()
     @State private var blocked: Slide?
     @State private var remaining = 2
     @State private var assist = true
@@ -1961,7 +1962,7 @@ private struct RuleGuideCard: View {
                     }.foregroundStyle(neon)
                 }
                 Stage(playback:playback,moves:markedMoves,slides:markedSlides,blocked:blocked,
-                      guided:true,guides:assist,expanded:!assist)
+                      guided:true,guides:assist,expanded:!assist,castCells:markedCastCells)
                     .frame(width:boardSide,height:boardSide)
                     .allowsHitTesting(false).accessibilityHidden(true)
                 ViewThatFits(in:.vertical) {
@@ -1973,6 +1974,7 @@ private struct RuleGuideCard: View {
         }
             .task(id:playing) {
                 guard playing, !page.moments.isEmpty else { return }
+                defer { markedCastCells = []; playback.selected = nil }
                 do {
                     while !Task.isCancelled {
                         playback.board = page.opening
@@ -1980,8 +1982,9 @@ private struct RuleGuideCard: View {
                         blocked = nil
                         for moment in page.moments {
                             try Task.checkCancellation()
-                            markedMoves = []; markedSlides = []
+                            markedMoves = []; markedSlides = []; markedCastCells = []
                             if let first = moment.frames.first {
+                                playback.board = first.before
                                 switch first.action {
                                 case .land(let cell): markedMoves = [cell]
                                 case .slide(let slide): markedSlides = [slide]
@@ -1990,7 +1993,21 @@ private struct RuleGuideCard: View {
                             }
                             try await Task.sleep(for:.milliseconds(650))
                             markedMoves = []; markedSlides = []
-                            await playback.animate(moment.frames,reduced:reduced,sound:false,haptic:false,move:moment)
+                            if let selection = moment.guideNextSelection {
+                                await playback.animate(selection.landing,reduced:reduced,sound:false,haptic:false)
+                                try Task.checkCancellation()
+                                // Pause on the same gold-outlined targets as live NEXT.
+                                markedCastCells = selection.candidates
+                                try await Task.sleep(for:.milliseconds(1050))
+                                markedCastCells = [selection.selected]
+                                playback.selected = selection.selected
+                                try await Task.sleep(for:.milliseconds(650))
+                                markedCastCells = []
+                                playback.selected = nil
+                                await playback.animate(selection.activation,reduced:reduced,sound:false,haptic:false,move:moment)
+                            } else {
+                                await playback.animate(moment.frames,reduced:reduced,sound:false,haptic:false,move:moment)
+                            }
                             try Task.checkCancellation()
                             remaining = TurnState.limit - moment.after.streak
                             if moment.after.streak == 1, let last = moment.after.last {
