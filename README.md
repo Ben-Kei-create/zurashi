@@ -144,7 +144,7 @@ WDXL Lubrifont JP N を同梱しています。[SIL Open Font License](zurashi/F
 - Debug は Google のサンプルアプリIDとテスト用インタースティシャルIDを使用します。Run の Options で StoreKit Configuration が `Ads/RemoveAds.storekit` になっていることを確認してください。テスト価格は日本ストアで400円です。
 - 1Pで最初の2局に広告が出ないこと、3局目の結果で「もう一局」を押したときのみ、準備済みの広告が表示されることを確認します。6局目以降も3局ごとの再戦時が候補です。表示開始から10分未満の候補は飛ばし、後から割り込みません。2P、チュートリアル、挑戦、見せ場再生は対象外です。
 - オフライン、同意未取得、購入状況未確定、広告の未取得や期限切れの場合は即再戦します。広告を閉じた場合と表示失敗時も次の対局に進みます。
-- 設定から購入、キャンセル、復元を試します。Xcode の Manage StoreKit Transactions で購入を取り消し、権利状態の更新を確認します。広告の同意設定は設定画面から開けます。同意が必要な地域では UMP が広告を許可するまで広告を取得しません。
+- 設定から購入、キャンセル、復元を試します。Xcode の Manage StoreKit Transactions で購入を取り消し、権利状態の更新を確認します。広告の同意設定は設定画面から開けます。地域別の同意が未完了の場合、同意フォームは条件を満たすCPU戦の再戦操作時のみ表示し、その回の広告は表示せず再戦します。フォームが失敗してもゲームを続けられます。UMPの広告リクエスト許可と同意状態を満たすまではSDKの広告取得を行いません。
 - 広告判定だけを検証するにはリポジトリ直下で以下を実行します。
 
 ```sh
@@ -157,7 +157,7 @@ swiftc zurashi/AdPolicy.swift Tests/Ads/main.swift -o /tmp/zurashi-ads-test && /
 
 1. AdMob で iOS アプリとインタースティシャルの登録内容を確認し、管理画面にも表示頻度の上限を設定します。プライバシーとメッセージで対象地域の同意フォームを公開し、実機で検証してください。
 2. App Store Connect で非消耗型の `com.benkei.zurashi.removeads` を登録します。日本の価格候補は400円です。アプリ内には StoreKit が返す現地価格を表示します。
-3. 自社のプライバシーポリシー、App Store のデータ収集申告、トラッキングの有無、利用する広告ネットワークの SKAdNetwork 設定を確認します。現状は ATT 許可をリクエストしません。
+3. 自社のプライバシーポリシー、App Store のデータ収集申告、トラッキングの有無、利用する広告ネットワークの SKAdNetwork 設定を確認します。ATT 許可はリクエストしません。すべての広告リクエストで個人化を無効にし、SDK起動前に Publisher Privacy Treatment、広告用ファーストパーティIDの無効化、端末の位置情報の自動収集無効化、一般向け広告コンテンツ上限を設定します。地域別の同意は別途必要です。SDKが収集・処理する情報の全項目は、実際のReleaseアーカイブから生成したプライバシーレポートとGoogleの公式データ開示・Ad Inspectorの実機確認を照合してください。非個人化設定だけでは端末IDの他社横断利用がないことの保証にはならず、申告を確定する前に確認が必要です。
 4. 広告版ターゲットの Release の `GAD_APP_ID` と `GAD_INTERSTITIAL_ID` が配信先の登録と一致することを確認します。Debug のサンプルIDは維持してください。配信前に実機と StoreKit Sandbox で確認します。
 
 [AdMob の配置](https://developers.google.com/admob/ios/interstitial?hl=ja) · [頻度制限](https://support.google.com/admob/answer/6244508?hl=ja) · [同意管理](https://developers.google.com/admob/ios/privacy?hl=ja) · [App Review](https://developer.apple.com/jp/app-store/review/guidelines/)
@@ -173,3 +173,10 @@ swiftc -O zurashi/Game.swift Tests/NextFrequency/main.swift -o /tmp/zurashi-next
 
 実測では164,056回の新規生成のうち、金枠のNが付いたNEXT版は8,141回（4.96％）でした。1局に1回以上出たのは10,000局中5,213局（52.13％）です。さらに、新規抽選を10回ずつ10万組試し、5回以上NEXT版が出たのは6組でした。右下の予告が複数ターン続いた場合や、既存カードが移動した場合は新規生成に含めません。
 
+
+### 広告プライバシーのリリース確認
+
+- [SDKの広告ターゲティング設定](https://developers.google.com/admob/ios/targeting)、[プライバシー戦略](https://developers.google.com/admob/ios/privacy/strategies)、[データ開示](https://developers.google.com/admob/ios/privacy/data-disclosure)を根拠とする。
+- 新しい Release をアーカイブし、Privacy Report の SDK の Device ID / Tracking フラグ、App Store Connect の申告、プライバシーポリシー、AdMob の実際の広告パートナーを照合。Ad Inspector（テストデバイス）で非個人化のリクエスト設定を確認する。
+- EEA/英国/スイス等ではアプリ専用の適切な同意メッセージを設定し、同意・拒否・撤回を検証する。必要な同意のない広告は取得しない。別アプリのAdMob設定を変更しない。
+- App Store Connect の最終提出は、端末IDのトラッキング用途の確認と最新ビルドの実機テストが完了してから行う。
