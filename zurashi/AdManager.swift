@@ -25,6 +25,7 @@ import UserMessagingPlatform
     private var sdkStarted = false
     private var listener: Task<Void,Never>?
     private var consentUpdated = false
+    private var consentRefreshing = false
     private var accessRevision = 0
     private var now: TimeInterval { Date().timeIntervalSince1970 }
     @Published private(set) var product: Product?
@@ -36,7 +37,8 @@ import UserMessagingPlatform
     var enabled: Bool { !unit.isEmpty }
     private var permitted: Bool {
         enabled && removed == false && consentUpdated && !working &&
-        ConsentInformation.shared.canRequestAds
+        ConsentInformation.shared.canRequestAds &&
+        (ConsentInformation.shared.consentStatus == .obtained || ConsentInformation.shared.consentStatus == .notRequired)
     }
 
     func start() {
@@ -115,10 +117,13 @@ import UserMessagingPlatform
         } catch { message = "購入を復元できませんでした。" }
     }
     private func updateConsent() {
+        guard !consentRefreshing else { return }
+        consentRefreshing = true
         consentUpdated = false
         ConsentInformation.shared.requestConsentInfoUpdate(with: RequestParameters()) { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
+                self.consentRefreshing = false
                 self.consentUpdated = error == nil
                 self.privacyRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
                 if self.consentUpdated { self.preload() }
@@ -155,16 +160,36 @@ import UserMessagingPlatform
         policy.savedResult(seed:seed,cpuGames:cpuGames,local:local,saved:saved)
         preload()
     }
+    // Apply privacy controls before starting the SDK or making ANY ad request.
+    // There is no ATT authorization request or IDFA use in our app.
+    private func startAdSDKIfNeeded() {
+        guard !sdkStarted else { return }
+        let configuration = MobileAds.shared.requestConfiguration
+        configuration.publisherPrivacyPersonalizationState = .disabled
+        configuration.setPublisherFirstPartyIDEnabled(false)
+        configuration.coarseLocationCollectionEnabled = false
+        configuration.maxAdContentRating = GADMaxAdContentRating.general
+        sdkStarted = true
+        MobileAds.shared.start()
+    }
+    private func nonPersonalizedRequest() -> Request {
+        let request = Request()
+        let extras = Extras()
+        // NPA is independent of regional consent; it never enables personalization.
+        extras.additionalParameters = ["npa": "1"]
+        request.register(extras)
+        return request
+    }
     private func preload() {
         guard permitted, policy.eligible(now:now), !fetching else { return }
         if let loadedAt, now - loadedAt < 3500, cached != nil { return }
         invalidate()
         fetching = true
         let token = generation
-        if !sdkStarted { MobileAds.shared.start(); sdkStarted = true }
+        startAdSDKIfNeeded()
         Task {
             defer { fetching = false }
-            guard let ad = try? await InterstitialAd.load(with:unit,request:Request()),
+            guard let ad = try? await InterstitialAd.load(with:unit,request:nonPersonalizedRequest()),
                   token == generation, permitted, policy.eligible(now:now) else { return }
             ad.fullScreenContentDelegate = self
             cached = ad
@@ -173,11 +198,35 @@ import UserMessagingPlatform
     }
     // Sole presentation site. A late download can never interrupt a game.
     func rematch(seed:UInt64, play:@escaping () -> Void) {
+        guard !presenting else { return }
         let active = UIApplication.shared.applicationState == .active
+        // Required regional consent is distinct from ATT. If needed, ask only
+        // at an eligible, user-initiated CPU rematch, never during a match.
+        let needsRegionalConsent = active && enabled && removed == false && consentUpdated &&
+            !working && policy.candidate == seed && policy.eligible(now:now) &&
+            ConsentInformation.shared.consentStatus == .required
         switch policy.rematch(seed:seed,now:now,active:active,permitted:permitted,
                               loadedAt:cached == nil ? nil : loadedAt) {
         case .ignore: return
-        case .play: invalidate(); play()
+        case .play:
+            invalidate()
+            guard needsRegionalConsent else { play(); return }
+            presenting = true
+            working = true
+            Task {
+                defer {
+                    working = false
+                    presenting = false
+                    play()
+                }
+                do {
+                    try await ConsentForm.loadAndPresentIfRequired(from:nil)
+                } catch {
+                    // An unavailable consent form must not block the game.
+                    consentUpdated = false
+                }
+                privacyRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+            }
         case .show:
             presenting = true
             onClose = play
