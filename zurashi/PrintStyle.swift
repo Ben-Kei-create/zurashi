@@ -131,21 +131,77 @@ extension MissionAppearance {
 
 enum MissionArt {
     static func drawPiece(_ context:GraphicsContext, player:Int, appearance:MissionAppearance) {
-        // Use matched pairs of print-textured sprites. The default artwork is
-        // intentionally unchanged; every unlock has its own side and face.
-        let material: String
+        let material: String?
         switch appearance.piece {
         case "piece.obsidian": material = "Obsidian"
         case "piece.metal": material = "Metal"
         case "piece.ceramic": material = "Ceramic"
         case "piece.wood": material = "Wood"
         case "piece.crystal": material = "Crystal"
-        default:
-            context.draw(piece(player),in:CGRect(x:-46,y:-39,width:92,height:78))
-            return
+        case "piece.secret.raijin": material = "Raijin"
+        case "piece.secret.fujin": material = "Fujin"
+        case "piece.secret.ryurin": material = "Ryurin"
+        case "piece.secret.fuji": material = "Fuji"
+        case "piece.secret.gesshoku": material = "Gesshoku"
+        default: material = nil
         }
-        let side = player == 1 ? "Black" : "White"
-        context.draw(Image("Mission" + material + side),in:CGRect(x:-46,y:-39,width:92,height:78))
+        let sprite = CGRect(x:-46,y:-39,width:92,height:78)
+        if let material {
+            let side = player == 1 ? "Black" : "White"
+            context.draw(Image("Mission" + material + side),in:sprite)
+        } else {
+            context.draw(piece(player),in:sprite)
+        }
+        // Preserve the original unmodified artwork for the default selection.
+        // Custom side skins use the original paper/ink face as an opaque,
+        // independently clipped layer, so their baked examples cannot impose
+        // a crest. In particular Fuji + 無地 has no mountain on top.
+        if material == nil && appearance.faceColor == "face.original" && appearance.facePattern == "facePattern.none" { return }
+        let bounds = material == nil
+            ? CGRect(x:-40.6,y:-33.65,width:82.4,height:45.4)
+            : CGRect(x:-40.5,y:-33.9,width:81,height:45.2)
+        let face = Path(ellipseIn:bounds)
+        var layer = context
+        layer.clip(to:face)
+        if material != nil {
+            // Slight overscan keeps the original rim out of the face mask.
+            layer.fill(face,with:.color(player == 1 ? ink : ivory))
+            layer.draw(piece(player),in:CGRect(x:-50,y:-42.1,width:100,height:84.8))
+        }
+        if let tone = faceTone(player:player,id:appearance.faceColor) {
+            // Transparent ink wash lets the original handmade paper texture
+            // remain visible under every paired dark/light colorway.
+            layer.fill(face,with:.color(tone.opacity(0.86)))
+        }
+        if let stamp = faceStamp(player:player,id:appearance.facePattern) {
+            layer.draw(Image(stamp),in:sprite)
+        }
+    }
+
+    private static func faceTone(player:Int,id:String) -> Color? {
+        let dark = player == 1
+        switch id {
+        case "face.indigo": return dark ? Color(red:0.035,green:0.11,blue:0.23) : Color(red:0.76,green:0.89,blue:0.97)
+        case "face.wine": return dark ? Color(red:0.26,green:0.045,blue:0.09) : Color(red:0.99,green:0.82,blue:0.82)
+        case "face.jade": return dark ? Color(red:0.035,green:0.20,blue:0.15) : Color(red:0.82,green:0.93,blue:0.78)
+        case "face.gold": return dark ? Color(red:0.24,green:0.13,blue:0.045) : Color(red:0.99,green:0.87,blue:0.53)
+        case "face.plum": return dark ? Color(red:0.12,green:0.065,blue:0.25) : Color(red:0.89,green:0.82,blue:0.98)
+        default: return nil
+        }
+    }
+
+    private static func faceStamp(player:Int,id:String) -> String? {
+        let design: String
+        switch id {
+        case "facePattern.sun": design = "Sun"
+        case "facePattern.waves": design = "Waves"
+        case "facePattern.checker": design = "Checker"
+        case "facePattern.swirl": design = "Swirl"
+        case "facePattern.fuji": design = "Fuji"
+        case "facePattern.moon": design = "Moon"
+        default: return nil // No pattern: never draw an overlay.
+        }
+        return "MissionFace" + design + (player == 1 ? "Black" : "White")
     }
 
     static func drawArrow(_ context:GraphicsContext, edge:Int, appearance:MissionAppearance, hot:Bool = false) {

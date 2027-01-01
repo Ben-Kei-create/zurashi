@@ -895,7 +895,7 @@ private struct MissionScreen: View {
                         .font(.lubri(19))
                     ProgressView(value:Double(progress.count),total:Double(MissionCatalog.count)).tint(neon)
                     if let nextReward {
-                        Label("#\(nextReward.required)で解放：\(nextReward.name)",systemImage:"gift.fill")
+                        Label("#\(nextReward.required)で解放：\(nextReward.displayName(unlocked:false))",systemImage:"gift.fill")
                             .font(.lubri(15)).foregroundStyle(neon)
                     }
                 }.padding(.vertical,8)
@@ -928,7 +928,7 @@ private struct MissionScreen: View {
             Text("ミッション #\(index+1)").font(.lubri(17))
             Spacer()
             if let reward = MissionReward.catalog.first(where:{$0.required==index+1}) {
-                Label(reward.name,systemImage:"gift").font(.caption)
+                Label(reward.displayName(unlocked:progress.isUnlocked(reward)),systemImage:"gift").font(.caption)
             }
         }
     }
@@ -954,7 +954,7 @@ private struct MissionCustomization: View {
                     Arena(board:board,frame:nil,progress:1,moves:board.moves(1),slides:state.slides(on:board),appearance:progress.appearance,play:{_ in})
                         .aspectRatio(1,contentMode:.fit).frame(maxWidth:270)
                         .allowsHitTesting(false).accessibilityHidden(true)
-                    Text("見た目のみ変更・ルールや強さは変わりません").font(.caption)
+                    Text("側面・表面の色・表面の柄は別々に選べます。ルールや強さは変わりません。").font(.caption)
                 }.frame(maxWidth:.infinity)
             }
             ForEach(MissionCategory.allCases,id:\.self) { category in
@@ -974,6 +974,7 @@ private struct MissionCustomization: View {
     private func rewardButton(_ reward:MissionReward) -> some View {
         let unlocked = progress.isUnlocked(reward)
         let selected = progress.appearance.value(reward.category) == reward.id
+        let hidden = reward.isSecret && !unlocked
         var preview = progress.appearance
         preview.apply(reward)
         return Button {
@@ -982,14 +983,22 @@ private struct MissionCustomization: View {
             data = encoded
         } label: {
             VStack(spacing:6) {
-                MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
-                Text(reward.name).font(.lubri(15)).lineLimit(1)
+                if hidden {
+                    ZStack {
+                        Capsule().strokeBorder(neon.opacity(0.65),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                        Text("？").font(.lubri(24)).foregroundStyle(neon)
+                    }.frame(width:60,height:42).accessibilityHidden(true)
+                    Text("シークレット").font(.lubri(13)).foregroundStyle(neon).lineLimit(1)
+                } else {
+                    MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
+                    Text(reward.name).font(.lubri(15)).foregroundStyle(reward.isSecret ? neon : ivory).lineLimit(1)
+                }
                 if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
                 else if unlocked { Text("解放済み").foregroundStyle(neon) }
                 else { Label("#\(reward.required)",systemImage:"lock.fill") }
             }.font(.caption).frame(width:95,height:100)
                 .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
-                .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : ivory.opacity(0.25)))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : reward.isSecret ? neon.opacity(0.63) : ivory.opacity(0.25)))
                 .opacity(unlocked ? 1 : 0.55)
         }.buttonStyle(.plain).disabled(!unlocked)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1003,7 +1012,7 @@ private struct MissionRewardPreview: View {
         switch reward.category {
         case .color:
             Circle().fill(appearance.accentColor).frame(width:35,height:35)
-        case .piece:
+        case .piece, .faceColor, .facePattern:
             HStack(spacing:2) {
                 MissionPiece(player:1,appearance:appearance)
                 MissionPiece(player:-1,appearance:appearance)

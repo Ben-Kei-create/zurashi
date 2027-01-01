@@ -1194,6 +1194,45 @@ for index in 6..<1000 {
     _ = mp.recordClear(index)
 }
 assert(MissionReward.catalog.allSatisfy(mp.isUnlocked))
+// All five secret textures are genuinely locked and undisclosed until their
+// designated consecutive-clear milestone, then can be selected and saved.
+let secrets = MissionReward.catalog.filter(\.isSecret)
+assert(secrets.count == 5 && secrets.map(\.required) == [25,35,75,125,300])
+var secretProgress = MissionProgress()
+for reward in secrets {
+    assert(reward.displayName(unlocked:false) == "シークレット駒")
+    while secretProgress.count < reward.required-1 {
+        _ = secretProgress.recordClear(secretProgress.count)
+    }
+    assert(!secretProgress.isUnlocked(reward) && !secretProgress.select(reward))
+    let gained = secretProgress.recordClear(reward.required-1)
+    assert(gained.contains(reward) && secretProgress.isUnlocked(reward))
+    assert(reward.displayName(unlocked:true) == reward.name)
+    assert(secretProgress.select(reward) && secretProgress.appearance.piece == reward.id)
+    let encoded = try JSONEncoder().encode(secretProgress)
+    assert(MissionProgress.load(encoded).appearance.piece == reward.id)
+}
+print("Secret stone rewards: hidden until clear, five unlocks and persisted selection OK")
+
+// Side, face tint and face pattern are independent and none is mandatory.
+var independent = MissionProgress()
+let fujiSide = MissionReward.catalog.first { $0.id == "piece.secret.fuji" }!
+let blueFace = MissionReward.catalog.first { $0.id == "face.indigo" }!
+let fujiFace = MissionReward.catalog.first { $0.id == "facePattern.fuji" }!
+let plain = MissionReward.catalog.first { $0.id == "facePattern.none" }!
+let originalTone = MissionReward.catalog.first { $0.id == "face.original" }!
+assert(independent.appearance.faceColor == "face.original")
+assert(independent.appearance.facePattern == "facePattern.none")
+assert(!independent.select(blueFace) && !independent.select(fujiFace))
+while independent.count < fujiSide.required { _ = independent.recordClear(independent.count) }
+assert(independent.select(fujiSide) && independent.select(blueFace) && independent.select(fujiFace))
+assert(independent.appearance.piece == fujiSide.id && independent.appearance.faceColor == blueFace.id && independent.appearance.facePattern == fujiFace.id)
+assert(independent.select(plain) && independent.appearance.piece == fujiSide.id && independent.appearance.facePattern == plain.id)
+assert(independent.appearance.faceColor == blueFace.id)
+assert(independent.select(originalTone) && independent.appearance.faceColor == originalTone.id && independent.appearance.piece == fujiSide.id)
+let independentSave = try JSONEncoder().encode(independent)
+assert(MissionProgress.load(independentSave).appearance == independent.appearance)
+print("Independent stone side, face color and optional pattern selection OK")
 for category in MissionCategory.allCases {
     let reward = MissionReward.catalog.last { $0.category == category }!
     assert(mp.select(reward) && mp.appearance.value(category) == reward.id)
