@@ -56,6 +56,94 @@ enum Item: String, CaseIterable, Codable {
     case nova = "八方天翔"
     case secret = "天衣無縫"
 
+    case nextTwin = "分身 NEXT"
+    case nextLift = "上 NEXT"
+    case nextDown = "下 NEXT"
+    case nextLeft = "左 NEXT"
+    case nextRight = "右 NEXT"
+    case nextSteal = "逆転 NEXT"
+    case nextAllUp = "全体・上 NEXT"
+    case nextAllDown = "全体・下 NEXT"
+    case nextAllLeft = "全体・左 NEXT"
+    case nextAllRight = "全体・右 NEXT"
+    case nextErase = "−3 NEXT"
+    case nextDiagonal = "斜め分身 NEXT"
+    case nextPairX = "横分身 NEXT"
+    case nextPairY = "縦分身 NEXT"
+    case nextKnight = "桂馬 NEXT"
+    case nextCorners = "四隅 NEXT"
+    case nextLeap = "飛び石 NEXT"
+    case nextRing = "八方分身 NEXT"
+    case nextCross = "十字制圧 NEXT"
+    case nextSaltire = "斜め制圧 NEXT"
+    case nextRow = "横一閃 NEXT"
+    case nextColumn = "縦一閃 NEXT"
+    case nextRising = "昇り斬り NEXT"
+    case nextFalling = "下り斬り NEXT"
+    case nextBorder = "外周制圧 NEXT"
+    case nextHalo = "八方制圧 NEXT"
+    case nextBlast = "十字消去 NEXT"
+    case nextXBlast = "斜め消去 NEXT"
+    case nextRowBlast = "横消去 NEXT"
+    case nextColBlast = "縦消去 NEXT"
+    case nextMirror = "鏡分身 NEXT"
+    case nextSkipX = "飛び斜め NEXT"
+    case nextKnightBlast = "桂馬消去 NEXT"
+    case nextHeart = "中央制圧 NEXT"
+    case nextFortress = "四隅制圧 NEXT"
+    case nextBishop = "双斜一閃 NEXT"
+    case nextRook = "十字一閃 NEXT"
+    case nextNova = "八方天翔 NEXT"
+    case nextSecret = "天衣無縫 NEXT"
+
+    var baseItem: Item {
+        switch self {
+        case .nextTwin: return .twin
+        case .nextLift: return .lift
+        case .nextDown: return .down
+        case .nextLeft: return .left
+        case .nextRight: return .right
+        case .nextSteal: return .steal
+        case .nextAllUp: return .allUp
+        case .nextAllDown: return .allDown
+        case .nextAllLeft: return .allLeft
+        case .nextAllRight: return .allRight
+        case .nextErase: return .erase
+        case .nextDiagonal: return .diagonal
+        case .nextPairX: return .pairX
+        case .nextPairY: return .pairY
+        case .nextKnight: return .knight
+        case .nextCorners: return .corners
+        case .nextLeap: return .leap
+        case .nextRing: return .ring
+        case .nextCross: return .cross
+        case .nextSaltire: return .saltire
+        case .nextRow: return .row
+        case .nextColumn: return .column
+        case .nextRising: return .rising
+        case .nextFalling: return .falling
+        case .nextBorder: return .border
+        case .nextHalo: return .halo
+        case .nextBlast: return .blast
+        case .nextXBlast: return .xBlast
+        case .nextRowBlast: return .rowBlast
+        case .nextColBlast: return .colBlast
+        case .nextMirror: return .mirror
+        case .nextSkipX: return .skipX
+        case .nextKnightBlast: return .knightBlast
+        case .nextHeart: return .heart
+        case .nextFortress: return .fortress
+        case .nextBishop: return .bishop
+        case .nextRook: return .rook
+        case .nextNova: return .nova
+        case .nextSecret: return .secret
+        default: return self
+        }
+    }
+    var isNext: Bool { baseItem != self }
+    var nextVariant: Item { Item(rawValue:rawValue + " NEXT") ?? self }
+    var number: Int { (Item.catalog.firstIndex(of:baseItem) ?? 0) + 1 + (isNext ? Item.catalog.count : 0) }
+
     enum Pattern { case grow, claim, clear }
     var pattern: Pattern? {
         switch self {
@@ -187,7 +275,7 @@ enum Item: String, CaseIterable, Codable {
         let common: [Item] = [.twin,.lift,.down,.left,.right]
         return (slot.item,slot.weight - (common.contains(slot.item) ? 1000 : 0))
     }
-    var isPayload: Bool { self != .rainbow && self != .relay }
+    var isPayload: Bool { self != .rainbow && self != .relay && !isNext }
     static func visibleCatalog(known:Set<Item>) -> [Item] {
         rankedCatalog.filter { $0 != .secret || known.contains(.secret) }
     }
@@ -195,7 +283,7 @@ enum Item: String, CaseIterable, Codable {
     // Sort only the library. Never reorder the replay ticket table.
     private static let rankedCatalog = odds.filter { $0.item.isPayload }
         .sorted { $0.weight > $1.weight }.map { $0.item }
-    var linksNext: Bool { self == .relay }
+    var linksNext: Bool { self == .relay || isNext }
     var oldLink: Bool { self == .knight || self == .leap || self == .mirror }
     static func ticket(_ number: Int) -> Item {
         ticket(number, in:odds)
@@ -219,10 +307,22 @@ enum Item: String, CaseIterable, Codable {
         }
     }
 
-    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false) -> Item {
+    // Reuse the old relay bucket, drawing its payload from the remaining
+    // ordinary weights. Higher digits keep the preview on the same RNG step.
+    private static let payloadOdds = odds.filter { $0.item.isPayload }
+    private static let payloadCount = payloadOdds.reduce(0) { $0 + $1.weight }
+    static func directTicket(_ value: UInt64) -> Item {
+        let token = ticket(Int(value % UInt64(ticketCount)))
+        guard token == .relay else { return token }
+        let index = Int(value / UInt64(ticketCount) % UInt64(payloadCount))
+        return ticket(index,in:payloadOdds).nextVariant
+    }
+
+    static func draw(using rng: inout DrawStream, classic:Bool = false, legacy:Bool = false, previous:Bool = false, beforeSecret:Bool = false, oldLinks:Bool = false, direct:Bool = true) -> Item {
         let value = rng.next()
         if !classic && !legacy {
             if previous { return ticket(Int(value % 10000), in:previousOdds) }
+            if direct && !beforeSecret && !oldLinks { return directTicket(value) }
             return ticket(Int(value % UInt64(ticketCount)), in:beforeSecret ? odds38 : oldLinks ? originalOdds : odds)
         }
         if !classic {
@@ -282,6 +382,7 @@ enum Item: String, CaseIterable, Codable {
         case .rowBlast: return "横一列の相手の石を消す"
         case .colBlast: return "縦一列の相手の石を消す"
         case .steal: return "近い相手の石を最大3枚裏返す"
+        default: return "置いた後、自分の石を選んで発動。"+baseItem.detail
         }
     }
 }
@@ -291,11 +392,13 @@ enum Action: Equatable, Codable {
 struct Frame {
     let before: Board, after: Board, action: Action
     let targets: [Int]
+    var castSkill: Item? = nil
 }
 struct Board: Codable, Equatable {
     var rng: DrawStream
     // Random removal must not reroll the shared NEXT slot.
     private var removalStream: DrawStream?
+    var directNext = true
     var oldLinks = false
     func isLink(_ cell:Int) -> Bool {
         guard let item = items[cell] else { return false }
@@ -304,7 +407,7 @@ struct Board: Codable, Equatable {
     var nextSkill: Item {
         var copy = rng
         _ = copy.next() // position draw, also consumed when casting directly
-        return Item.draw(using:&copy,oldLinks:oldLinks)
+        return Item.draw(using:&copy,oldLinks:oldLinks,direct:directNext)
     }
     private func legacyTargets(_ player:Int) -> [Int] {
         let skill = nextSkill
@@ -363,7 +466,7 @@ struct Board: Codable, Equatable {
 
     // Only a legal placement can start a link. Clones and chained effects cannot.
     func linkedLanding(_ cell:Int, player:Int) -> [Frame]? {
-        guard isLink(cell), nextSkill.isPayload,
+        guard isLink(cell), items[cell]?.isNext == true || nextSkill.isPayload,
               canPlace(cell,player:player) else { return nil }
         var copy = self
         let frames = copy.resolve(.land(cell),player:player)
@@ -377,10 +480,12 @@ struct Board: Codable, Equatable {
         if case .land(let i) = first, !canPlace(i, player: player) { return [] }
         var frames = [Frame]()
         var queue = [first]
+        var selected: Item?
         var linked = false
         if case .link(let cell,let target) = first {
             guard let landing = linkedLanding(cell,player:player), let end = landing.last?.after,
                   end.ownStones(player).contains(target) else { return [] }
+            if let token = items[cell], token.isNext { selected = token.baseItem }
             self = end
             frames = landing
             queue = [.cast(target)]
@@ -389,14 +494,20 @@ struct Board: Codable, Equatable {
         while !queue.isEmpty {
             let action = queue.removeFirst()
             let old = self
+            var castSkill: Item?
             var hits = [Int]()
             var targets = [Int]()
             switch action {
             case .link: return [] // expanded above
             case .cast(let i):
+                if let selected {
+                    castSkill = selected
+                    queue.append(.trigger(i,selected))
+                    break
+                }
                 guard linked || (historicalCast && legacyTargets(player).contains(i)) else { return [] }
                 _ = rng.next()
-                let skill = Item.draw(using:&rng,oldLinks:oldLinks)
+                let skill = Item.draw(using:&rng,oldLinks:oldLinks,direct:directNext)
                 queue.append(.trigger(i,skill))
             case .slide(let s):
                 let line = s.cells
@@ -429,7 +540,7 @@ struct Board: Codable, Equatable {
                 for i in ids { stones[i] = player }
             case .spawn(let i):
                 guard stones[i] == 0 && items[i] == nil else { continue }
-                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks)
+                let token = Item.draw(using:&rng,classic:classicItems || legacySpawn,legacy:legacyDraw,previous:previousOdds,beforeSecret:beforeSecret,oldLinks:oldLinks,direct:directNext)
                 if token == .rainbow { stones[i] = Self.wild }
                 else { items[i] = token }
             case .trigger(let i,let item):
@@ -509,12 +620,12 @@ struct Board: Codable, Equatable {
             for i in hits {
                 if let item = items.removeValue(forKey:i) {
                     stones[i] = player
-                    if item != .relay { queue.append(.trigger(i,item)) }
+                    if !item.linksNext { queue.append(.trigger(i,item)) }
                 }
                 if stones[i] == player || stones[i] == Self.wild { flips.formUnion(captures(i,player)) }
             }
             if !flips.isEmpty { queue.insert(.flip(flips.sorted()),at:0) }
-            frames.append(Frame(before:old,after:self,action:action,targets:targets))
+            frames.append(Frame(before:old,after:self,action:action,targets:targets,castSkill:castSkill))
         }
         return frames
     }
@@ -630,7 +741,7 @@ struct TurnState: Codable {
                     var worst = future.player == player ? Int.min : Int.max
                     let spent: Bool
                     switch action {
-                    case .link: spent = true
+                    case .link: spent = !next.directNext || next.oldLinks
                     default: spent = frames.contains { if case .spawn = $0.action { return true }; return false }
                     }
                     let replies = useSkills && !spent ? future.matchActions(on:next) : future.actions(on:next)
@@ -707,7 +818,7 @@ struct SkillDiscovery: Codable, Hashable, Identifiable {
     let nextMode: Bool
     let turn: Int
     var id: String { (nextMode ? "next-" : "normal-") + item.rawValue }
-    var title: String { (nextMode ? "NEXT・" : "") + item.rawValue }
+    var title: String { nextMode ? item.nextVariant.rawValue : item.rawValue }
 }
 
 struct Record: Codable {
@@ -718,11 +829,13 @@ struct Record: Codable {
         if let discovery { discoveries = (discoveries ?? []) + [discovery] }
     }
 
-    // Old saves and CPU games always open with black.
+    // Records without targetedNext preserve the original relay and preview stream.
+    private var targetedNext: Bool?
     private var standaloneNext: Bool?
     var initialBoard: Board {
         var b = Board(seed:seed)
         b.oldLinks = standaloneNext != true
+        b.directNext = b.oldLinks || targetedNext == true
         return b
     }
     // A missing choice is a pre-selection game. Local scores stay black-relative.
@@ -768,6 +881,7 @@ struct Record: Codable {
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
     init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false) {
+        targetedNext = true
         standaloneNext = true
         self.humanWhite = level != .local && humanWhite ? true : nil
         self.whiteFirst = level == .local && whiteFirst ? true : nil
@@ -893,7 +1007,7 @@ struct Archive: Codable {
         return "\(collection.count + nextCollection.count) / \(visible)"
     }
 
-    // Each real turn can draw once, either by sliding or by casting NEXT.
+    // A turn can reveal one new card by sliding or by activating a NEXT variant.
     // Book reconstruction and demo playback must never mark a historical turn as new.
     @discardableResult
     mutating func recordMove(_ action: Action, frames: [Frame]) -> SkillDiscovery? {
@@ -919,7 +1033,7 @@ struct Archive: Codable {
                 guard let token = frame.after.items[cell] else { continue }
                 item = token
             case .cast:
-                item = frame.before.nextSkill
+                item = frame.castSkill ?? frame.before.nextSkill
                 if !frame.before.oldLinks {
                     guard item.isPayload, !nextCollection.contains(item) else { continue }
                     nextDiscoveries = nextCollection.union([item])
@@ -1152,13 +1266,14 @@ struct FlipTiming {
 
 extension Item {
     var pairPercent: String {
-        let rate = Double(Self.odds.first { $0.item == self }?.weight ?? 0) / Double(Self.ticketCount)
+        let rate = Double(Self.odds.first { $0.item == self }?.weight ?? 0) / Double(Self.payloadCount)
         let relay = Double(Self.odds.first { $0.item == .relay }!.weight) / Double(Self.ticketCount)
-        return String(format:"%.5f",rate * relay * 100)
+        return String(format:"%.6f",rate * relay * 100)
             .replacingOccurrences(of:"0+$",with:"",options:.regularExpression)
             .replacingOccurrences(of:"\\.$",with:"",options:.regularExpression) + "%"
     }
     var percent: String {
+        if isNext { return baseItem.pairPercent }
         let weight = Self.odds.first { $0.item == self }?.weight ?? 0
         return String(format:weight % 10 == 0 ? "%.2f%%" : "%.3f%%", Double(weight)*100/Double(Self.ticketCount))
     }
@@ -1177,7 +1292,7 @@ extension Item {
         }
     }
 
-    // * is the relay, T is an existing black stone selected after placement.
+    // * is the NEXT variant, T is an existing black stone selected after placement.
     var nextDemonstrations: [[Frame]] {
         let (seed,positions) = nextLayouts
         return positions.compactMap { position -> [Frame]? in
@@ -1185,16 +1300,14 @@ extension Item {
             guard cells.count == 36, let cell = cells.firstIndex(of:"*"),
                   let target = cells.firstIndex(of:"T") else { return nil }
             var board = Board(seed:seed)
-            guard board.nextSkill == self else { return nil }
             board.stones = cells.map { $0 == "W" ? -1 : ($0 == "B" || $0 == "T" ? 1 : 0) }
-            board.items = [cell:.relay]
+            board.items = [cell:nextVariant]
             let frames = board.resolve(.link(cell,target),player:1)
             return frames.isEmpty ? nil : frames
         }
     }
     private var nextLayouts: (UInt64,[String]) {
         switch self {
-        case .rainbow,.relay: return (0,[])
         case .twin: return (7, [".B.B...WWWWW...W*WB.T.W.W..WWWW..BB.", "WBW.W*.B.WWWWBW.WBB..T.WWB..WWWBWWWW"])
         case .lift: return (1, ["B.W.WT.W..WBWWW*B..W.WBW....WW.BWWW.", ".*WWWW.WBW.T.WWWWWWBWWWBWW.WWBWWBWBW"])
         case .down: return (33, ["W...TWB....WWB.WW.WWW.WWWWBWB.*.WW..", ".W*WWWB.WWWBWWWWWWWWBWWW.WTBWBBBWBW."])
@@ -1234,12 +1347,12 @@ extension Item {
         case .rook: return (14035, ["W.W.W.WWW..T.WWWW.W.BWW.W.BW*W..B.WW", "TW.WWWWWBW.W..WW.WWW*WWWWBBWWWW.WWWB"])
         case .nova: return (8021, ["W.WB.WWWW.W...TW..BWWW.*W.W..W..B.WB", "WWW...W.W.WWWWTWWWWW.*.WW.WW.BWWWBWW"])
         case .secret: return (106911, ["W..WW..W.W.B.WWTW.WW...*WW..W.W.WBBB", "WWW.WW.WBWBWWW.W*..TW.W.WWWWBWWWWWWW"])
+        default: return (0,[])
         }
     }
 
     private var layouts: [String] {
         switch self {
-        case .rainbow,.relay: return []
         case .twin: return ["WWB...BWWW.BBWW.*.B.....WB..W.WW..WB", "WBWWWWWWWBB.BWBW.BWWWWBWBW.WWWB.*.BB"]
         case .lift: return [".B...WW.WWBBW*WBWWW..W....W.W.B.B...", "..WBWWBBWWWBW.WWWWWWWWW*BWBW.WB.BW.."]
         case .down: return [".WB.*.B..WB..WB.WW.BWW....WWB.WBWW..", "W.WWBW.WWWWBW.WWWWW*B.WWB.WWWBWBWWBB"]
@@ -1279,6 +1392,7 @@ extension Item {
         case .rook: return ["...*....WWB.WBW.W.WWW.WWBWW..WWW..W.", "W.*WWWWWWWWWBWWW.W.WWBBWW..BBWWBW.WW"]
         case .nova: return [".WWW..W.BB.WW.W.W..W*....WWWW..W.WWW", ".W.WWWWWWWWWWBWWWWWW.*WWWBWWBWWBWWWW"]
         case .secret: return ["....BWB.WWWWW.*W.....WWWW....WW.WW..", "WWWWW..BWW.WW.W*..WW.WWWWWB.BBWWWWWW"]
+        default: return []
         }
     }
 }

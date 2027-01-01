@@ -25,6 +25,7 @@ struct ScoreCard: View {
 }
 
 private struct DiscoveryStrip: View {
+    let known: Set<Item>, linked: Set<Item>
     let entries: [SkillDiscovery]
     @State private var selected: SkillDiscovery?
 
@@ -42,7 +43,7 @@ private struct DiscoveryStrip: View {
                             selected = entry
                         } label: {
                             HStack(spacing:6) {
-                                entry.item.badge.frame(width:38,height:38)
+                                (entry.nextMode ? entry.item.nextVariant : entry.item).badge.frame(width:38,height:38)
                                 VStack(alignment:.leading,spacing:3) {
                                     Text("\(entry.turn)手目  " + (entry.nextMode ? "NEXT" : "通常"))
                                         .font(.lubri(14)).foregroundStyle(neon)
@@ -60,7 +61,7 @@ private struct DiscoveryStrip: View {
         }
         .sheet(item:$selected) { entry in
             NavigationStack {
-                ItemDemo(item:entry.item,nextMode:entry.nextMode)
+                SkillBrowser(known:known,linked:linked,initial:entry.nextMode ? entry.item.nextVariant : entry.item)
                     .toolbar { Button("閉じる") { selected = nil } }
             }.tint(neon).preferredColorScheme(.dark)
         }
@@ -68,6 +69,7 @@ private struct DiscoveryStrip: View {
 }
 
 struct FinishPanel: View {
+    let known: Set<Item>, linked: Set<Item>
     let record: Record
     let board: Board
     let best:Int
@@ -129,7 +131,7 @@ struct FinishPanel: View {
                 Button("メニュー",action:menu)
             }.buttonStyle(.bordered)
             if let finds = record.discoveries, !finds.isEmpty {
-                DiscoveryStrip(entries:finds)
+                DiscoveryStrip(known:known,linked:linked,entries:finds)
             }
             HStack(spacing:24) {
                 if let image {
@@ -207,6 +209,7 @@ private struct LeadGraph: View {
 }
 
 struct ReplayRow: View {
+    let known: Set<Item>, linked: Set<Item>
     let record:Record
     let showGame:()->Void
     let showPeak:()->Void
@@ -227,7 +230,7 @@ struct ReplayRow: View {
                 Button("見せ場",action:showPeak).frame(minHeight:44)
             }.buttonStyle(.borderless)
             if let finds = record.discoveries, !finds.isEmpty {
-                DiscoveryStrip(entries:finds)
+                DiscoveryStrip(known:known,linked:linked,entries:finds)
             }
         }
             .task(id:record.seed) {

@@ -501,6 +501,7 @@ extension Item {
         case .secret: return Image("SkillSecret")
         case .skipX: return Image("SkillSkipX")
         case .xBlast: return Image("SkillXBlast")
+        default: return baseItem.artwork
         }
     }
 
@@ -509,6 +510,28 @@ extension Item {
         c.translateBy(x:p.x,y:p.y)
         c.scaleBy(x:scale,y:scale)
         let box = CGRect(x:-41,y:-41,width:82,height:82)
+        if isNext {
+            // Filter only the printed tile, keeping its texture and original silhouette.
+            c.drawLayer { layer in
+                layer.addFilter(.saturation(0))
+                layer.addFilter(.contrast(1.55))
+                baseItem.drawBadge(layer,at:.zero,scale:1)
+            }
+            let gold = Color(red:1,green:0.81,blue:0.34)
+            let rim = Path(roundedRect:CGRect(x:-38,y:-38,width:76,height:67),cornerRadius:15)
+            c.stroke(rim,with:.color(.black),lineWidth:5)
+            c.stroke(rim,with:.color(gold),lineWidth:3)
+            let seal = Path(ellipseIn:CGRect(x:11,y:11,width:30,height:30))
+            c.fill(seal,with:.color(.black))
+            c.stroke(seal,with:.color(gold),lineWidth:2)
+            var letter = Path()
+            letter.move(to:CGPoint(x:20,y:33))
+            letter.addLine(to:CGPoint(x:20,y:19))
+            letter.addLine(to:CGPoint(x:32,y:33))
+            letter.addLine(to:CGPoint(x:32,y:19))
+            c.stroke(letter,with:.color(gold),style:StrokeStyle(lineWidth:4,lineCap:.round,lineJoin:.round))
+            return
+        }
         if self == .rainbow {
             c.draw(artwork,in:CGRect(x:-41,y:-35,width:82,height:70))
             let face = Path(ellipseIn:CGRect(x:-35.7,y:-29.8,width:71.4,height:39.8))

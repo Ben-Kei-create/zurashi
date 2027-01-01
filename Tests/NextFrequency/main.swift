@@ -17,13 +17,13 @@ for n in 1...10000 {
             switch f.action {
             case .spawn(let cell):
                 draws+=1
-                if f.after.items[cell] == .relay {
+                if f.after.items[cell]?.isNext == true {
                     relay+=1
-                    if f.after.nextSkill == .mirror {pairs+=1}
+                    if f.after.items[cell] == .nextMirror {pairs+=1}
                 }
             case .cast:
                 casts+=1
-                if f.before.nextSkill == .mirror {mirror+=1}
+                if f.castSkill == .mirror {mirror+=1}
                 hit=true
             default: break
             }
@@ -33,5 +33,5 @@ for n in 1...10000 {
     if hit {matches+=1}
     games+=1
 }
-print("games,spawns,relays,casts,gamesWithCast,relayThenMirror,mirrorCasts")
+print("games,spawns,nextCards,casts,gamesWithCast,mirrorNext,mirrorCasts")
 print(games,draws,relay,casts,matches,pairs,mirror,separator:",")

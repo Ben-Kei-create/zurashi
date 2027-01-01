@@ -16,6 +16,13 @@ final class Flow:XCTestCase {
         XCTAssertGreaterThan(app.frame.height,app.frame.width)
         XCUIDevice.shared.orientation = .portrait
         press("スキル一覧")
+        let change = app.buttons["changeSkill1"]
+        XCTAssertTrue(change.waitForExistence(timeout:3))
+        XCTAssertFalse(app.segmentedControls["発動方法"].exists)
+        change.tap()
+        XCTAssertTrue(app.staticTexts["No.40"].waitForExistence(timeout:2))
+        change.tap()
+        XCTAssertTrue(app.staticTexts["No.01"].waitForExistence(timeout:2))
         let filter = app.switches["discoveredOnly"]
         XCTAssertTrue(filter.waitForExistence(timeout:3))
         filter.tap()

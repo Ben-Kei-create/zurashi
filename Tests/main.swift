@@ -340,7 +340,7 @@ assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
 assert(Item.catalog.count == 39 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 39 && Item.allCases.count == 41)
+assert(Set(Item.catalog).count == 39 && Item.allCases.count == 80)
 assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
 assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
 assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
@@ -465,7 +465,8 @@ assert(zip(ranked,ranked.dropFirst()).allSatisfy { weights[$0]! >= weights[$1]! 
 assert(ranked.last == .secret && ranked.count == 39)
 var linkedSkills = Set<Item>()
 for seed in 1...600 {
-    let field = Board(seed:UInt64(seed))
+    var field = Board(seed:UInt64(seed))
+    field.directNext = false
     let skill = field.nextSkill
     var shifted = field
     let sequence = shifted.resolve(first,player:1)
@@ -663,8 +664,8 @@ assert(Level.normal.replayPeakIndex(in:[white28,playerMoment]) == 1)
 assert(Level.local.replayPeakIndex(in:[white28,playerMoment]) == 0)
 print("Replay indices, black and white summaries, ties and CPU filtering OK")
 
-assert(Item.relay.percent == "5.00%" && Item.mirror.pairPercent == "0.105%")
-assert(Item.secret.pairPercent == "0.00005%" && Item.leap.pairPercent == "0.12%")
+assert(Item.relay.percent == "5.00%" && Item.mirror.pairPercent == "0.115385%")
+assert(Item.secret.pairPercent == "0.000055%" && Item.leap.pairPercent == "0.131868%")
 var nextBook29 = Archive()
 for item in Item.catalog {
     assert(item.nextDemonstrations.count == 2)
@@ -673,7 +674,7 @@ for item in Item.catalog {
         guard case .land(let cell) = frames.first!.action,
               let cast = frames.first(where: { if case .cast = $0.action {return true}; return false }),
               case .cast(let target) = cast.action else {fatalError(item.rawValue)}
-        assert(before.items[cell] == .relay && before.nextSkill == item)
+        assert(before.items[cell] == item.nextVariant && cast.castSkill == item && before.nextSkill == frames.last!.after.nextSkill)
         assert(before.stones[target] == 1 && target != cell)
         assert(TurnState().accepts(.link(cell,target),on:before))
         assert(cast.before.scoreGap < 0 && frames.last!.after.scoreGap > 0)
@@ -713,7 +714,7 @@ for n in 1...15000 {
     if oldGames29 == 5 {break}
 }
 assert(oldGames29 == 5)
-print("Standalone NEXT, 78 linked reversals, split collection and legacy pending games OK")
+print("Targeted NEXT, 78 linked reversals, split collection and legacy pending games OK")
 
 assert(TurnAccent(playerMoment) == nil)
 assert(TurnAccent(reversal26)?.comeback == true)
@@ -824,3 +825,49 @@ for level in [Level.easy,.normal,.hard] {
     assert(decoded.stats[level.rawValue]?.wins == (board32.scoreGap < 0 ? 1 : 0))
 }
 print("CPU black opening, white human results and highlights, restoration and local selection OK")
+
+let variants33 = Item.catalog.map(\.nextVariant)
+assert(Set((variants33 + Item.catalog).map(\.number)) == Set(1...78))
+let counts33 = Dictionary(grouping:(0..<91000).map { Item.directTicket(UInt64($0)*100000) },by:{$0})
+for base in Item.catalog {
+    let card = base.nextVariant
+    assert(card.isNext && card.baseItem == base && card.number == base.number + 39)
+    assert(counts33[card]?.count == weights[base])
+}
+assert((0..<100000).allSatisfy { Item.directTicket(UInt64($0)) != .relay })
+var saved33 = 0
+for n in 1...20000 {
+    var fresh = Archive()
+    fresh.active = Record(.local,seed:UInt64(n))
+    var b = fresh.active.initialBoard
+    guard b.nextSkill.isNext else { continue }
+    let preview = b.nextSkill
+    let spawn = b.resolve(first,player:1)
+    guard let cell = b.items.keys.first, let after = b.linkedLanding(cell,player:-1)?.last?.after else { continue }
+    assert(b.items[cell] == preview && fresh.recordMove(first,frames:spawn) == nil)
+    fresh.active.pendingLanding = cell
+    let data = try JSONEncoder().encode(fresh)
+    var restored = Archive.restore(data)!
+    restored.prepare()
+    assert(restored.active.timeline().last!.frames.last!.after == b)
+    let action = Action.link(cell,after.ownStones(-1)[0])
+    let frames = b.resolve(action,player:-1)
+    restored.active.pendingLanding = nil
+    assert(restored.recordMove(action,frames:frames)?.title == preview.rawValue)
+    assert(restored.active.timeline().last!.frames.last!.after == b && b.nextSkill == after.nextSkill)
+    var json = try JSONSerialization.jsonObject(with:data) as! [String:Any]
+    var active = json["active"] as! [String:Any]
+    active.removeValue(forKey:"targetedNext")
+    json["active"] = active
+    let oldData = try JSONSerialization.data(withJSONObject:json)
+    let old = try JSONDecoder().decode(Archive.self,from:oldData)
+    let oldBoard = old.active.timeline().last!.frames.last!.after
+    assert(oldBoard.items[cell] == .relay && !oldBoard.directNext)
+    if oldBoard.nextSkill.isPayload {
+        assert(Archive.restore(oldData) != nil)
+        saved33 += 1
+    }
+    if saved33 == 5 { break }
+}
+assert(saved33 == 5)
+print("All 39 direct NEXT weights, 78 card numbers, preview persistence and both pending save formats OK")

@@ -56,7 +56,7 @@ import SwiftUI
             var impact = 0.45
             switch step.action {
             case .cast, .link:
-                label = "NEXT・" + step.before.nextSkill.rawValue
+                label = step.castSkill?.nextVariant.rawValue ?? ("NEXT・" + step.before.nextSkill.rawValue)
                 duration = 0.24
             case .trigger(_,let item):
                 chain += 1
@@ -416,7 +416,7 @@ private struct ItemHelp: ViewModifier {
                         VStack(alignment:.leading,spacing:1) {
                             HStack(spacing:4) {
                                 Text(masked ? "未発見" : item.rawValue).font(.lubri(16))
-                                if !masked && item.linksNext {
+                                if !masked && item == .relay {
                                     Image(systemName:"bolt.fill").font(.caption2)
                                     Text("連携専用").font(.lubri(12))
                                 }

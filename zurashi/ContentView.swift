@@ -90,6 +90,9 @@ private struct MatchScreen: View {
             return cpuTurn ? "CPU 思考中" : "手番交代"
         }
         if casting {
+            if let cell = archive.active.pendingLanding, let token = linkOrigin?.items[cell], token.isNext {
+                return token.rawValue + "を発動！\n光る自分の石を1つ選択"
+            }
             let target = board.nextSkill
             let masked = target == .secret && !archive.collection.contains(target) && !archive.nextCollection.contains(target)
             return (masked ? "NEXT" : target.rawValue) + "を発動！\n光る自分の石を1つ選択"
@@ -100,6 +103,7 @@ private struct MatchScreen: View {
             return turn == 1 ? "黒が先手です" : "白が先手です"
         }
         if moves.contains(where:{ board.isLink($0) }) {
+            if board.directNext && !board.oldLinks { return "金枠のNに置くと、発動する石を選べます" }
             if !board.nextSkill.isPayload { return "右下が虹駒・NEXTのときは連携なし" }
             if !board.oldLinks { return "盤上のNEXTに置いて、自分の石を選択" }
             return "稲妻マークに置くと、自分の石でNEXT発動"
@@ -375,7 +379,7 @@ private struct MatchScreen: View {
                 if turns.finished {
                     Color.black.opacity(0.72).ignoresSafeArea()
                     ScrollView {
-                        FinishPanel(record:archive.active,board:board,best:best,
+                        FinishPanel(known:archive.collection,linked:archive.nextCollection,record:archive.active,board:board,best:best,
                                 replay:{ show(archive.active,highlight:$0) },
                                 again:rematch,menu:{menu = true})
                             .frame(maxWidth:415).padding(12)
@@ -476,8 +480,9 @@ private struct MatchScreen: View {
     }
     private func nextBox(_ w:CGFloat) -> some View {
         let skill = animatingNext ?? board.nextSkill
-        let hidden = skill == .secret && ((!archive.collection.contains(skill) && !archive.nextCollection.contains(skill)) || animatingNext != nil)
-        let prompt = casting ? "発動先を選択" : playback.showingNext ? "閉じる" : "タップで説明"
+        let hidden = skill.baseItem == .secret && (animatingNext != nil || !(skill.isNext ? archive.nextCollection : archive.collection).contains(.secret))
+        let usingPreview = casting && (!board.directNext || board.oldLinks)
+        let prompt = usingPreview ? "発動先を選択" : playback.showingNext ? "閉じる" : "タップで説明"
         return Button {
             if playback.showingNext { playback.explain(nil) }
             else { playback.explain(nil,next:skill,masked:hidden) }
@@ -490,15 +495,15 @@ private struct MatchScreen: View {
                     skill.badge.frame(width:w*0.155,height:w*0.155)
                 }
             }.lineLimit(1).minimumScaleFactor(0.68)
-                .foregroundStyle(casting ? ink : ivory)
+                .foregroundStyle(usingPreview ? ink : ivory)
                 .frame(width:w*0.255,height:w*0.235)
-                .background(casting ? neon : cocoa,in:RoundedRectangle(cornerRadius:14))
-                .overlay { RoundedRectangle(cornerRadius:14).stroke(casting ? neon : ivory.opacity(0.35),lineWidth:casting ? 2 : 1) }
+                .background(usingPreview ? neon : cocoa,in:RoundedRectangle(cornerRadius:14))
+                .overlay { RoundedRectangle(cornerRadius:14).stroke(usingPreview ? neon : ivory.opacity(0.35),lineWidth:usingPreview ? 2 : 1) }
         }.buttonStyle(.plain).disabled(busy)
             .accessibilityIdentifier("nextHelp")
             .accessibilityHint("説明を左に表示。もう一度タップで閉じる")
             .accessibilityLabel(Text("NEXT " + (hidden ? "未発見" : skill.rawValue) + " " + prompt))
-            .animation(guideFade(reduced),value:casting)
+            .animation(guideFade(reduced),value:usingPreview)
     }
     func score(_ p:Int,_ w:CGFloat)->some View {
         let active = turn == p
@@ -599,7 +604,7 @@ private struct MatchScreen: View {
                     if archive.recent.isEmpty { Text("対局が終わるとここに記録されます").foregroundStyle(.secondary) }
                     ForEach(archive.recent.indices,id:\.self) { i in
                         let r = archive.recent[i]
-                        ReplayRow(record:r, showGame:{ show(r) }, showPeak:{ show(r,highlight:true) })
+                        ReplayRow(known:archive.collection,linked:archive.nextCollection,record:r, showGame:{ show(r) }, showPeak:{ show(r,highlight:true) })
                     }
                 }
             }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }.navigationTitle("ズラーシ").toolbar { Button("戻る"){menu = false} }
@@ -618,7 +623,11 @@ private struct MatchScreen: View {
                     }
                     Section("NEXT・スキル") {
                         Text("NEXTをタップすると左に説明が出ます。NEXTは両者共通。列に空きがないときは次に持ち越します。")
-                        Text("盤上のNEXTに直接置くと、反転後に自分の石を1つ選び、右下のスキルをその位置で使えます。右下が虹駒かNEXTのときは連携しません。")
+                        if board.directNext && !board.oldLinks {
+                            Text("金色のNが付いたスキルがNEXT版です。そこに置き、反転後に自分の石を1つ選ぶと、その石からカードの効果が出ます。右下の予告は変わりません。")
+                        } else {
+                            Text("この対局は旧ルールです。連携マスに置いて自分の石を選ぶと、右下のスキルを使えます。")
+                        }
                         Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
                         Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
                         Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
@@ -1187,82 +1196,156 @@ private struct PieceSettings: View {
 private struct ItemBook: View {
     let known: Set<Item>
     let linked: Set<Item>
-    @State private var nextMode = false
+    @State private var flipped = Set<Item>()
     @State private var discoveredOnly = false
-    private var unlocked: Set<Item> { nextMode ? linked : known }
-    private var entries: [Item] { Item.visibleCatalog(known:unlocked) }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var unlocked: Set<Item> { known.union(linked) }
     private var displayed: [Item] {
-        discoveredOnly ? entries.filter { unlocked.contains($0) } : entries
+        Item.visibleCatalog(known:unlocked).filter { !discoveredOnly || unlocked.contains($0) }
     }
-    private let columns = [GridItem(.adaptive(minimum:96),spacing:10)]
+    private var total: Int {
+        Item.visibleCatalog(known:known).count + Item.visibleCatalog(known:linked).count
+    }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
-                    Text("発見したスキル").font(.lubri(21))
+                    Text("発見済みだけ表示").font(.system(.subheadline,design:.rounded,weight:.semibold))
+                    Text("\(known.count + linked.count) / \(total)").monospacedDigit().foregroundStyle(neon)
                     Spacer()
-                    Text("\(unlocked.count) / \(entries.count)").foregroundStyle(neon).monospacedDigit()
+                    Toggle("発見済みだけ表示",isOn:$discoveredOnly).labelsHidden()
+                        .tint(vermilion).accessibilityIdentifier("discoveredOnly")
+                        .onChange(of:discoveredOnly) { _,_ in flipped.removeAll() }
                 }
-                Picker("発動方法",selection:$nextMode) {
-                    Text("通常  \(known.count)").tag(false)
-                    Text("NEXT  \(linked.count)").tag(true)
-                }.pickerStyle(.segmented)
-                ProgressView(value:Double(unlocked.count),total:Double(entries.count)).tint(neon)
-                if nextMode {
-                    HStack {
-                        Item.relay.badge.frame(width:50,height:50)
-                        Text("盤上のNEXTに置き、自分の石で発動すると登録。％はNEXT（5％）と対象が続けて出る目安です。")
-                            .font(.lubri(16))
-                    }
-                }
-                Toggle("発見済みだけ表示",isOn:$discoveredOnly)
-                    .toggleStyle(.switch)
-                    .font(.lubri(17)).tint(vermilion)
-                    .accessibilityIdentifier("discoveredOnly")
+                Label("カード右上で通常版とNEXT版を切り替え",systemImage:"arrow.triangle.2.circlepath")
+                    .font(.footnote).foregroundStyle(ivory.opacity(0.85))
                 if displayed.isEmpty {
-                    Text(nextMode ? "盤上のNEXTからスキルを使うと、ここに並びます。" : "対局中に盤面に出たスキルが、ここに並びます。")
-                        .font(.lubri(17)).foregroundStyle(ivory).padding(.vertical)
+                    Text("対局でスキルを発見すると、ここに並びます。").font(.subheadline)
                 }
-                LazyVGrid(columns:columns,spacing:10) {
-                    ForEach(displayed,id:\.self) { item in
-                        let number = Item.catalog.firstIndex(of:item) ?? 0
-                        if unlocked.contains(item) {
-                            NavigationLink {
-                                ItemDemo(item:item,nextMode:nextMode)
-                            } label: {
-                                tile(number,item)
-                            }.buttonStyle(.plain)
-                        } else {
-                            tile(number,nil).accessibilityElement(children:.ignore)
-                                .accessibilityLabel("番号\(number+1)、未発見")
-                        }
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:10)],spacing:12) {
+                    ForEach(displayed,id:\.self) { base in
+                        tile(base)
                     }
                 }
-            }.padding()
-        }.background { Paper() }.foregroundStyle(ivory).navigationTitle("スキル一覧")
+            }.padding(.horizontal,14).padding(.vertical)
+        }.font(.system(.body,design:.rounded)).background { Paper() }.foregroundStyle(ivory).navigationTitle("スキル一覧")
     }
-    private func tile(_ index: Int, _ item: Item?) -> some View {
-        VStack(spacing:5) {
-            Text(String(format:"No. %02d",index+1)).font(.caption.monospacedDigit())
-            if let item {
-                item.badge.frame(width:58,height:58)
-                Text(item.rawValue).foregroundStyle(neon)
-                Text(nextMode ? "約" + item.pairPercent : item.percent).font(.caption.monospacedDigit()).foregroundStyle(ivory)
-            } else {
-                Image(systemName:"lock.fill").font(.title2).frame(width:58,height:58)
-                Text("未発見")
-            }
-        }.font(.lubri(16)).lineLimit(1).minimumScaleFactor(0.75)
-            .frame(maxWidth:.infinity,minHeight:148)
-            .background(item == .secret ? ink : cocoa,in:RoundedRectangle(cornerRadius:16))
-            .overlay(RoundedRectangle(cornerRadius:16).stroke(item == nil ? ivory.opacity(0.1) : neon.opacity(item == .secret ? 1 : 0.55),lineWidth:item == .secret ? 2 : 1))
-            .opacity(item == nil ? 0.55 : 1)
+    private func tile(_ base:Item) -> some View {
+        let preferNext = (base == .secret || discoveredOnly) && linked.contains(base) && !known.contains(base)
+        let next = flipped.contains(base) != preferNext
+        let card = next ? base.nextVariant : base
+        let found = (next ? linked : known).contains(base)
+        let accent = next ? skillGold : neon
+        let otherFound = (next ? known : linked).contains(base)
+        return VStack(spacing:0) {
+            HStack(spacing:0) {
+                Text(String(format:"No.%02d",card.number))
+                    .font(.system(.caption,design:.rounded,weight:.bold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7).padding(.leading,9)
+                Spacer(minLength:0)
+                if base != .secret || otherFound {
+                    Button {
+                        withAnimation(guideFade(reduced)) {
+                            if !flipped.insert(base).inserted { flipped.remove(base) }
+                        }
+                    } label: {
+                        Image(systemName:"arrow.triangle.2.circlepath")
+                            .font(.system(size:15,weight:.bold))
+                            .frame(width:30,height:30).background(accent.opacity(0.14),in:Circle())
+                            .frame(width:44,height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(next ? "通常版に切り替え" : "NEXT版に切り替え")
+                        .accessibilityIdentifier("changeSkill\(base.number)")
+                }
+            }.frame(height:44).foregroundStyle(accent)
+            Group {
+                if found {
+                    NavigationLink {
+                        SkillBrowser(known:known,linked:linked,initial:card)
+                    } label: {
+                        VStack(spacing:6) {
+                            card.badge.frame(width:64,height:64)
+                            Text(card.rawValue).font(.system(.subheadline,design:.rounded,weight:.bold))
+                            Text(card.percent).font(.system(.caption,design:.rounded,weight:.medium))
+                                .monospacedDigit().foregroundStyle(accent)
+                        }.padding(.horizontal,5).frame(maxWidth:.infinity).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                } else {
+                    VStack(spacing:6) {
+                        Image(systemName:"lock.fill").font(.title2).frame(height:64)
+                        Text(next ? "NEXT 未発見" : "未発見").font(.subheadline.bold())
+                        Text(otherFound ? (next ? "通常版あり" : "NEXT版あり") : (next ? "発動で解放" : "出現で解放")).font(.caption)
+                    }.opacity(0.65)
+                }
+            }.id(card).transition(.opacity).lineLimit(1).minimumScaleFactor(0.6)
+                .frame(maxWidth:.infinity,minHeight:114).padding(.bottom,10)
+        }.foregroundStyle(next ? Color.white : ivory)
+            .background(next ? Color.black : cocoa,in:RoundedRectangle(cornerRadius:16))
+            .overlay { RoundedRectangle(cornerRadius:16).stroke(accent.opacity(next ? 0.92 : 0.35),lineWidth:next ? 1.5 : 1) }
+    }
+}
+
+private let skillGold = Color(red:1,green:0.81,blue:0.34)
+
+struct SkillBrowser: View {
+    let known: Set<Item>, linked: Set<Item>
+    @State private var card: Item
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    init(known:Set<Item>,linked:Set<Item>,initial:Item) {
+        self.known = known
+        self.linked = linked
+        _card = State(initialValue:initial)
+    }
+    private var pages: [Item] {
+        let found = known.union(linked)
+        return Item.visibleCatalog(known:found).filter { found.contains($0) }
+    }
+    private var alternateFound: Bool { (card.isNext ? known : linked).contains(card.baseItem) }
+    private func advance(_ delta:Int) {
+        guard pages.count > 1, let i = pages.firstIndex(of:card.baseItem) else { return }
+        let base = pages[(i + delta + pages.count) % pages.count]
+        let next = linked.contains(base) && (card.isNext || !known.contains(base))
+        withAnimation(guideFade(reduced)) { card = next ? base.nextVariant : base }
+    }
+    var body: some View {
+        VStack(spacing:0) {
+            HStack(spacing:6) {
+                Button { advance(-1) } label: {
+                    Image(systemName:"chevron.left").frame(width:44,height:44)
+                }.disabled(pages.count < 2).accessibilityLabel("前のスキル")
+                Spacer(minLength:0)
+                Text(String(format:"No.%02d",card.number)).monospacedDigit()
+                if card.baseItem != .secret || alternateFound {
+                    Button {
+                        withAnimation(guideFade(reduced)) { card = card.isNext ? card.baseItem : card.nextVariant }
+                    } label: {
+                        Label(card.isNext ? "通常へ" : "NEXTへ",systemImage:alternateFound ? "arrow.triangle.2.circlepath" : "lock.fill")
+                            .padding(.horizontal,12).frame(height:34)
+                            .background(skillGold.opacity(0.13),in:Capsule()).frame(minHeight:44)
+                    }.disabled(!alternateFound)
+                }
+                Spacer(minLength:0)
+                Button { advance(1) } label: {
+                    Image(systemName:"chevron.right").frame(width:44,height:44)
+                }.disabled(pages.count < 2).accessibilityLabel("次のスキル")
+            }.font(.system(.subheadline,design:.rounded,weight:.bold)).padding(.horizontal,6)
+                .tint(skillGold).foregroundStyle(skillGold)
+            ItemDemo(item:card.baseItem,nextMode:card.isNext).id(card).transition(.opacity)
+        }.font(.system(.body,design:.rounded)).background(card.isNext ? Color.black : ink)
+            .navigationTitle(card.rawValue).navigationBarTitleDisplayMode(.inline)
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { drag in
+                let x = drag.translation.width
+                guard abs(x) > 48, abs(x) > abs(drag.translation.height)*1.5 else { return }
+                advance(x < 0 ? 1 : -1)
+            })
     }
 }
 
 struct ItemDemo: View {
     let item: Item
     let nextMode: Bool
+    private var card: Item { nextMode ? item.nextVariant : item }
     @State private var playback = Playback()
     @State private var playing = true
     @State private var caption = ""
@@ -1279,11 +1362,11 @@ struct ItemDemo: View {
         ScrollView {
             VStack(spacing:12) {
                 HStack(spacing:14) {
-                    item.badge.frame(width:66,height:66)
+                    card.badge.frame(width:66,height:66)
                     VStack(alignment:.leading,spacing:6) {
-                        Text(nextMode ? "連続抽選  約\(item.pairPercent)" : "出現率  \(item.percent)").foregroundStyle(neon)
-                        Text(item.detail).font(.lubri(19))
-                        if nextMode { Text("盤上のNEXTに置き、選んだ自分の石から発動").font(.caption).foregroundStyle(neon) }
+                        Text("出現率  \(card.percent)").font(.system(.headline,design:.rounded)).monospacedDigit().foregroundStyle(neon)
+                        Text(item.detail).font(.system(.body,design:.rounded,weight:.medium))
+                        if nextMode { Text("置いた後、選んだ自分の石から発動").font(.caption).foregroundStyle(neon) }
                     }
                     Spacer()
                 }.padding(.horizontal)
@@ -1291,7 +1374,7 @@ struct ItemDemo: View {
                     Text("実演 \(example + 1) / 2").foregroundStyle(ivory.opacity(0.8))
                     Text(caption).foregroundStyle(neon)
                         .lineLimit(1).minimumScaleFactor(0.7)
-                }.font(.lubri(18))
+                }.font(.system(.subheadline,design:.rounded,weight:.semibold))
                 Stage(playback:playback,moves:[],slides:[],guides:false,castCells:focus.map { [$0] } ?? [])
                     .aspectRatio(1,contentMode:.fit).frame(maxWidth:400)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -1301,17 +1384,18 @@ struct ItemDemo: View {
                     Text(score(playback.board)).foregroundStyle(ivory)
                         .contentTransition(.numericText())
                         .animation(guideFade(reduced),value:playback.board.scoreGap)
-                }.font(.lubri(21)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                }.font(.system(.headline,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal,16).frame(minHeight:46)
                     .background(ink.opacity(0.8),in:Capsule())
                     .accessibilityElement(children:.ignore)
                     .accessibilityLabel("着手前は" + openingScore + "、現在は" + score(playback.board))
                 Button(playing ? "一時停止" : "最初から再生") { playing.toggle() }
                     .buttonStyle(.bordered)
-                Text(nextMode ? "NEXT 5％ × 対象 \(item.percent)。連続抽選の目安で、実際の発動率は盤面や手順で変わります。" : "出現率はNEXTの抽選1回あたりの確率です。").font(.caption)
+                Text("左右にスワイプして発見済みのスキルを表示").font(.footnote)
             }.padding(.vertical)
-        }.background { Paper() }.foregroundStyle(ivory)
-            .navigationTitle(nextMode ? "NEXT・" + item.rawValue : item.rawValue).navigationBarTitleDisplayMode(.inline)
+        }.background {
+            if nextMode { Color.black } else { Paper() }
+        }.foregroundStyle(nextMode ? Color.white : ivory)
             .task(id:running) {
                 guard running else { return }
                 let examples = nextMode ? item.nextDemonstrations : item.demonstrations
@@ -1342,7 +1426,7 @@ struct ItemDemo: View {
                             try await Task.sleep(for:.milliseconds(1050))
                             focus = nil
                         }
-                        caption = item.rawValue + " 発動"
+                        caption = card.rawValue + " 発動"
                         await playback.animate(Array(frames[trigger...]),reduced:reduced,sound:false,haptic:false)
                         try Task.checkCancellation()
                         let gap = playback.board.scoreGap
