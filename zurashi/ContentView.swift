@@ -865,6 +865,9 @@ private struct MatchScreen: View {
         #if ZURASHI_ADS && os(iOS)
         AdPreferences(ads:AdManager.shared)
         #endif
+        Section("実績") {
+            NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
+        }
         PieceSettings()
         Section {
             Toggle("起動アニメーション",isOn:$openingEnabled)
@@ -915,9 +918,6 @@ private struct MatchScreen: View {
                 }
                 MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local && !spectating,showCharms:atTitle || (!spectating && level != .local))
                 preferences
-                Section("実績") {
-                    NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
-                }
                 Section("戦績") {
                     HStack(spacing:5) {
                         Text("1P").font(.lubri(15)).foregroundStyle(ivory)
