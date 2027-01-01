@@ -131,54 +131,21 @@ extension MissionAppearance {
 
 enum MissionArt {
     static func drawPiece(_ context:GraphicsContext, player:Int, appearance:MissionAppearance) {
-        if appearance.piece == "piece.original" {
+        // Use matched pairs of print-textured sprites. The default artwork is
+        // intentionally unchanged; every unlock has its own side and face.
+        let material: String
+        switch appearance.piece {
+        case "piece.obsidian": material = "Obsidian"
+        case "piece.metal": material = "Metal"
+        case "piece.ceramic": material = "Ceramic"
+        case "piece.wood": material = "Wood"
+        case "piece.crystal": material = "Crystal"
+        default:
             context.draw(piece(player),in:CGRect(x:-46,y:-39,width:92,height:78))
             return
         }
-        let dark = player == 1
-        let pureWhite = SwiftUI.Color(red:1,green:1,blue:1)
-        let pale = Color(red:0.96,green:0.95,blue:0.88)
-        let coal = Color(red:0.08,green:0.10,blue:0.13)
-        let edge: Color
-        let face: Color
-        let gloss: Color
-        switch appearance.piece {
-        case "piece.ceramic":
-            edge = Color(red:0.30,green:0.65,blue:0.93)
-            face = dark ? coal : pale
-            gloss = dark ? Color(red:0.24,green:0.32,blue:0.40) : pureWhite
-        case "piece.metal":
-            edge = Color(red:0.78,green:0.60,blue:0.30)
-            face = dark ? coal : Color(red:0.88,green:0.89,blue:0.89)
-            gloss = dark ? Color(red:0.29,green:0.32,blue:0.34) : pureWhite
-        case "piece.wood":
-            edge = Color(red:0.66,green:0.42,blue:0.22)
-            face = dark ? Color(red:0.18,green:0.11,blue:0.065) : Color(red:0.90,green:0.80,blue:0.57)
-            gloss = dark ? Color(red:0.38,green:0.24,blue:0.14) : Color(red:1,green:0.93,blue:0.76)
-        case "piece.crystal":
-            edge = Color(red:0.49,green:0.87,blue:0.96)
-            face = dark ? Color(red:0.05,green:0.13,blue:0.23) : Color(red:0.83,green:0.95,blue:1)
-            gloss = dark ? Color(red:0.18,green:0.39,blue:0.59) : pureWhite
-        default:
-            edge = dark ? Color(red:0.58,green:0.63,blue:0.69) : Color(red:0.54,green:0.57,blue:0.63)
-            face = dark ? coal : pale
-            gloss = dark ? Color(red:0.22,green:0.25,blue:0.30) : pureWhite
-        }
-        let lower = Path(ellipseIn:CGRect(x:-43,y:-16,width:86,height:50))
-        context.fill(lower,with:.color(edge.opacity(0.85)))
-        let top = Path(ellipseIn:CGRect(x:-43,y:-32,width:86,height:52))
-        context.fill(top,with:.linearGradient(Gradient(colors:[gloss,face]),startPoint:CGPoint(x:-22,y:-33),endPoint:CGPoint(x:23,y:20)))
-        context.stroke(top,with:.color(edge),lineWidth:3)
-        let inner = Path(ellipseIn:CGRect(x:-34,y:-26,width:68,height:40))
-        if appearance.piece == "piece.metal" {
-            context.stroke(inner,with:.color(edge.opacity(0.75)),lineWidth:2)
-            context.stroke(Path(ellipseIn:CGRect(x:-25,y:-20,width:50,height:28)),with:.color(edge.opacity(0.38)),lineWidth:1)
-        } else if appearance.piece == "piece.ceramic" {
-            let light = Path(ellipseIn:CGRect(x:-25,y:-25,width:24,height:7))
-            context.fill(light,with:.color(pureWhite.opacity(dark ? 0.22 : 0.72)))
-        } else {
-            context.stroke(inner,with:.color(edge.opacity(0.32)),lineWidth:1.5)
-        }
+        let side = player == 1 ? "Black" : "White"
+        context.draw(Image("Mission" + material + side),in:CGRect(x:-46,y:-39,width:92,height:78))
     }
 
     static func drawArrow(_ context:GraphicsContext, edge:Int, appearance:MissionAppearance, hot:Bool = false) {
