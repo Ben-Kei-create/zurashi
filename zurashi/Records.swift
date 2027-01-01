@@ -4,6 +4,7 @@ struct Reel: Identifiable {
     let id = UUID()
     let moments:[Moment]
     var tutorial = false
+    var spotlight: Int? = nil
 }
 
 struct ScoreCard: View {
@@ -34,6 +35,7 @@ struct FinishPanel: View {
     @State private var appeared = false
     @State private var award: String?
     @State private var gaps: [Int] = []
+    @State private var featuredTurn: Int?
     @AppStorage("honor.selected") private var title = ""
     private var comeback: Bool { award?.hasPrefix("大逆転") == true }
     var body:some View {
@@ -64,7 +66,7 @@ struct FinishPanel: View {
             Text("黒  \(board.count(1))     VS     \(board.count(-1))  白").font(.lubri(24,relativeTo:.title2))
             Text(board.endReason).font(.lubri(17)).foregroundStyle(ivory)
                 .accessibilityIdentifier("endReason")
-            if gaps.count > 1 { LeadGraph(gaps:gaps) }
+            if gaps.count > 1 { LeadGraph(gaps:gaps,featuredTurn:featuredTurn) }
             Text("\(title.isEmpty || record.level == .local ? "" : "【\(title)】")\(record.moves.count) 手   /   \(record.level.rawValue)").font(.lubri(16,relativeTo:.subheadline))
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
@@ -92,7 +94,9 @@ struct FinishPanel: View {
             .overlay(RoundedRectangle(cornerRadius:24).stroke(neon.opacity(0.7),lineWidth:2))
             .onAppear {
                 award = record.victoryTitle()
-                gaps = [0] + record.timeline().compactMap { $0.frames.last?.after.scoreGap }
+                let history = record.timeline()
+                featuredTurn = record.level.replayPeakIndex(in:history).map { $0 + 1 }
+                gaps = [0] + history.compactMap { $0.frames.last?.after.scoreGap }
                 DispatchQueue.main.async {
                     withAnimation(reduced ? nil : .spring(duration:0.44)){ appeared = true }
                 }
@@ -105,6 +109,7 @@ struct FinishPanel: View {
 
 private struct LeadGraph: View {
     let gaps: [Int]
+    let featuredTurn: Int?
     var body: some View {
         let black = max(0,gaps.max() ?? 0)
         let white = max(0,-(gaps.min() ?? 0))
@@ -112,14 +117,16 @@ private struct LeadGraph: View {
             HStack {
                 Text("黒 最大＋\(black)")
                 Spacer()
-                Text("点差の推移")
+                if let featuredTurn {
+                    Text("見せ場  \(featuredTurn)手目").foregroundStyle(neon)
+                } else { Text("点差の推移") }
                 Spacer()
                 Text("白 最大＋\(white)")
             }.font(.lubri(14)).foregroundStyle(ivory)
             Canvas { context,size in
                 let mid = size.height/2
                 let step = size.width/CGFloat(max(gaps.count-1,1))
-                let unit = (mid-4)/CGFloat(max(black,white,1))
+                let unit = (mid-6)/CGFloat(max(black,white,1))
                 var baseline = Path()
                 baseline.move(to:CGPoint(x:0,y:mid))
                 baseline.addLine(to:CGPoint(x:size.width,y:mid))
@@ -134,9 +141,20 @@ private struct LeadGraph: View {
                     }
                 }
                 context.stroke(line,with:.color(neon),style:StrokeStyle(lineWidth:2,lineJoin:.round))
-            }.frame(height:48).padding(.horizontal,5).background(ink,in:RoundedRectangle(cornerRadius:8))
+                if let n = featuredTurn, gaps.indices.contains(n) {
+                    let x = CGFloat(n)*step
+                    let y = mid-CGFloat(gaps[n])*unit
+                    var marker = Path()
+                    marker.move(to:CGPoint(x:x,y:0))
+                    marker.addLine(to:CGPoint(x:x,y:size.height))
+                    context.stroke(marker,with:.color(ivory.opacity(0.55)),lineWidth:1)
+                    let dot = Path(ellipseIn:CGRect(x:x-4,y:y-4,width:8,height:8))
+                    context.fill(dot,with:.color(vermilion))
+                    context.stroke(dot,with:.color(ivory),lineWidth:2)
+                }
+            }.frame(height:48).padding(.horizontal,6).background(ink,in:RoundedRectangle(cornerRadius:8))
         }.accessibilityElement(children:.ignore)
-            .accessibilityLabel("最大リードは黒が\(black)点、白が\(white)点。グラフは上が黒、下が白")
+            .accessibilityLabel("最大リードは黒が\(black)点、白が\(white)点。グラフは上が黒、下が白。" + (featuredTurn.map { "見せ場は\($0)手目" } ?? ""))
     }
 }
 

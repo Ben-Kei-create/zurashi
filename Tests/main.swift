@@ -636,3 +636,23 @@ assert(Level.local.replayPeak(in:[cpuMoment,reversal26])?.player == 1)
 assert(Level.local.highlight(in:[cpuMoment,reversal26])?.combo == 2)
 assert(Level.normal.replayPeak(in:[playerMoment])?.gain == playerMoment.gain)
 print("Endgame guidance, opening lesson, alternating rematches and comeback highlights OK")
+
+let reel28 = [playerMoment,cpuMoment,reversal26,playerMoment]
+assert(Level.normal.replayPeakIndex(in:reel28) == 2)
+assert(Level.local.replayPeakIndex(in:reel28) == 2)
+assert(Level.local.replayPeakIndex(in:[playerMoment,cpuMoment]) == 1)
+assert(Level.normal.replayPeakIndex(in:[cpuMoment]) == nil)
+assert(Level.local.replayPeakIndex(in:[]) == nil)
+assert(Level.local.replayPeakIndex(in:[reversal26,reversal26]) == 0)
+assert(reversal26.replaySummary.contains("逆転"))
+assert(playerMoment.replaySummary == "黒 4  白 1")
+let white28 = Moment(player:-1,frames:reversal26.frames.map { frame in
+    var a = frame.before, b = frame.after
+    a.stones = a.stones.map { -$0 }
+    b.stones = b.stones.map { -$0 }
+    return Frame(before:a,after:b,action:frame.action,targets:frame.targets)
+},after:TurnState())
+assert(white28.replaySummary.contains("白が逆転"))
+assert(Level.normal.replayPeakIndex(in:[white28,playerMoment]) == 1)
+assert(Level.local.replayPeakIndex(in:[white28,playerMoment]) == 0)
+print("Replay indices, black and white summaries, ties and CPU filtering OK")

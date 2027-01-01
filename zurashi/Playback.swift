@@ -144,6 +144,8 @@ struct FeatureView: View {
     let moments:[Moment]
     let tutorial:Bool
     var tutorialExit = "対局へ"
+    var spotlight: Int? = nil
+    @State private var featuring = false
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduced
     @AppStorage("sound") var sound = true
@@ -166,11 +168,16 @@ struct FeatureView: View {
             if index == 0 || practiceComplete { return "1 / 3  置く" }
             return index < 3 ? "2 / 3  ズラす" : "3 / 3  逆転"
         }
+        if featuring, let spotlight { return "見せ場  \(spotlight+1)手目" }
         return "\(min(index+1,moments.count)) / \(moments.count)"
     }
     var actor:Int { done ? 1 : moments[index].player }
     var prompt:String {
-        if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.feedback }
+        if featuring, let n = spotlight {
+            if index > n { return moments[n].replaySummary }
+            if playback.label.isEmpty { return moments[n].moveLabel }
+        }
+        if playback.busy { return playback.label.isEmpty ? (tutorial ? "白の応手" : "再生中") : playback.feedback }
         if tutorial {
             if done { return "逆転成功！ 本番は左上の目でガイド表示" }
             if index == 0 { return "黄色い点に黒を置いて、白を挟もう" }
@@ -237,7 +244,16 @@ struct FeatureView: View {
                     }
                 } else {
                     HStack(spacing:12) {
-                        if playback.busy && continuous {
+                        if featuring, let n = spotlight {
+                            Button("着手前") { seek(n) }.disabled(playback.busy || index == n)
+                            Button(index == n ? "一手再生" : "もう一度") {
+                                begin(n,n+1)
+                            }.disabled(playback.busy)
+                            Button(index == moments.count ? "全手再生" : "続きへ") {
+                                featuring = false
+                                begin(done ? 0 : index,moments.count,continuous:true)
+                            }.disabled(playback.busy)
+                        } else if playback.busy && continuous {
                             Button("一時停止"){ endIndex = index + 1 }
                         } else {
                             Button("前の手"){seek(index-1)}.disabled(index==0 || playback.busy)
@@ -255,12 +271,18 @@ struct FeatureView: View {
             NavigationStack {
                 List(moments.indices,id:\.self) { n in
                     Button {
+                        featuring = false
                         seek(n)
                         showingMoves = false
                     } label: {
                         HStack {
                             Text("\(n+1)手目").foregroundStyle(neon)
-                            Text(moments[n].moveLabel).foregroundStyle(ivory)
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(moments[n].moveLabel).foregroundStyle(ivory)
+                                Text(moments[n].replaySummary).font(.lubri(15))
+                                    .foregroundStyle(moments[n].comebackCaption == nil ? ivory.opacity(0.72) : neon)
+                            }
+                            if spotlight == n { Image(systemName:"star.fill").accessibilityLabel("見せ場") }
                             Spacer()
                             if n == index { Image(systemName:"play.fill") }
                         }.lineLimit(1).minimumScaleFactor(0.7)
@@ -270,9 +292,19 @@ struct FeatureView: View {
                     .toolbar { Button("閉じる") { showingMoves = false } }
             }.tint(neon).preferredColorScheme(.dark)
         }
-        .onAppear { seek(0); ready = true }
+        .onAppear {
+            guard !ready else { return }
+            ready = true
+            if let n = spotlight, moments.indices.contains(n), !tutorial {
+                featuring = true
+                if reduced { seek(n) } else { begin(n,n+1) }
+            } else { seek(0) }
+        }
         .task(id:run) {
             guard run > 0 else {return}
+            if featuring && !reduced {
+                do { try await Task.sleep(for:.milliseconds(850)) } catch { return }
+            }
             while index < endIndex && !Task.isCancelled {
                 if tutorial && index == 2 {
                     playback.label = "白も一列ズラします"

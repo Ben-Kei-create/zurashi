@@ -122,7 +122,7 @@ private struct MatchScreen: View {
             if let pendingReel { reel = pendingReel; self.pendingReel = nil }
         }) { options }
         .sheet(item:$reel) { value in
-            FeatureView(moments:value.moments,tutorial:value.tutorial,tutorialExit:"タイトルへ")
+            FeatureView(moments:value.moments,tutorial:value.tutorial,tutorialExit:"タイトルへ",spotlight:value.spotlight)
         }
         .sheet(isPresented:$showSkills) {
             NavigationStack {
@@ -587,8 +587,8 @@ private struct MatchScreen: View {
     func show(_ r:Record,highlight:Bool = false,last:Bool = false) {
         let history = r.timeline()
         guard let final = history.last else {return}
-        let peak = r.level.replayPeak(in: history) ?? final
-        let value = Reel(moments:last ? [final] : highlight ? [peak] : history)
+        let peak = highlight && !last ? r.level.replayPeakIndex(in:history) : nil
+        let value = Reel(moments:last ? [final] : history,spotlight:peak)
         if menu {
             pendingReel = value
             menu = false

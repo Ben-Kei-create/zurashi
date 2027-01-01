@@ -122,8 +122,17 @@ final class Flow:XCTestCase {
         XCTAssertTrue(app.buttons["結果画像"].waitForExistence(timeout:5))
         XCTAssertTrue(app.staticTexts["endReason"].exists)
         press("見せ場")
-        press("連続再生")
-        sleep(4)
+        let beforeMove = app.buttons["着手前"]
+        XCTAssertTrue(beforeMove.waitForExistence(timeout:5))
+        let manual = app.buttons["一手再生"]
+        if manual.exists && manual.isEnabled { manual.tap() }
+        let repeatMove = app.buttons["もう一度"]
+        XCTAssertTrue(repeatMove.waitForExistence(timeout:15))
+        press("着手前")
+        XCTAssertTrue(manual.waitForExistence(timeout:3))
+        press("棋譜")
+        press("1手目")
+        XCTAssertTrue(app.buttons["連続再生"].waitForExistence(timeout:3))
         press("閉じる")
         XCTAssertTrue(app.staticTexts["次は白が先手"].exists)
         press("もう一局")

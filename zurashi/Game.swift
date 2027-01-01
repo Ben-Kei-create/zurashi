@@ -784,9 +784,19 @@ extension Level {
     func credits(_ player: Int) -> Bool { self == .local || player == 1 }
 
     // Keep combo records independent from the choice of replay.
+    func replayPeakIndex(in history: [Moment]) -> Int? {
+        let eligible = history.indices.filter { credits(history[$0].player) }
+        let reversals = eligible.filter { history[$0].comebackCaption != nil }
+        if let best = reversals.max(by: { a,b in
+            (history[a].gain,history[a].combo) < (history[b].gain,history[b].combo)
+        }) { return best }
+        return eligible.max { a,b in
+            (history[a].combo,history[a].gain) < (history[b].combo,history[b].gain)
+        }
+    }
+
     func replayPeak(in history: [Moment]) -> Moment? {
-        history.filter { credits($0.player) && $0.comebackCaption != nil }
-            .max { ($0.gain, $0.combo) < ($1.gain, $1.combo) } ?? highlight(in:history)
+        replayPeakIndex(in:history).map { history[$0] }
     }
 
     func highlight(in history: [Moment]) -> Moment? {
@@ -1156,6 +1166,13 @@ extension Board {
 }
 
 extension Moment {
+    var replaySummary: String {
+        if let comebackCaption { return comebackCaption }
+        guard let end = frames.last?.after else { return moveLabel }
+        let score = "黒 \(end.count(1))  白 \(end.count(-1))"
+        return combo > 0 ? "\(combo) COMBO  ·  " + score : score
+    }
+
     var moveLabel: String {
         func cell(_ n:Int) -> String { "\(n/6+1)行\(n%6+1)列" }
         let side = player == 1 ? "黒" : "白"
