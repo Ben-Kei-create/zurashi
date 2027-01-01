@@ -27,45 +27,57 @@ struct ScoreCard: View {
 
 private struct DiscoveryStrip: View {
     let known: Set<Item>, linked: Set<Item>
-    let entries: [SkillDiscovery]
-    var mastered = false
+    let found: [SkillDiscovery]
+    let learned: [SkillDiscovery]
     var accent:Color = neon
     @State private var selected: SkillDiscovery?
+    private struct Card: Identifiable {
+        let entry: SkillDiscovery
+        let mastered: Bool
+        var id: String { entry.item.rawValue + (entry.nextMode ? "-next" : "-base") }
+    }
+    private var cards: [Card] {
+        var result = [Card]()
+        var positions = [String:Int]()
+        for card in found.map({ Card(entry:$0,mastered:false) }) + learned.map({ Card(entry:$0,mastered:true) }) {
+            if let index = positions[card.id] {
+                if card.mastered { result[index] = card }
+            } else {
+                positions[card.id] = result.count
+                result.append(card)
+            }
+        }
+        return result
+    }
 
     var body: some View {
-        VStack(alignment:.leading, spacing:6) {
-            HStack {
-                Text("この対局で" + (mastered ? "習得" : "出現") + "  \(entries.count)件").foregroundStyle(accent)
-                Spacer()
-            }.font(.lubri(15))
+        if !cards.isEmpty {
             ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:8) {
-                    ForEach(entries) { entry in
-                        Button {
-                            selected = entry
-                        } label: {
-                            HStack(spacing:6) {
-                                (entry.nextMode ? entry.item.nextVariant : entry.item).badge.frame(width:38,height:38)
-                                VStack(alignment:.leading,spacing:3) {
-                                    Text("\(entry.turn)手目  " + (entry.nextMode ? "NEXT" : "通常"))
-                                        .font(.lubri(14)).foregroundStyle(neon)
-                                    Text(entry.item.rawValue).font(.lubri(17)).foregroundStyle(ivory)
+                HStack(spacing:7) {
+                    ForEach(cards) { card in
+                        let entry = card.entry
+                        Button { selected = entry } label: {
+                            HStack(spacing:5) {
+                                (entry.nextMode ? entry.item.nextVariant : entry.item).badge.frame(width:34,height:34)
+                                VStack(alignment:.leading,spacing:2) {
+                                    Text(card.mastered ? "習得" : "発見")
+                                        .font(.lubri(12)).foregroundStyle(card.mastered ? accent : ivory.opacity(0.7))
+                                    Text(entry.item.rawValue).font(.lubri(15)).foregroundStyle(ivory).lineLimit(1)
                                 }
-                                Image(systemName:"play.fill").font(.caption2).foregroundStyle(neon)
-                            }.padding(.horizontal,10).frame(minHeight:54)
-                                .background(ink.opacity(0.85),in:RoundedRectangle(cornerRadius:12))
-                                .overlay { RoundedRectangle(cornerRadius:12).stroke(neon.opacity(0.5)) }
+                            }.padding(.horizontal,8).frame(minHeight:46)
+                            .background(ink.opacity(0.85),in:RoundedRectangle(cornerRadius:10))
+                            .overlay { RoundedRectangle(cornerRadius:10).stroke(accent.opacity(card.mastered ? 0.85:0.38)) }
                         }.buttonStyle(.plain)
-                            .accessibilityLabel("\(entry.turn)手目に" + (mastered ? "習得" : "出現") + "、\(entry.title)の実演")
+                            .accessibilityLabel((card.mastered ? "習得" : "発見") + "、" + entry.title)
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize,axes:.horizontal)
-        }
-        .sheet(item:$selected) { entry in
-            NavigationStack {
-                SkillBrowser(known:known,linked:linked,initial:entry.nextMode ? entry.item.nextVariant : entry.item)
-                    .toolbar { Button("閉じる") { selected = nil } }
-            }.tint(neon).preferredColorScheme(.dark)
+            .sheet(item:$selected) { entry in
+                NavigationStack {
+                    SkillBrowser(known:known,linked:linked,initial:entry.nextMode ? entry.item.nextVariant : entry.item)
+                        .toolbar { Button("閉じる") { selected = nil } }
+                }.tint(neon).preferredColorScheme(.dark)
+            }
         }
     }
 }
@@ -154,12 +166,7 @@ struct FinishPanel: View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
-            if let finds = record.discoveries, !finds.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:finds,accent:resultAccent)
-            }
-            if let learned = record.masteries, !learned.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true,accent:resultAccent)
-            }
+            DiscoveryStrip(known:known,linked:linked,found:record.discoveries ?? [],learned:record.masteries ?? [],accent:resultAccent)
             HStack(spacing:24) {
                 if let image {
                     ShareLink(item:image,preview:SharePreview("ズラーシ",image:image)) {
@@ -234,19 +241,10 @@ struct ReplayRow: View {
                     VStack(alignment:.leading,spacing:4) {
                         Text(result).foregroundStyle(ivory)
                         Text("\(record.sizeLabel)・\(record.level.rawValue)・\(record.moves.count)手・\(record.sideLabel)").font(.lubri(15))
-                        if let date = record.completedAt {
-                            Text(date,format:.dateTime.year().month().day().hour().minute())
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
                     }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }.accessibilityHint("全手を再生")
             }.buttonStyle(.borderless)
-            if let finds = record.discoveries, !finds.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:finds)
-            }
-            if let learned = record.masteries, !learned.isEmpty {
-                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true)
-            }
+            DiscoveryStrip(known:known,linked:linked,found:record.discoveries ?? [],learned:record.masteries ?? [])
         }
             .task(id:record.seed) {
                 result = record.timeline().last?.frames.last?.after.resultLine ?? "REPLAY"
