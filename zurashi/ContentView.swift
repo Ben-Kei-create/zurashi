@@ -165,7 +165,7 @@ private struct MatchScreen: View {
         GeometryReader { geo in
             ZStack {
                 Paper()
-                if !atTitle && tableAppearance.background != "background.original" {
+                if !atTitle {
                     BattleBackdrop(id:tableAppearance.background)
                         .id(tableAppearance.background).transition(.opacity)
                 }
@@ -506,7 +506,7 @@ private struct MatchScreen: View {
                 }
                 boardOptions
                 if choosingCPU && !classic {
-                    setupOption("チャーム  \(missionProgress.equippedCharms.count)/3",selected:false,
+                    setupOption("チャーム",selected:false,
                                 symbol:"paintpalette.fill",navigates:true) { openTitle(.charms) }
                     if !missionProgress.charmOdds.isStandard {
                         Text(missionProgress.charmOdds.labels.joined(separator:"  /  "))
@@ -672,10 +672,7 @@ private struct MatchScreen: View {
                         Image(systemName:assisted ? "eye.fill" : "eye.slash")
                             .frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("アシスト")
-                    Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:23,height:23)
-                            .frame(minWidth:44,minHeight:44)
-                    }.accessibilityLabel("1手戻る").disabled(!canUndoMove)
+                    undoButton(size:26)
                     Button { menu = true } label: {
                         MenuEmblem(name:"gearshape.fill").frame(width:26,height:26).frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("設定").disabled(busy)
@@ -787,15 +784,19 @@ private struct MatchScreen: View {
                 }
                 Spacer()
                 if !spectating {
-                    Button(action:undoMove) {
-                        MenuEmblem(name:"arrow.counterclockwise").frame(width:26,height:26)
-                            .frame(width:44,height:44)
-                    }.buttonStyle(.plain).accessibilityLabel("1手戻る").disabled(!canUndoMove)
-                        .opacity(canUndoMove ? 1:0.28)
+                    undoButton(size:29)
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
+    }
+    private func undoButton(size:CGFloat) -> some View {
+        Button(action:undoMove) {
+            MenuEmblem(name:"undo.move").frame(width:size,height:size)
+                .shadow(color:.black.opacity(0.72),radius:1.5,y:1)
+                .frame(width:44,height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("1手戻る")
+            .disabled(!canUndoMove).opacity(canUndoMove ? 1 : 0.28)
     }
     private var canUndoMove:Bool {
         !spectating && !busy && !turns.finished && !cpuTurn &&
@@ -1173,26 +1174,17 @@ private struct MissionLinks: View {
                     NavigationLink(side.title + "のカスタマイズ") { MissionCustomization(localSide:side) }
                 }
             } else {
-            if showCharms {
-                NavigationLink { CharmScreen() } label: {
-                    HStack {
+                if showCharms {
+                    NavigationLink { CharmScreen() } label: {
                         Label("チャーム",systemImage:"sparkle")
-                        Spacer()
-                        Text("\(progress.equippedCharms.count) / 3").font(.caption).foregroundStyle(neon)
                     }
                 }
-            }
-            NavigationLink {
-                MissionCustomization(allowCharms:showCharms)
-            } label: {
-                HStack {
+                NavigationLink { MissionCustomization() } label: {
                     HStack(spacing:7) {
                         MenuEmblem(name:"paintpalette.fill").frame(width:26,height:26)
                         Text("カスタマイズ")
                     }
-                    Spacer()
                 }
-            }
             }
         }
     }
@@ -1224,8 +1216,6 @@ private struct MissionScreen: View {
                             .font(.lubri(19)).foregroundStyle(neon)
                     }
                 }
-                NavigationLink("カスタマイズ") { MissionCustomization() }
-                NavigationLink("チャーム") { CharmScreen() }
             }
             Section("ミッション一覧") {
                 ForEach(0..<min(MissionCatalog.count,progress.count+8),id:\.self) { index in
@@ -1258,7 +1248,6 @@ private struct MissionScreen: View {
 
 private struct MissionCustomization: View {
     var localSide:LocalPlayer? = nil
-    var allowCharms = true
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
@@ -1289,17 +1278,6 @@ private struct MissionCustomization: View {
                                         rewardButton(reward)
                                     }
                                 }.padding(.vertical,4)
-                            }
-                        }
-                    }
-                    if localSide == nil && allowCharms {
-                        Section {
-                            NavigationLink { CharmScreen() } label: {
-                                HStack {
-                                    Label("チャームを装備",systemImage:"sparkle")
-                                    Spacer()
-                                    Text("\(progress.equippedCharms.count) / 3").foregroundStyle(neon)
-                                }
                             }
                         }
                     }
@@ -1428,11 +1406,8 @@ struct CharmScreen:View {
     }
     private var slots:some View {
         VStack(spacing:6) {
-            HStack {
-                Text("装備中").font(.lubri(18))
-                Spacer()
-                Text("\(equipped.count) / 3").font(.lubri(17)).foregroundStyle(neon)
-            }
+            Text("装備中").font(.lubri(18))
+                .frame(maxWidth:.infinity,alignment:.leading)
             HStack(spacing:7) {
                 ForEach(0..<3,id:\.self) { i in
                     if equipped.indices.contains(i) {
@@ -1588,12 +1563,6 @@ struct PuzzleScreen: View {
                 ForEach(rewards) { reward in
                     Label("解放！ \(reward.category)・\(reward.name)",systemImage:"gift.fill")
                         .font(.lubri(16)).foregroundStyle(neon)
-                }
-                if rewards.contains(where:{$0.category == "チャーム"}) {
-                    NavigationLink("チャームを装備") { CharmScreen() }.font(.lubri(15))
-                }
-                if rewards.contains(where:{$0.category != "チャーム"}) {
-                    NavigationLink("カスタマイズで使う") { MissionCustomization() }.font(.lubri(15))
                 }
             }.padding(10).background(neon.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
         }
