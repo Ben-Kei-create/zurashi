@@ -77,7 +77,7 @@ private struct MatchScreen: View {
     @AppStorage("zurashi.recovery") private var recovery = Data()
     @State private var choosingMode = false
     @State private var flippingMenu = false
-    private enum TitleDestination:String { case rules, missions, arcade, skills, settings }
+    private enum TitleDestination:String { case rules, missions, arcade, skills, charms, settings }
     @State private var titleDestination:TitleDestination?
     @State private var movingBack = false
     @State private var menuEffects = Effects()
@@ -120,7 +120,7 @@ private struct MatchScreen: View {
             if let cell = archive.active.pendingLanding, let token = linkOrigin?.items[cell], token.isNext {
                 return token.rawValue + "を発動！\n" + token.selectionPrompt
             }
-            let target = board.nextSkill
+            let target = board.nextSkill(for:turn)
             let masked = target == .secret && !archive.collection.contains(target) && !archive.nextCollection.contains(target)
             return (masked ? "NEXT" : target.rawValue) + "を発動！\n光る自分の石を1つ選択"
         }
@@ -133,7 +133,7 @@ private struct MatchScreen: View {
         }
         if moves.contains(where:{ board.isLink($0) }) {
             if board.directNext && !board.oldLinks { return "金枠のNに置くと、発動する石を選べます" }
-            if !board.nextSkill.isPayload { return "右下が虹駒・NEXTのときは連携なし" }
+            if !board.nextSkill(for:turn).isPayload { return "右下が虹駒・NEXTのときは連携なし" }
             if !board.oldLinks { return "盤上のNEXTに置いて、光る石を選択" }
             return "稲妻マークに置くと、自分の石でNEXT発動"
         }
@@ -159,12 +159,17 @@ private struct MatchScreen: View {
         GeometryReader { geo in
             ZStack {
                 Paper()
+                if !atTitle && tableAppearance.background != "background.original" {
+                    BattleBackdrop(id:tableAppearance.background)
+                        .id(tableAppearance.background).transition(.opacity)
+                }
                 Image("ZInk").resizable().scaledToFill()
                     .frame(width:geo.size.width,height:geo.size.height)
                     .clipped().opacity(titleArtworkVisible ? 1:0)
             }.frame(width:geo.size.width,height:geo.size.height)
         }.ignoresSafeArea().allowsHitTesting(false)
             .animation(reduced ? nil : .easeInOut(duration:0.30),value:titleArtworkVisible)
+            .animation(reduced ? nil : .easeInOut(duration:0.25),value:tableAppearance.background)
     }
     private var pageTransition:AnyTransition {
         if reduced { return .opacity }
@@ -278,6 +283,10 @@ private struct MatchScreen: View {
         case .arcade:
             NavigationStack {
                 MiniArcadeView().toolbar { Button("閉じる",action:closeTitleDestination) }
+            }.tint(neon)
+        case .charms:
+            NavigationStack {
+                CharmScreen().toolbar { Button("閉じる",action:closeTitleDestination) }
             }.tint(neon)
         case .skills:
             NavigationStack {
@@ -479,12 +488,13 @@ private struct MatchScreen: View {
                     localSetup
                 }
                 boardOptions
-                if !choosingLocal && !classic && !appearance.skillOdds.isStandard {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("駒の効果・両者共通").font(.lubri(16)).foregroundStyle(neon)
-                        Text(appearance.skillOdds.labels.joined(separator:"  /  "))
-                            .font(.caption).foregroundStyle(ivory).fixedSize(horizontal:false,vertical:true)
-                    }.frame(maxWidth:.infinity,alignment:.leading)
+                if choosingCPU && !classic {
+                    setupOption("チャーム  \(missionProgress.equippedCharms.count)/3",selected:false,
+                                symbol:"paintpalette.fill",navigates:true) { openTitle(.charms) }
+                    if !missionProgress.charmOdds.isStandard {
+                        Text(missionProgress.charmOdds.labels.joined(separator:"  /  "))
+                            .font(.caption).foregroundStyle(neon).fixedSize(horizontal:false,vertical:true)
+                    }
                 }
             }.padding(16).background(ink.opacity(0.91),in:RoundedRectangle(cornerRadius:22))
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
@@ -537,14 +547,12 @@ private struct MatchScreen: View {
                                 MissionPiece(player:side.color,appearance:look).frame(width:36,height:30)
                                 Text(side.title + "のカスタム").font(.lubri(14))
                             }
-                            Text(look.skillOdds.labels.isEmpty ? "補正なし" : look.skillOdds.labels.joined(separator:" / "))
-                                .font(.caption2).lineLimit(2).minimumScaleFactor(0.8)
-                        }.frame(maxWidth:.infinity,minHeight:70)
+                         }.frame(maxWidth:.infinity,minHeight:70)
                             .background(cocoa,in:RoundedRectangle(cornerRadius:12))
                     }.buttonStyle(.plain)
                 }
             }
-            Text("両者の装備による出現率を平均し、同じ盤面に反映します。")
+            Text("それぞれ外見を選べます。出現率は標準です。")
                 .font(.caption).foregroundStyle(ivory.opacity(0.8))
         }
     }
@@ -643,7 +651,7 @@ private struct MatchScreen: View {
                     .font(.caption2).lineLimit(2).minimumScaleFactor(0.75)
                     .multilineTextAlignment(.center)
                 HStack(spacing:8) {
-                    Button { guides.toggle() } label: {
+                    Button { playback.effects.pop(); guides.toggle() } label: {
                         Image(systemName:assisted ? "eye.fill" : "eye.slash")
                             .frame(minWidth:44,minHeight:44)
                     }.accessibilityLabel("アシスト")
@@ -672,7 +680,7 @@ private struct MatchScreen: View {
                 }
                 .overlay(alignment:.leading) {
                     if board.size >= 6 {
-                        Button { guides.toggle() } label: {
+                        Button { playback.effects.pop(); guides.toggle() } label: {
                             VStack(spacing:2) {
                                 Image(systemName:assisted ? "eye.fill" : "eye.slash").font(.title3)
                                     .contentTransition(.symbolEffect(.replace))
@@ -770,7 +778,7 @@ private struct MatchScreen: View {
         }
     }
     private func nextBox(_ w:CGFloat) -> some View {
-        let skill = playback.autoDeal ?? animatingNext ?? board.nextSkill
+        let skill = playback.autoDeal ?? animatingNext ?? board.nextSkill(for:turn)
         let hidden = skill.baseItem == .secret && (animatingNext != nil || !(skill.isNext ? archive.nextCollection : archive.collection).contains(.secret))
         let usingPreview = casting && (!board.directNext || board.oldLinks)
         let prompt = usingPreview ? "発動先を選択" : playback.showingNext ? "閉じる" : "タップで説明"
@@ -865,7 +873,6 @@ private struct MatchScreen: View {
                                 Text("スキル一覧")
                             }
                             Spacer()
-                            Text("出現済み \(archive.bookProgress)・習得済み \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
                         }
                     }
                     NavigationLink { rules } label: {
@@ -875,7 +882,7 @@ private struct MatchScreen: View {
                         }
                     }
                 }
-                MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local && !spectating)
+                MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local && !spectating,showCharms:atTitle || (!spectating && level != .local))
                 preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
@@ -969,7 +976,7 @@ private struct MatchScreen: View {
         spectatorPaused = false
         spectatorTargets = []
         let localStyle = l == .local && spectator == nil ? LocalMatchStyle(layout:layout,black:missionProgress.appearance(for:.black),white:missionProgress.appearance(for:.white)) : nil
-        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds,localStyle:localStyle,spectator:spectator)
+        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:missionProgress.charmOdds,localStyle:localStyle,spectator:spectator)
         playback.board = archive.active.initialBoard
         turns = archive.active.initialTurn
         best = 0
@@ -1027,7 +1034,7 @@ private struct MatchScreen: View {
         })
         archive.active.pendingLanding = nil
         linkOrigin = nil
-        animatingNext = board.nextSkill
+        animatingNext = board.nextSkill(for:moment.player)
         if spectating || !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
         _ = archive.recordMove(action,frames:frames,player:moment.player)
         let mastered = (archive.active.masteries ?? []).filter { $0.turn == archive.active.moves.count }
@@ -1089,6 +1096,7 @@ private struct MatchScreen: View {
 private struct MissionLinks: View {
     let showMission: Bool
     var localMatch = false
+    var showCharms = true
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
@@ -1113,8 +1121,17 @@ private struct MissionLinks: View {
                     NavigationLink(side.title + "のカスタマイズ") { MissionCustomization(localSide:side) }
                 }
             } else {
+            if showCharms {
+                NavigationLink { CharmScreen() } label: {
+                    HStack {
+                        Label("チャーム",systemImage:"sparkle")
+                        Spacer()
+                        Text("\(progress.equippedCharms.count) / 3").font(.caption).foregroundStyle(neon)
+                    }
+                }
+            }
             NavigationLink {
-                MissionCustomization()
+                MissionCustomization(allowCharms:showCharms)
             } label: {
                 HStack {
                     HStack(spacing:7) {
@@ -1122,8 +1139,6 @@ private struct MissionLinks: View {
                         Text("カスタマイズ")
                     }
                     Spacer()
-                    Text("\(MissionReward.unlocked(after:progress.count).count) / \(MissionReward.catalog.count)")
-                        .font(.caption).foregroundStyle(neon)
                 }
             }
             }
@@ -1135,7 +1150,7 @@ private struct MissionScreen: View {
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
-    private var nextReward: MissionReward? { MissionReward.catalog.first { $0.required > progress.count } }
+    private var nextReward: MissionUnlock? { MissionUnlock.catalog.first { $0.required > progress.count } }
     var body: some View {
         List {
             Section {
@@ -1158,6 +1173,7 @@ private struct MissionScreen: View {
                     }
                 }
                 NavigationLink("カスタマイズ") { MissionCustomization() }
+                NavigationLink("チャーム") { CharmScreen() }
             }
             Section("ミッション一覧") {
                 ForEach(0..<min(MissionCatalog.count,progress.count+8),id:\.self) { index in
@@ -1177,8 +1193,10 @@ private struct MissionScreen: View {
                 .foregroundStyle(progress.canPlay(index) ? neon : ivory.opacity(0.45))
             Text("ミッション #\(index+1)").font(.lubri(17))
             Spacer()
-            if let reward = MissionReward.catalog.first(where:{$0.required==index+1}) {
-                Label(reward.displayName(unlocked:progress.isUnlocked(reward)),systemImage:"gift").font(.caption)
+            let rewards = MissionUnlock.catalog.filter { $0.required == index+1 }
+            if !rewards.isEmpty {
+                Label(rewards.map { $0.displayName(unlocked:progress.isCleared(index)) }.joined(separator:"・"),systemImage:"gift")
+                    .font(.caption).lineLimit(2).minimumScaleFactor(0.7)
             }
         }
     }
@@ -1186,6 +1204,7 @@ private struct MissionScreen: View {
 
 private struct MissionCustomization: View {
     var localSide:LocalPlayer? = nil
+    var allowCharms = true
     @AppStorage("mission.v1") private var data = Data()
     @AppStorage("challenge.v1") private var legacy = Data()
     private var progress: MissionProgress { .load(data,legacy:legacy) }
@@ -1208,34 +1227,23 @@ private struct MissionCustomization: View {
                         Section(category.title) {
                             ScrollView(.horizontal,showsIndicators:false) {
                                 HStack(spacing:8) {
-                                    ForEach(MissionReward.catalog.filter { $0.category == category }) { reward in
+                                    ForEach(MissionReward.displayCatalog(category)) { reward in
                                         rewardButton(reward)
                                     }
                                 }.padding(.vertical,4)
                             }
                         }
                     }
-                    Section("共有スキル出現率") {
-                        if selectedAppearance.skillOdds.isStandard {
-                            Text("標準の出現率").font(.caption)
-                        } else {
-                            ForEach(selectedAppearance.skillOdds.effects,id:\.family) { effect in
+                    if localSide == nil && allowCharms {
+                        Section {
+                            NavigationLink { CharmScreen() } label: {
                                 HStack {
-                                    Text(effect.label).foregroundStyle(neon)
+                                    Label("チャームを装備",systemImage:"sparkle")
                                     Spacer()
-                                    Text(selectedAppearance.skillOdds.rateLabel(effect.family)).font(.caption.monospacedDigit())
+                                    Text("\(progress.equippedCharms.count) / 3").foregroundStyle(neon)
                                 }
                             }
                         }
-                        if selectedAppearance.skillOdds.stoneDrops > 0 {
-                            HStack {
-                                Text("白黒駒出現").foregroundStyle(neon)
-                                Spacer()
-                                Text(selectedAppearance.skillOdds.rateLabel(.stone)).font(.caption.monospacedDigit())
-                            }
-                        }
-                        Text("＋% は元の出現率に対する上昇率。同系統は合算・上限+160%。白黒駒出現は合計確率（黒白は半々）。増えた分は他の種類から差し引きます。ミッション・クラシック対象外。2Pでは両者の設定を平均します。")
-                            .font(.caption).foregroundStyle(ivory.opacity(0.8))
                     }
                 }.scrollContentBackground(.hidden)
                     .accessibilityIdentifier("customizationOptions")
@@ -1246,7 +1254,6 @@ private struct MissionCustomization: View {
     private func pinnedPreview(side:CGFloat) -> some View {
         let board = previewBoard
         let state = TurnState()
-        let labels = selectedAppearance.skillOdds.labels
         return VStack(spacing:3) {
             HStack {
                 Text("対局プレビュー").font(.lubri(17)).foregroundStyle(neon)
@@ -1257,10 +1264,11 @@ private struct MissionCustomization: View {
                   appearance:selectedAppearance,play:{_ in})
                 .frame(width:side,height:side)
                 .allowsHitTesting(false).accessibilityHidden(true)
-            Text(labels.isEmpty ? "標準の出現率" : labels.joined(separator:"  /  "))
-                .font(.caption).foregroundStyle(ivory).lineLimit(1).minimumScaleFactor(0.75)
         }.padding(10).frame(maxWidth:.infinity)
-            .background(ink,in:RoundedRectangle(cornerRadius:15))
+            .background {
+                BattleBackdrop(id:selectedAppearance.background)
+                    .clipShape(RoundedRectangle(cornerRadius:15))
+            }
             .overlay { RoundedRectangle(cornerRadius:15).stroke(ivory.opacity(0.24)) }
             .accessibilityIdentifier("customizationPreview")
     }
@@ -1283,18 +1291,14 @@ private struct MissionCustomization: View {
                     }.frame(width:60,height:42).accessibilityHidden(true)
                     Text("シークレット").font(.lubri(13)).foregroundStyle(neon).lineLimit(1)
                 } else {
-                    MissionRewardPreview(reward:reward,appearance:preview).frame(width:60,height:42)
+                    MissionRewardPreview(reward:reward,appearance:preview)
+                        .frame(width:reward.category == .background ? 56:60,height:reward.category == .background ? 76:42)
                     Text(reward.name).font(.lubri(15)).foregroundStyle(reward.isSecret ? neon : ivory).lineLimit(1)
-                }
-                if !hidden, let label = reward.effectLabel {
-                    Text(label).font(.system(size:10,weight:.bold)).foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.75)
-                } else {
-                    Text(hidden ? "？" : "補正なし").font(.system(size:10)).foregroundStyle(ivory.opacity(0.65))
                 }
                 if selected { Label("使用中",systemImage:"checkmark.circle.fill").foregroundStyle(neon) }
                 else if unlocked { Text("解放済み").foregroundStyle(neon) }
                 else { Label("#\(reward.required)",systemImage:"lock.fill") }
-            }.font(.caption).frame(width:112,height:122)
+            }.font(.caption).frame(width:112,height:reward.category == .background ? 132:96)
                 .background(selected ? neon.opacity(0.13) : ink,in:RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? neon : reward.isSecret ? neon.opacity(0.63) : ivory.opacity(0.25)))
                 .opacity(unlocked ? 1 : 0.55)
@@ -1328,6 +1332,118 @@ private struct MissionRewardPreview: View {
             }
         case .rainbow:
             Item.rainbow.badge(appearance:appearance).frame(width:43,height:43)
+        case .background:
+            BattleBackdrop(id:reward.id).clipShape(RoundedRectangle(cornerRadius:6))
+                .overlay { RoundedRectangle(cornerRadius:6).stroke(ivory.opacity(0.35)) }
+        }
+    }
+}
+
+struct CharmScreen:View {
+    @AppStorage("mission.v1") private var data = Data()
+    @AppStorage("challenge.v1") private var legacy = Data()
+    private var progress:MissionProgress { .load(data,legacy:legacy) }
+    private var equipped:[CharmReward] { progress.equippedCharms }
+    private func toggle(_ charm:CharmReward) {
+        var next = progress
+        guard next.toggleCharm(charm),let encoded = try? JSONEncoder().encode(next) else { return }
+        data = encoded
+    }
+    var body:some View {
+        VStack(spacing:8) {
+            slots.padding(.horizontal,14).padding(.top,6)
+            ScrollView {
+                VStack(alignment:.leading,spacing:15) {
+                    oddsPanel
+                    Text("チャーム").font(.lubri(20)).foregroundStyle(neon)
+                    grid(CharmReward.catalog.filter { !$0.isSecret })
+                    Text("シークレット").font(.lubri(20)).foregroundStyle(neon)
+                    grid(CharmReward.catalog.filter(\.isSecret))
+                }.padding(14)
+            }.scrollIndicators(.hidden)
+        }.background { Paper() }.foregroundStyle(ivory)
+            .navigationTitle("チャーム").navigationBarTitleDisplayMode(.inline)
+    }
+    private var slots:some View {
+        VStack(spacing:6) {
+            HStack {
+                Text("装備中").font(.lubri(18))
+                Spacer()
+                Text("\(equipped.count) / 3").font(.lubri(17)).foregroundStyle(neon)
+            }
+            HStack(spacing:7) {
+                ForEach(0..<3,id:\.self) { i in
+                    if equipped.indices.contains(i) {
+                        let charm = equipped[i]
+                        Button { toggle(charm) } label: {
+                            VStack(spacing:2) {
+                                CharmBadge(charm:charm).frame(width:46,height:46)
+                                Text(charm.name).font(.lubri(14)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text("タップで外す").font(.system(size:9)).foregroundStyle(neon)
+                            }.frame(maxWidth:.infinity,minHeight:76)
+                                .background(cocoa,in:RoundedRectangle(cornerRadius:10))
+                                .overlay { RoundedRectangle(cornerRadius:10).stroke(neon,lineWidth:1.4) }
+                        }.buttonStyle(.plain).accessibilityLabel(charm.name + "を外す")
+                    } else {
+                        VStack(spacing:4) {
+                            Text("＋").font(.lubri(25)).foregroundStyle(ivory.opacity(0.48))
+                            Text("空き枠").font(.caption2).foregroundStyle(ivory.opacity(0.55))
+                        }.frame(maxWidth:.infinity,minHeight:76)
+                            .background(ink,in:RoundedRectangle(cornerRadius:10))
+                            .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(ivory.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[4,4])) }
+                    }
+                }
+            }
+            Text("次の1P対局で自分のズラしに反映されます。").font(.caption2).foregroundStyle(ivory.opacity(0.75))
+        }.padding(10).background(ink,in:RoundedRectangle(cornerRadius:15))
+            .overlay { RoundedRectangle(cornerRadius:15).stroke(neon.opacity(0.35)) }
+    }
+    private var oddsPanel:some View {
+        let odds = progress.charmOdds
+        return VStack(alignment:.leading,spacing:7) {
+            Text("共有スキル出現率").font(.lubri(19)).foregroundStyle(neon)
+            if odds.isStandard { Text("標準の出現率").font(.caption) }
+            ForEach(odds.effects,id:\.family) { effect in
+                HStack {
+                    Text(effect.label).foregroundStyle(neon)
+                    Spacer()
+                    Text(odds.rateLabel(effect.family)).monospacedDigit().font(.caption)
+                }
+            }
+            if odds.stoneDrops > 0 {
+                HStack {
+                    Text("白黒駒出現").foregroundStyle(neon)
+                    Spacer()
+                    Text(odds.rateLabel(.stone)).font(.caption.monospacedDigit())
+                }
+            }
+            Text("＋%は基本率に対する増加。白黒駒は合計の追加確率（色は半々）。同系統は合算・上限+160%、白黒駒は15%。増えた分は他の種類から差し引きます。CPUのズラしは標準率。盤上に出たアイテムは両者が使えます。クラシック・ミッション・2P・観戦は対象外。")
+                .font(.caption2).foregroundStyle(ivory.opacity(0.8))
+        }.padding(12).background(cocoa,in:RoundedRectangle(cornerRadius:12))
+    }
+    private func grid(_ charms:[CharmReward]) -> some View {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:96),spacing:8)],spacing:8) {
+            ForEach(charms) { charm in
+                let unlocked = progress.isUnlocked(charm)
+                let selected = equipped.contains(charm)
+                let hidden = charm.isSecret && !unlocked
+                Button { toggle(charm) } label: {
+                    VStack(spacing:4) {
+                        if hidden {
+                            Text("？").font(.lubri(24)).foregroundStyle(neon).frame(width:60,height:60)
+                        } else { CharmBadge(charm:charm).frame(width:60,height:60) }
+                        Text(charm.displayName(unlocked:unlocked)).font(.lubri(14)).lineLimit(1).minimumScaleFactor(0.64)
+                        Text(hidden ? "？" : charm.effectLabel)
+                            .font(.system(size:10,weight:.bold)).foregroundStyle(neon).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(selected ? "装備中" : unlocked ? (equipped.count == 3 ? "枠が満杯" : "装備する") : "#\(charm.required)")
+                            .font(.caption2).foregroundStyle(selected ? neon : ivory.opacity(0.75))
+                    }.frame(maxWidth:.infinity,minHeight:123)
+                        .background(selected ? cocoa : ink,in:RoundedRectangle(cornerRadius:12))
+                        .overlay { RoundedRectangle(cornerRadius:12).stroke(selected ? neon : charm.isSecret ? neon.opacity(0.58):ivory.opacity(0.25),lineWidth:selected ? 1.5:1) }
+                        .opacity(unlocked ? 1:0.6)
+                }.buttonStyle(.plain).disabled(!unlocked || (!selected && equipped.count >= 3))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 }
@@ -1346,7 +1462,7 @@ struct PuzzleScreen: View {
     @State private var attempts = 0
     @State private var pending: Action?
     @State private var guides = true
-    @State private var rewards = [MissionReward]()
+    @State private var rewards = [MissionUnlock]()
     let practice: Bool
 
     init(mission:Int, practice:Bool = false) {
@@ -1401,7 +1517,9 @@ struct PuzzleScreen: View {
                 if sound { playback.effects.result(success ? 1 : -1) }
                 if success && !practice {
                     var next = progress
-                    rewards = next.recordClear(index)
+                    let before = next.count
+                    _ = next.recordClear(index)
+                    rewards = MissionUnlock.catalog.filter { $0.required > before && $0.required <= next.count }
                     if let encoded = try? JSONEncoder().encode(next) { data = encoded }
                 }
                 won = success
@@ -1412,7 +1530,7 @@ struct PuzzleScreen: View {
         HStack {
             Text("黒  \(playback.board.count(1))    VS    \(playback.board.count(-1))  白")
                 .font(.lubri(26)).monospacedDigit()
-            Button { guides.toggle() } label: {
+            Button { playback.effects.pop(); guides.toggle() } label: {
                 Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
             }.accessibilityLabel("操作ガイド")
         }
@@ -1429,11 +1547,15 @@ struct PuzzleScreen: View {
         if !rewards.isEmpty {
             VStack(spacing:5) {
                 ForEach(rewards) { reward in
-                    Label("解放！ \(reward.category.title)・\(reward.name)",systemImage:"gift.fill")
+                    Label("解放！ \(reward.category)・\(reward.name)",systemImage:"gift.fill")
                         .font(.lubri(16)).foregroundStyle(neon)
                 }
-                NavigationLink("カスタマイズで使う") { MissionCustomization() }
-                    .font(.lubri(15))
+                if rewards.contains(where:{$0.category == "チャーム"}) {
+                    NavigationLink("チャームを装備") { CharmScreen() }.font(.lubri(15))
+                }
+                if rewards.contains(where:{$0.category != "チャーム"}) {
+                    NavigationLink("カスタマイズで使う") { MissionCustomization() }.font(.lubri(15))
+                }
             }.padding(10).background(neon.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
         }
     }

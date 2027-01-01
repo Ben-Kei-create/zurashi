@@ -1198,14 +1198,14 @@ let monoSave = try JSONEncoder().encode(mp)
 assert(MissionProgress.load(monoSave).appearance.monoWild)
 let rainbowDefault = MissionReward.catalog.first { $0.id == "rainbow.original" }!
 assert(mp.select(rainbowDefault) && !mp.appearance.monoWild)
-for index in 6..<1000 {
+for index in 6..<MissionCatalog.count {
     assert(mp.canPlay(index) && !mp.canPlay(index+1))
     _ = mp.recordClear(index)
 }
 assert(MissionReward.catalog.allSatisfy(mp.isUnlocked))
 // All five secret textures are genuinely locked and undisclosed until their
 // designated consecutive-clear milestone, then can be selected and saved.
-let secrets = MissionReward.catalog.filter(\.isSecret)
+let secrets = MissionReward.catalog.filter { $0.category == .piece && $0.isSecret }
 assert(secrets.count == 5 && secrets.map(\.required) == [25,35,75,125,300])
 var secretProgress = MissionProgress()
 for reward in secrets {
@@ -1337,69 +1337,83 @@ for size in [6,8] {
 }
 print("Global NEXT enemy targeting, placement captures and board shift for both colors and sizes OK")
 
-// Item modifiers change the *shared* probability, not the owner's strength.
-// Exhaust every unlocked stone/tint/pattern/rainbow combination.
-let affectedCategories: [MissionCategory] = [.piece,.faceColor,.facePattern,.rainbow]
-let options = affectedCategories.map { category in MissionReward.catalog.filter { $0.category == category } }
+// Charm effects are the only sources of odds. Every possible combination
+// of up to three unlocked charms retains exact, positive ticket weights.
+let allCharms = CharmReward.catalog
+assert(allCharms.count == 25 && allCharms.filter(\.isSecret).count == 5)
+assert(allCharms.suffix(5).allSatisfy(\.isSecret))
+let backgrounds = MissionReward.displayCatalog(.background)
+assert(backgrounds.count == 14 && backgrounds.suffix(3).allSatisfy(\.isSecret))
+assert(MissionReward.displayCatalog(.piece).suffix(5).allSatisfy(\.isSecret))
+var charmProgress = MissionProgress()
+assert(!charmProgress.toggleCharm(allCharms[0]) && charmProgress.charmOdds.isStandard)
+while charmProgress.count < MissionCatalog.count { _ = charmProgress.recordClear(charmProgress.count) }
+for charm in allCharms.prefix(3) { assert(charmProgress.toggleCharm(charm)) }
+assert(!charmProgress.toggleCharm(allCharms[3]))
+assert(charmProgress.equippedCharms.count == 3)
+assert(charmProgress.toggleCharm(allCharms[0]) && charmProgress.toggleCharm(allCharms[3]))
+let savedCharms = try JSONEncoder().encode(charmProgress)
+assert(MissionProgress.load(savedCharms).equippedCharms == charmProgress.equippedCharms)
 let baseOdds = SkillOdds()
-assert(MissionAppearance.standard.skillOdds.isStandard)
-for side in options[0] {
-    for tint in options[1] {
-        for pattern in options[2] {
-            for rainbow in options[3] {
-                var style = MissionAppearance.standard
-                for reward in [side,tint,pattern,rainbow] { style.apply(reward) }
-                let odds = style.skillOdds
-                let table = odds.table
-                assert(table.allSatisfy { $0.weight > 0 })
-                assert(table.reduce(0) { $0 + $1.weight } == Item.ticketCount * (odds.isStandard ? 1 : 100))
-                assert(abs(odds.probability(.stone)-Double(odds.stoneDrops)) < 0.00001)
-                for effect in odds.effects {
-                    let expected = baseOdds.probability(effect.family) * (1 + Double(effect.percent)/100)
-                    assert(abs(odds.probability(effect.family)-expected) < 0.00001)
-                }
+for i in allCharms.indices {
+    for j in i..<allCharms.count {
+        for k in j..<allCharms.count {
+            let odds = CharmReward.odds([allCharms[i],allCharms[j],allCharms[k]])
+            let table = odds.table
+            assert(table.allSatisfy { $0.weight > 0 })
+            assert(table.reduce(0) { $0 + $1.weight } == Item.ticketCount * (odds.isStandard ? 1 : 100))
+            assert(abs(odds.probability(.stone)-Double(odds.stoneDrops)) < 0.00001)
+            for effect in odds.effects {
+                let expected = baseOdds.probability(effect.family) * (1 + Double(effect.percent)/100)
+                assert(abs(odds.probability(effect.family)-expected) < 0.00001)
             }
         }
     }
 }
-let oddsBoost = SkillOdds([SkillBonus(family:.next,percent:50),SkillBonus(family:.rare,percent:80)])
-assert(abs(oddsBoost.probability(.next)-7.5) < 0.00001)
+let oddsBoost = CharmReward.odds([allCharms[4],allCharms[19],allCharms[8]])
 for size in [6,8] {
-    for white in [false,true] {
-        var match = Record(.local,seed:71,whiteFirst:white,size:size,skillOdds:oddsBoost)
-        var initial = match.initialBoard
-        let state = match.initialTurn
-        let slide = state.slides(on:initial).first!
-        let next = initial.nextSkill
-        let frames = initial.resolve(.slide(slide),player:state.player)
-        let spawn = frames.first { if case .spawn = $0.action { return true }; return false }!
-        if case .spawn(let cell) = spawn.action { assert(spawn.after.dealToken(at:cell) == next) }
-        match.moves.append(.slide(slide))
-        let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(match))
-        assert(restored.skillOdds == oddsBoost)
-        assert(restored.checkedTimeline()?.last?.frames.last?.after == initial)
-    }
+    var match = Record(.normal,seed:71,size:size,skillOdds:oddsBoost)
+    var initial = match.initialBoard
+    let state = match.initialTurn
+    let slide = state.slides(on:initial).first!
+    let next = initial.nextSkill
+    let frames = initial.resolve(.slide(slide),player:state.player)
+    let spawn = frames.first { if case .spawn = $0.action { return true }; return false }!
+    if case .spawn(let cell) = spawn.action { assert(spawn.after.dealToken(at:cell) == next) }
+    match.moves.append(.slide(slide))
+    let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(match))
+    assert(restored.skillOdds == oddsBoost)
+    assert(restored.checkedTimeline()?.last?.frames.last?.after == initial)
 }
-assert(Record(.local,classic:true,classicShift:true,skillOdds:oddsBoost).initialBoard.skillOdds == nil)
-assert(Record(.normal,skillOdds:SkillOdds()).initialBoard.skillOdds == nil)
-print("Shared item odds, all cosmetic combinations, preview/spawn and frozen replays OK")
-
 let woodReward = MissionReward.catalog.first { $0.id == "piece.wood" }!
 let checkerReward = MissionReward.catalog.first { $0.id == "facePattern.checker" }!
 assert(mp.select(woodReward,for:.black) && mp.select(checkerReward,for:.white))
+assert(mp.select(backgrounds[1],for:.black) && mp.select(backgrounds[2],for:.white))
 let blackLocal = mp.appearance(for:.black)
 let whiteLocal = mp.appearance(for:.white)
 assert(blackLocal.piece == woodReward.id && whiteLocal.piece == "piece.original")
 assert(whiteLocal.facePattern == checkerReward.id && blackLocal.facePattern == "facePattern.none")
+assert(blackLocal.background == backgrounds[1].id && whiteLocal.background == backgrounds[2].id)
 let savedLocal = MissionProgress.load(try JSONEncoder().encode(mp))
 assert(savedLocal.appearance(for:.black) == blackLocal && savedLocal.appearance(for:.white) == whiteLocal)
 let split = LocalMatchStyle(layout:.faceToFace,black:blackLocal,white:whiteLocal)
-let shared = split.odds
-assert(abs(shared.probability(.stone)-6) < 0.00001)
+assert(Record(.local,skillOdds:oddsBoost,localStyle:split).initialBoard.skillOdds == nil)
+assert(Record(.local,classic:true,localStyle:split).initialBoard.skillOdds == nil)
+assert(Record(.normal,classic:true,skillOdds:oddsBoost).initialBoard.skillOdds == nil)
+assert(Record(.local,skillOdds:oddsBoost,spectator:SpectatorMatch(black:.normal,white:.hard)).initialBoard.skillOdds == nil)
+// Preserve old 2P records with a frozen probability profile when decoded,
+// while newly started 2P matches never receive such a profile.
+var historical = try JSONSerialization.jsonObject(with:JSONEncoder().encode(Record(.normal,seed:8,skillOdds:oddsBoost))) as! [String:Any]
+historical["level"] = Level.local.rawValue
+historical.removeValue(forKey:"charmOwner")
+let historicalLocal = try JSONDecoder().decode(Record.self,from:JSONSerialization.data(withJSONObject:historical))
+assert(historicalLocal.initialBoard.skillOdds == oddsBoost)
+// Both drop colors are possible using only a charm in ordinary 1P.
+let dropOdds = CharmReward.odds([allCharms[24]])
 for size in [6,8] {
     var seen = Set<Int>()
     for seed in 1...1000 {
-        var record = Record(.local,seed:UInt64(seed),size:size,localStyle:split)
+        var record = Record(.normal,seed:UInt64(seed),size:size,skillOdds:dropOdds)
         var board = record.initialBoard
         let token = board.nextSkill
         guard let drop = token.dropColor else { continue }
@@ -1412,14 +1426,12 @@ for size in [6,8] {
         seen.insert(drop)
         record.moves.append(.slide(slide))
         let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(record))
-        assert(restored.localLayout == .faceToFace && restored.localStyle == split)
         assert(restored.checkedTimeline()?.last?.frames.last?.after == board)
         if seen.count == 2 { break }
     }
     assert(seen == Set([1,-1]))
 }
-assert(Record(.local,classic:true,localStyle:split).initialBoard.skillOdds == nil)
-print("Independent local loadouts, face-to-face persistence, shared black/white stone drops and replay OK")
+print("25 charms, three slots, all combinations, cosmetics neutral, 2P neutral, preserved legacy odds and direct stone drops OK")
 
 var observation = Archive()
 let observing = SpectatorMatch(black:.normal,white:.hard)
@@ -1442,3 +1454,27 @@ assert(observation.maxSize == 6 && !observation.ultraUnlocked && !observation.cl
 let restoredObservation = Archive.restore(try JSONEncoder().encode(observation))!
 assert(restoredObservation.active.spectator == observing && restoredObservation.active.timeline().last?.frames.last?.after == observingBoard)
 print("CPU spectator levels, replay, no player stats or discovery progression OK")
+
+for humanWhite in [false,true] {
+    let match = Record(.normal,seed:91,humanWhite:humanWhite,size:6,skillOdds:dropOdds)
+    let human = humanWhite ? -1:1
+    assert(match.charmOwner == human)
+    let original = match.initialBoard
+    assert(original.drawOdds(for:human) == dropOdds)
+    assert(original.drawOdds(for:-human) == nil)
+    for player in [1,-1] {
+        var b = original
+        let turn = TurnState(whiteFirst:player == -1)
+        let expected = b.nextSkill(for:player)
+        let move = turn.slides(on:b).first!
+        let frames = b.resolve(.slide(move),player:player)
+        let frame = frames.first { if case .spawn = $0.action { return true }; return false }!
+        if case .spawn(let cell) = frame.action { assert(frame.after.dealToken(at:cell) == expected) }
+        if player == -human {
+            var unmodified = original
+            unmodified.skillOdds = nil
+            assert(expected == unmodified.nextSkill(for:player))
+        }
+    }
+}
+print("Player-only charm odds, CPU default odds and per-side NEXT consistency OK")
