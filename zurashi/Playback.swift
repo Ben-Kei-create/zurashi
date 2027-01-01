@@ -88,7 +88,7 @@ import SwiftUI
                 duration = 0.21
                 impact = 0.25
             case .spawn(let i):
-                label = "\(step.after.token(at:i)?.rawValue ?? "") 出現"
+                label = "\(step.after.dealToken(at:i)?.rawValue ?? "") 出現"
                 duration = swipeProgress.isEmpty ? 0.36 : 0.18
                 impact = 0.32
             }
@@ -147,6 +147,7 @@ struct Stage: View {
     var expanded = false
     var castCells: [Int] = []
     var appearance = MissionAppearance.standard
+    var localStyle: LocalMatchStyle? = nil
     var play:(Action)->Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -158,7 +159,7 @@ struct Stage: View {
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides && !large,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
-                  carry:playback.carry,appearance:appearance,play:play)
+                  carry:playback.carry,appearance:appearance,localStyle:localStyle,play:play)
                 // Scale and crop the board and its edge effects together.
                 .overlay {
                     if let finish = playback.accent {

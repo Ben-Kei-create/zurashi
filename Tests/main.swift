@@ -340,7 +340,7 @@ assert(sequence8.contains { $0.action == .trigger(13,.steal) })
 print("Four-way twins, edges, occupancy, legacy and lateral combo OK")
 
 assert(Item.catalog.count == 39 && !Item.catalog.contains(.rainbow))
-assert(Set(Item.catalog).count == 39 && Item.allCases.count == 81)
+assert(Set(Item.catalog).count == 39 && Item.allCases.count == 83)
 assert(Item.odds.reduce(0) { $0 + $1.weight } == 100_000)
 assert(Item.nova.percent == "0.005%" && Item.rainbow.percent == "4.00%")
 assert(Item.mirror.area(from:0) == [35] && Item.mirror.area(from:14) == [21])
@@ -1327,3 +1327,87 @@ for size in [6,8] {
     }
 }
 print("Global NEXT enemy targeting, placement captures and board shift for both colors and sizes OK")
+
+// Item modifiers change the *shared* probability, not the owner's strength.
+// Exhaust every unlocked stone/tint/pattern/rainbow combination.
+let affectedCategories: [MissionCategory] = [.piece,.faceColor,.facePattern,.rainbow]
+let options = affectedCategories.map { category in MissionReward.catalog.filter { $0.category == category } }
+let baseOdds = SkillOdds()
+assert(MissionAppearance.standard.skillOdds.isStandard)
+for side in options[0] {
+    for tint in options[1] {
+        for pattern in options[2] {
+            for rainbow in options[3] {
+                var style = MissionAppearance.standard
+                for reward in [side,tint,pattern,rainbow] { style.apply(reward) }
+                let odds = style.skillOdds
+                let table = odds.table
+                assert(table.allSatisfy { $0.weight > 0 })
+                assert(table.reduce(0) { $0 + $1.weight } == Item.ticketCount * (odds.isStandard ? 1 : 100))
+                assert(abs(odds.probability(.stone)-Double(odds.stoneDrops)) < 0.00001)
+                for effect in odds.effects {
+                    let expected = baseOdds.probability(effect.family) * (1 + Double(effect.percent)/100)
+                    assert(abs(odds.probability(effect.family)-expected) < 0.00001)
+                }
+            }
+        }
+    }
+}
+let oddsBoost = SkillOdds([SkillBonus(family:.next,percent:50),SkillBonus(family:.rare,percent:80)])
+assert(abs(oddsBoost.probability(.next)-7.5) < 0.00001)
+for size in [6,8] {
+    for white in [false,true] {
+        var match = Record(.local,seed:71,whiteFirst:white,size:size,skillOdds:oddsBoost)
+        var initial = match.initialBoard
+        let state = match.initialTurn
+        let slide = state.slides(on:initial).first!
+        let next = initial.nextSkill
+        let frames = initial.resolve(.slide(slide),player:state.player)
+        let spawn = frames.first { if case .spawn = $0.action { return true }; return false }!
+        if case .spawn(let cell) = spawn.action { assert(spawn.after.dealToken(at:cell) == next) }
+        match.moves.append(.slide(slide))
+        let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(match))
+        assert(restored.skillOdds == oddsBoost)
+        assert(restored.checkedTimeline()?.last?.frames.last?.after == initial)
+    }
+}
+assert(Record(.local,classic:true,classicShift:true,skillOdds:oddsBoost).initialBoard.skillOdds == nil)
+assert(Record(.normal,skillOdds:SkillOdds()).initialBoard.skillOdds == nil)
+print("Shared item odds, all cosmetic combinations, preview/spawn and frozen replays OK")
+
+let woodReward = MissionReward.catalog.first { $0.id == "piece.wood" }!
+let checkerReward = MissionReward.catalog.first { $0.id == "facePattern.checker" }!
+assert(mp.select(woodReward,for:.black) && mp.select(checkerReward,for:.white))
+let blackLocal = mp.appearance(for:.black)
+let whiteLocal = mp.appearance(for:.white)
+assert(blackLocal.piece == woodReward.id && whiteLocal.piece == "piece.original")
+assert(whiteLocal.facePattern == checkerReward.id && blackLocal.facePattern == "facePattern.none")
+let savedLocal = MissionProgress.load(try JSONEncoder().encode(mp))
+assert(savedLocal.appearance(for:.black) == blackLocal && savedLocal.appearance(for:.white) == whiteLocal)
+let split = LocalMatchStyle(layout:.faceToFace,black:blackLocal,white:whiteLocal)
+let shared = split.odds
+assert(abs(shared.probability(.stone)-6) < 0.00001)
+for size in [6,8] {
+    var seen = Set<Int>()
+    for seed in 1...1000 {
+        var record = Record(.local,seed:UInt64(seed),size:size,localStyle:split)
+        var board = record.initialBoard
+        let token = board.nextSkill
+        guard let drop = token.dropColor else { continue }
+        let slide = record.initialTurn.slides(on:board).first!
+        let frames = board.resolve(.slide(slide),player:1)
+        let frame = frames.first { if case .spawn = $0.action { return true }; return false }!
+        guard case .spawn(let cell) = frame.action else { fatalError() }
+        assert(frame.after.stones[cell] == drop && frame.after.items[cell] == nil)
+        assert(frame.after.count(drop) == frame.before.count(drop)+1)
+        seen.insert(drop)
+        record.moves.append(.slide(slide))
+        let restored = try JSONDecoder().decode(Record.self,from:JSONEncoder().encode(record))
+        assert(restored.localLayout == .faceToFace && restored.localStyle == split)
+        assert(restored.checkedTimeline()?.last?.frames.last?.after == board)
+        if seen.count == 2 { break }
+    }
+    assert(seen == Set([1,-1]))
+}
+assert(Record(.local,classic:true,localStyle:split).initialBoard.skillOdds == nil)
+print("Independent local loadouts, face-to-face persistence, shared black/white stone drops and replay OK")
