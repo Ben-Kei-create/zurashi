@@ -1193,7 +1193,8 @@ assert(MissionProgress.load(savedMission) == mp)
 var oldMission = ChallengeProgress()
 oldMission.record(day:90,stage:0)
 oldMission.record(day:91,stage:2)
-assert(MissionProgress.load(Data(),legacy:try JSONEncoder().encode(oldMission)).count == 1)
+let legacyMissionData = try JSONEncoder().encode(oldMission)
+assert(MissionProgress.load(Data(),legacy:legacyMissionData).count == 1)
 for index in MissionCatalog.seeds.indices {
     let puzzle = MissionCatalog.puzzle(index)!
     var board = puzzle.board
