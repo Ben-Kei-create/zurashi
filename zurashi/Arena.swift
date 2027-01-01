@@ -421,33 +421,33 @@ extension Item {
             }
         }
 
-        // Sample each motif with a narrow paper margin around its ink outline.
-        func stamp(_ source: CGRect, at center: CGPoint, width: CGFloat, height: CGFloat) {
-            var layer = c
-            layer.translateBy(x:center.x,y:center.y)
-            layer.scaleBy(x:width/source.width,y:height/source.height)
-            layer.translateBy(x:-source.midX,y:-source.midY)
-            layer.clip(to:Path(roundedRect:source,cornerRadius:min(source.width,source.height)/2))
-            layer.draw(tile,in:CGRect(x:0,y:0,width:288,height:288))
+        // A dot is a capsule with zero extension. Use the same outer diameter,
+        // ink weight and cap radius for every orientation.
+        let diameter: CGFloat = 60
+        let outline: CGFloat = 8
+        let length: CGFloat = 122
+        let paperCenter = vertical ? CGPoint(x:144,y:94) : CGPoint(x:183,y:118)
+        func mark(_ center: CGPoint, bar: Bool = false) {
+            let w = bar && !vertical ? length : diameter
+            let h = bar && vertical ? length : diameter
+            let rect = CGRect(x:center.x-w/2,y:center.y-h/2,width:w,height:h)
+            let inner = rect.insetBy(dx:outline,dy:outline)
+            c.fill(Path(roundedRect:rect,cornerRadius:diameter/2),with:.color(ink))
+            var paper = c
+            paper.clip(to:Path(roundedRect:inner,cornerRadius:diameter/2-outline))
+            // The unmarked middle of the original bar supplies the ivory grain.
+            paper.draw(tile,in:CGRect(x:center.x-paperCenter.x,y:center.y-paperCenter.y,width:288,height:288))
         }
         if vertical {
             for x in [62,226] {
-                for row in 0..<3 {
-                    let sample = CGRect(x:56,y:27+row*49,width:50,height:50)
-                    stamp(sample,at:CGPoint(x:x,y:57+row*68),width:66,height:66)
-                }
+                for y in [57,125,193] { mark(CGPoint(x:x,y:y)) }
             }
-            stamp(CGRect(x:110,y:14,width:69,height:159),
-                  at:CGPoint(x:144,y:self == .lift ? 78 : 172),width:59,height:122)
+            mark(CGPoint(x:144,y:self == .lift ? 81 : 169),bar:true)
         } else {
             for y in [54,190] {
-                for col in 0..<3 {
-                    let sample = CGRect(x:100+col*55,y:33,width:51,height:51)
-                    stamp(sample,at:CGPoint(x:64+col*80,y:y),width:71,height:71)
-                }
+                for x in [64,144,224] { mark(CGPoint(x:x,y:y)) }
             }
-            stamp(CGRect(x:88,y:83,width:190,height:71),
-                  at:CGPoint(x:self == .left ? 90 : 198,y:122),width:144,height:59)
+            mark(CGPoint(x:self == .left ? 81 : 207,y:122),bar:true)
         }
     }
 
