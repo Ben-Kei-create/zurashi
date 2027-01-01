@@ -1,0 +1,18 @@
+name: Core regression tests
+on:
+  push:
+    branches: [main, 'dot/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run game engine regression suite
+        run: |
+          swift --version
+          swiftc -O -assert-config Debug zurashi/Game.swift Tests/main.swift -o /tmp/zurashi-tests
+          /tmp/zurashi-tests

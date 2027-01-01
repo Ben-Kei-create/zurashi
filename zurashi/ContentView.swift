@@ -55,7 +55,8 @@ private struct MatchScreen: View {
     @AppStorage("showMoveGuides") private var guides = false
     @State private var selectedSize = 6
     @State private var classic = false
-    private var assisted:Bool { board.size < 8 && guides }
+    @State private var classicShift = true
+    private var assisted:Bool { guides }
     @State private var atTitle = true
     @State private var choosingCPU = false
     @State private var choosingLocal = false
@@ -101,7 +102,7 @@ private struct MatchScreen: View {
             return (masked ? "NEXT" : target.rawValue) + "を発動！\n光る自分の石を1つ選択"
         }
         if !note.isEmpty { return note }
-        if board.classic { return "相手の石を挟めるマスをタップ" }
+        if !board.allowsShift { return "相手の石を挟めるマスをタップ" }
         if let advice = turns.guidance(on:board) { return advice }
         if level == .local && archive.active.moves.isEmpty {
             return turn == 1 ? "黒が先手です" : "白が先手です"
@@ -144,7 +145,7 @@ private struct MatchScreen: View {
         }
         .sheet(isPresented:$showSkills) {
             NavigationStack {
-                ItemBook(known:archive.collection,linked:archive.nextCollection)
+                ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
                     .toolbar { Button("閉じる") { showSkills = false } }
             }.tint(neon)
         }
@@ -169,7 +170,7 @@ private struct MatchScreen: View {
                     }
                 }
             }
-            let needsMigration = archive.discovered == nil || archive.recent.count > Archive.replayLimit
+            let needsMigration = archive.discovered == nil || archive.needsSkillMigration || archive.recent.count > Archive.replayLimit
             archive.prepare()
             if !archive.cpuLevels.contains(difficulty) { difficulty = .normal }
             if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
@@ -297,13 +298,12 @@ private struct MatchScreen: View {
                 Text("盤面")
                 Spacer()
                 if archive.maxSize < 8 {
-                    let n = archive.maxSize
-                    Text("CPU戦で\(n)×\(n)に勝つと\(n+1)×\(n+1)解放")
+                    Text("CPU戦で6×6に勝つと8×8解放")
                         .font(.lubri(14)).foregroundStyle(neon)
                 }
             }
             HStack(spacing:6) {
-                ForEach(6...8,id:\.self) { size in
+                ForEach([6,8],id:\.self) { size in
                     setupOption("\(size)×\(size)",selected:!classic && selectedSize == size,locked:size > archive.maxSize) {
                         classic = false
                         selectedSize = size
@@ -315,26 +315,28 @@ private struct MatchScreen: View {
                     selectedSize = 8
                     classic = true
                 } label: {
-                    Label("リバーシ",systemImage:"circle.lefthalf.filled")
+                    Label("シークレット・クラシック",systemImage:"circle.lefthalf.filled")
                         .foregroundStyle(ivory).frame(maxWidth:.infinity,minHeight:44)
                         .background(Color(red:0.035,green:0.40,blue:0.27),in:RoundedRectangle(cornerRadius:13))
                         .overlay { RoundedRectangle(cornerRadius:13).stroke(classic ? neon : .clear,lineWidth:2) }
                 }.accessibilityAddTraits(classic ? .isSelected : [])
             }
-            if !classic { Text("表示モード").padding(.top,8) }
             if classic {
-                Text("8×8・石を置くだけのクラシックルール").font(.lubri(16)).foregroundStyle(neon)
-            } else if selectedSize == 8 {
-                Label("8×8は大きな盤面でタップとスワイプ",systemImage:"hand.draw.fill")
-                    .font(.lubri(16)).foregroundStyle(neon).frame(maxWidth:.infinity,minHeight:44)
-            } else {
+                Text("クラシックのルール").padding(.top,8)
                 HStack(spacing:6) {
-                    setupOption("アシストあり",selected:guides,symbol:"arrow.up.and.down.and.arrow.left.and.right") { guides = true }
-                    setupOption("アシストなし",selected:!guides,symbol:"hand.draw.fill") { guides = false }
+                    setupOption("ズラしあり",selected:classicShift) { classicShift = true }
+                    setupOption("ズラしなし",selected:!classicShift) { classicShift = false }
                 }
-                Text(guides ? "矢印と置けるマスを表示" : "盤面を広げてタップとスワイプ")
-                    .font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
+                Text(classicShift ? "8×8・スキルなし・列の移動あり" : "8×8・スキルなし・石を置くだけ")
+                    .font(.lubri(16)).foregroundStyle(neon)
             }
+            Text("表示モード").padding(.top,8)
+            HStack(spacing:6) {
+                setupOption("アシストあり",selected:guides,symbol:"arrow.up.and.down.and.arrow.left.and.arrow.right") { guides = true }
+                setupOption("アシストなし",selected:!guides,symbol:"hand.draw.fill") { guides = false }
+            }
+            Text(guides ? (classic && !classicShift ? "置けるマスを表示" : "矢印と置けるマスを表示") : "盤面を広げて操作")
+                .font(.lubri(15)).foregroundStyle(ivory.opacity(0.85))
         }
     }
 
@@ -379,9 +381,9 @@ private struct MatchScreen: View {
                 .overlay { RoundedRectangle(cornerRadius:22).stroke(ivory.opacity(0.22)) }
                 .animation(guideFade(reduced),value:selectedSize)
             Button {
-                guard selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
-                if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic) }
-                else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic) }
+                guard [6,8].contains(selectedSize), selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
+                if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift) }
+                else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic,classicShift:classicShift) }
             } label: {
                 Label("スタート",systemImage:"play.fill")
                     .font(.lubri(25)).foregroundStyle(ink)
@@ -459,7 +461,7 @@ private struct MatchScreen: View {
                     }.disabled(busy).accessibilityLabel("メニュー")
                 }
                 .overlay(alignment:.leading) {
-                    if board.size < 8 {
+                    if board.size >= 6 {
                         Button { guides.toggle() } label: {
                             VStack(spacing:2) {
                                 Image(systemName:assisted ? "eye.fill" : "eye.slash").font(.title3)
@@ -471,8 +473,8 @@ private struct MatchScreen: View {
                 }
             HStack(spacing:w*0.036) {
                 score(1,w)
-                if board.classic {
-                    Text("リバーシ").font(.lubri(w*0.04)).foregroundStyle(ivory)
+                if !board.allowsShift {
+                    Text("クラシック").font(.lubri(w*0.04)).foregroundStyle(ivory)
                         .frame(width:w*0.18)
                 } else {
                     VStack(spacing:5) {
@@ -597,7 +599,7 @@ private struct MatchScreen: View {
         AdPreferences(ads:AdManager.shared)
         #endif
         PieceSettings()
-        if atTitle || board.size < 8 { Section { Toggle("アシストモード",isOn:$guides) } }
+        Section { Toggle("アシストモード",isOn:$guides) }
         Section {
             Toggle("起動アニメーション",isOn:$openingEnabled)
             Button("起動演出を再生") { previewOpening = true }
@@ -632,12 +634,12 @@ private struct MatchScreen: View {
                 }
                 Section {
                     NavigationLink {
-                        ItemBook(known:archive.collection,linked:archive.nextCollection)
+                        ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery)
                     } label: {
                         HStack {
                             Label("スキル一覧", systemImage:"book.closed.fill")
                             Spacer()
-                            Text("\(archive.bookProgress)").foregroundStyle(neon)
+                            Text("発見 \(archive.bookProgress)・習得 \(archive.masteryProgress)").foregroundStyle(neon).font(.caption)
                         }
                     }
                     NavigationLink("逆転レッスン・3手で体験") {
@@ -679,12 +681,12 @@ private struct MatchScreen: View {
     var rules:some View {
         List {
                     if archive.classicUnlocked {
-                        Section("リバーシ") {
-                            Text("緑の8×8盤では石を置く手だけで対戦します。置けないときは自動でパス。両者とも置けなくなったら、石の多い方が勝ちです。")
+                        Section("クラシック") {
+                            Text("緑の8×8盤はスキル・NEXTなし。「ズラしあり」では列の移動も使えます。「ズラしなし」では石を置く手のみで対戦します。")
                         }
                     }
                     Section("基本") {
-                        Text("6×6と7×7では、対局前と対局中の「表示モード」で矢印と着手位置を切り替えられます。8×8はタップとスワイプ専用です。")
+                        Text("6×6と8×8の両方で、対局前と対局中の「表示モード」でアシストを切り替えられます。")
                         Text("CPU戦では黒が先手、白が後手です。ふたり対戦では先手の色を選び、再戦ごとに交代します。縦・横・斜めに相手の石を挟める空きマスをタップすると、挟んだ石が裏返ります。")
                     }
                     Section("ズラし") {
@@ -702,7 +704,7 @@ private struct MatchScreen: View {
                         Text("相手の石を挟めるときは、スキルにも置けます。スキルの効果が重なると連鎖します。")
                         Text("置けないスキルはタップ、置けるものは長押しで説明が出ます。他の石をタップすると閉じます。")
                         Text("虹駒は4％。両者が挟む端に使えますが、得点外で虹駒だけ残っても負けです。")
-                        NavigationLink("発見したスキルを見る") { ItemBook(known:archive.collection,linked:archive.nextCollection) }
+                        NavigationLink("発見したスキルを見る") { ItemBook(known:archive.collection,linked:archive.nextCollection,mastered:archive.mastery,nextMastered:archive.nextMastery) }
                     }
                     Section("勝敗") {
                         Text("スキルだけがあるマスは空きマスです。スキルの連鎖はズラしの回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
@@ -726,12 +728,12 @@ private struct MatchScreen: View {
         if previous.level != .local {
             AdManager.shared.rematch(seed:previous.seed) {
                 guard turns.finished, archive.active.seed == previous.seed else { return }
-                reset(previous.level,asWhite:previous.playsWhite,size:previous.boardSize,classic:previous.classic)
+                reset(previous.level,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift)
             }
             return
         }
         #endif
-        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize,classic:previous.classic)
+        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift)
     }
     @discardableResult func save() -> Bool {
         guard let data = try? JSONEncoder().encode(archive) else {
@@ -742,13 +744,13 @@ private struct MatchScreen: View {
         storage = data
         return true
     }
-    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool) {
+    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool, classicShift:Bool = false) {
         playback.explain(nil)
         menu = false
         linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
-        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic)
+        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift)
         playback.board = archive.active.initialBoard
         turns = archive.active.initialTurn
         best = 0
@@ -806,7 +808,8 @@ private struct MatchScreen: View {
         linkOrigin = nil
         animatingNext = board.nextSkill
         if !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
-        let discovery = archive.recordMove(action,frames:frames)
+        let discovery = archive.recordMove(action,frames:frames,player:moment.player)
+        let mastered = (archive.active.masteries ?? []).filter { $0.turn == archive.active.moves.count }
         // Persist the accepted move before playback, but show its result only on landing.
         var nextTurn = turns
         let skipped = nextTurn.finish(action,on:end)
@@ -830,7 +833,7 @@ private struct MatchScreen: View {
         animatingNext = nil
         turns = nextTurn
         if let skipped {
-            note = (skipped == 1 ? "黒" : "白") + (end.classic ? "は置けないためパス" : "は置けず、ズラせないためパス")
+            note = (skipped == 1 ? "黒" : "白") + (!end.allowsShift ? "は置けないためパス" : "は置けず、ズラせないためパス")
             if let advice = turns.guidance(on:end) {
                 note += "\n" + String(advice.prefix { $0 != "\n" })
             }
@@ -844,8 +847,12 @@ private struct MatchScreen: View {
             let diff = archive.active.resultGap(end)
             playback.effects.result(level == .local ? abs(diff) : diff)
         }
-        if let discovery, !turns.finished {
-            playback.label = "初発見！ \(discovery.title)  ·  \(archive.bookProgress)"
+        if !turns.finished, discovery != nil || !mastered.isEmpty {
+            if let learned = mastered.first {
+                playback.label = "習得！ \(learned.title)" + (mastered.count > 1 ? " ほか\(mastered.count-1)種" : "")
+            } else if let discovery {
+                playback.label = "初発見！ \(discovery.title)  ·  \(archive.bookProgress)"
+            }
             try? await Task.sleep(for:.milliseconds(780))
             playback.label = ""
         }
@@ -1263,12 +1270,17 @@ private struct PieceSettings: View {
 private struct ItemBook: View {
     let known: Set<Item>
     let linked: Set<Item>
+    let mastered: Set<Item>
+    let nextMastered: Set<Item>
+    @State private var masteredOnly = false
     @State private var flipped = Set<Item>()
     @State private var discoveredOnly = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var unlocked: Set<Item> { known.union(linked) }
     private var displayed: [Item] {
-        Item.visibleCatalog(known:unlocked).filter { !discoveredOnly || unlocked.contains($0) }
+        Item.visibleCatalog(known:unlocked).filter { base in
+            (!discoveredOnly || unlocked.contains(base)) && (!masteredOnly || mastered.contains(base) || nextMastered.contains(base))
+        }
     }
     private var total: Int {
         Item.visibleCatalog(known:known).count + Item.visibleCatalog(known:linked).count
@@ -1284,10 +1296,19 @@ private struct ItemBook: View {
                         .tint(vermilion).accessibilityIdentifier("discoveredOnly")
                         .onChange(of:discoveredOnly) { _,_ in flipped.removeAll() }
                 }
+                HStack {
+                    Text("習得 \(mastered.count + nextMastered.count)種").foregroundStyle(skillGold)
+                    Spacer()
+                    Toggle("習得済みだけ表示",isOn:$masteredOnly).tint(vermilion)
+                        .accessibilityIdentifier("masteredOnly")
+                        .onChange(of:masteredOnly) { _,_ in flipped.removeAll() }
+                }.font(.subheadline)
+                Text("発見：盤に出現・発動を目撃　習得：自分の手で発動")
+                    .font(.footnote).foregroundStyle(ivory.opacity(0.85))
                 Label("カード右上で通常版とNEXT版を切り替え",systemImage:"arrow.triangle.2.circlepath")
                     .font(.footnote).foregroundStyle(ivory.opacity(0.85))
                 if displayed.isEmpty {
-                    Text("対局でスキルを発見すると、ここに並びます。").font(.subheadline)
+                    Text(masteredOnly ? "自分の手でスキルを発動すると、ここに並びます。" : "対局でスキルを発見すると、ここに並びます。").font(.subheadline)
                 }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:10)],spacing:12) {
                     ForEach(displayed,id:\.self) { base in
@@ -1298,19 +1319,21 @@ private struct ItemBook: View {
         }.font(.system(.body,design:.rounded)).background { Paper() }.foregroundStyle(ivory).navigationTitle("スキル一覧")
     }
     private func tile(_ base:Item) -> some View {
-        let preferNext = (base == .secret || discoveredOnly) && linked.contains(base) && !known.contains(base)
+        let preferNext = masteredOnly ? (nextMastered.contains(base) && !mastered.contains(base)) : ((base == .secret || discoveredOnly) && linked.contains(base) && !known.contains(base))
         let next = flipped.contains(base) != preferNext
         let card = next ? base.nextVariant : base
         let found = (next ? linked : known).contains(base)
+        let learned = (next ? nextMastered : mastered).contains(base)
         let accent = next ? skillGold : neon
         let otherFound = (next ? known : linked).contains(base)
+        let otherMastered = (next ? mastered : nextMastered).contains(base)
         return VStack(spacing:0) {
             HStack(spacing:0) {
                 Text(String(format:"No.%02d",card.number))
                     .font(.system(.caption,design:.rounded,weight:.bold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7).padding(.leading,9)
                 Spacer(minLength:0)
-                if base.isPayload && (base != .secret || otherFound) {
+                if base.isPayload && (base != .secret || otherFound) && (!masteredOnly || otherMastered) {
                     Button {
                         withAnimation(guideFade(reduced)) {
                             if !flipped.insert(base).inserted { flipped.remove(base) }
@@ -1328,20 +1351,22 @@ private struct ItemBook: View {
             Group {
                 if found {
                     NavigationLink {
-                        SkillBrowser(known:known,linked:linked,initial:card)
+                        SkillBrowser(known:known,linked:linked,initial:card,mastered:mastered,nextMastered:nextMastered)
                     } label: {
                         VStack(spacing:6) {
                             card.badge.frame(width:64,height:64)
                             Text(card.rawValue).font(.system(.subheadline,design:.rounded,weight:.bold))
                             Text(card.percent).font(.system(.caption,design:.rounded,weight:.medium))
                                 .monospacedDigit().foregroundStyle(accent)
+                            Label(learned ? "習得済み" : "発見済み",systemImage:learned ? "checkmark.seal.fill" : "eye")
+                                .font(.caption2.bold()).foregroundStyle(learned ? skillGold : ivory.opacity(0.8))
                         }.padding(.horizontal,5).frame(maxWidth:.infinity).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 } else {
                     VStack(spacing:6) {
                         Image(systemName:"lock.fill").font(.title2).frame(height:64)
                         Text(next ? "NEXT 未発見" : "未発見").font(.subheadline.bold())
-                        Text(otherFound ? (next ? "通常版あり" : "NEXT版あり") : (next ? "発動で解放" : "出現で解放")).font(.caption)
+                        Text(otherFound ? (next ? "通常版あり" : "NEXT版あり") : ("出現で発見")).font(.caption)
                     }.opacity(0.65)
                 }
             }.id(card).transition(.opacity).lineLimit(1).minimumScaleFactor(0.6)
@@ -1356,11 +1381,14 @@ private let skillGold = Color(red:1,green:0.81,blue:0.34)
 
 struct SkillBrowser: View {
     let known: Set<Item>, linked: Set<Item>
+    let mastered: Set<Item>, nextMastered: Set<Item>
     @State private var card: Item
     @Environment(\.accessibilityReduceMotion) private var reduced
-    init(known:Set<Item>,linked:Set<Item>,initial:Item) {
+    init(known:Set<Item>,linked:Set<Item>,initial:Item,mastered:Set<Item> = [],nextMastered:Set<Item> = []) {
         self.known = known
         self.linked = linked
+        self.mastered = mastered
+        self.nextMastered = nextMastered
         _card = State(initialValue:initial)
     }
     private var pages: [Item] {
@@ -1397,6 +1425,9 @@ struct SkillBrowser: View {
                 }.disabled(pages.count < 2).accessibilityLabel("次のスキル")
             }.font(.system(.subheadline,design:.rounded,weight:.bold)).padding(.horizontal,6)
                 .tint(skillGold).foregroundStyle(skillGold)
+            if (card.isNext ? nextMastered : mastered).contains(card.baseItem) {
+                Label("習得済み",systemImage:"checkmark.seal.fill").font(.caption.bold()).foregroundStyle(skillGold)
+            }
             ItemDemo(item:card.baseItem,nextMode:card.isNext).id(card).transition(.opacity)
         }.font(.system(.body,design:.rounded)).background(card.isNext ? Color.black : ink)
             .navigationTitle(card.rawValue).navigationBarTitleDisplayMode(.inline)

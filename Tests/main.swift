@@ -445,10 +445,13 @@ assert(book.collection.isEmpty)
 for n in 1...300 {
     var field = Board(seed:UInt64(n))
     let frames = field.resolve(first,player:1)
-    let previous = book.collection
+    let previous = book.collection, previousNext = book.nextCollection
     let seen = book.registerSpawns(frames)
-    assert(book.collection == previous.union(field.items.values.filter { $0.isPayload }))
-    assert(seen == field.items.values.first(where:{ $0.isPayload && !previous.contains($0) }))
+    let tokens = field.items.values
+    assert(book.collection == previous.union(tokens.filter { $0.isCollectible }))
+    assert(book.nextCollection == previousNext.union(tokens.filter { $0.isNext }.map(\.baseItem)))
+    let newToken = tokens.first { $0.isNext ? !previousNext.contains($0.baseItem) : $0.isCollectible && !previous.contains($0) }
+    assert(seen == newToken?.baseItem)
     assert(book.registerSpawns(frames) == nil)
 }
 let decodedBook = try JSONDecoder().decode(Archive.self,from:JSONEncoder().encode(book))
@@ -769,6 +772,8 @@ assert(finds31.recordMove(link31,frames:linked31) == nil)
 assert(finds31.recordMove(first,frames:firstRare) == nil)
 assert(Set(finds31.active.discoveries!.map(\.id)).count == 2)
 assert(finds31.active.moves.count == 4)
+assert(finds31.nextMastery == [.secret] && finds31.mastery.isEmpty)
+assert(finds31.active.masteries?.first?.turn == 2)
 var old31 = Archive()
 old31.active = Record(.local,seed:hiddenSeed)
 old31.active.moves = [first]
@@ -806,7 +811,7 @@ for level in [Level.easy,.normal,.hard] {
     while !turn32.finished {
         let step = turn32.computer(on:board32,level:level,useSkills:true)!
         let move = turn32.preview(step,on:board32)!
-        archive32.recordMove(step,frames:move.frames)
+        archive32.recordMove(step,frames:move.frames,player:move.player)
         board32 = move.frames.last!.after
         turn32 = move.after
         if archive32.active.moves.count == 1 {
@@ -848,7 +853,7 @@ for n in 1...20000 {
     let preview = b.nextSkill
     let spawn = b.resolve(first,player:1)
     guard let cell = b.items.keys.first, let after = b.linkedLanding(cell,player:-1)?.last?.after else { continue }
-    assert(b.items[cell] == preview && fresh.recordMove(first,frames:spawn) == nil)
+    assert(b.items[cell] == preview && fresh.recordMove(first,frames:spawn)?.title == preview.rawValue && fresh.nextMastery.isEmpty)
     fresh.active.pendingLanding = cell
     let data = try JSONEncoder().encode(fresh)
     var restored = Archive.restore(data)!
@@ -857,7 +862,8 @@ for n in 1...20000 {
     let action = Action.link(cell,after.ownStones(-1)[0])
     let frames = b.resolve(action,player:-1)
     restored.active.pendingLanding = nil
-    assert(restored.recordMove(action,frames:frames)?.title == preview.rawValue)
+    assert(restored.recordMove(action,frames:frames,player:-1) == nil)
+    assert(restored.nextMastery.contains(preview.baseItem) && !restored.mastery.contains(preview.baseItem))
     assert(restored.active.timeline().last!.frames.last!.after == b && b.nextSkill == after.nextSkill)
     var json = try JSONSerialization.jsonObject(with:data) as! [String:Any]
     var active = json["active"] as! [String:Any]
@@ -915,19 +921,19 @@ assert(Comeback.shiftPractice?.board.items.isEmpty == true)
 var unlocked = Archive()
 assert(unlocked.maxSize == 6 && !unlocked.cpuLevels.contains(.ultra))
 for (index,level) in [Level.local,.normal,.hard,.easy,.hard,.normal].enumerated() {
-    let n = index == 5 ? 7 : 6
+    let n = index == 5 ? 8 : 6
     unlocked.active = Record(level,seed:UInt64(index+1),humanWhite:index == 5,size:n)
     var final = unlocked.active.initialBoard
     final.stones[0] = [1,0,-1,1,1,-1][index]
     unlocked.complete(final,best:0)
-    assert(unlocked.maxSize == [6,6,6,7,7,8][index])
-    assert(unlocked.unlockedThisMatch == [nil,nil,nil,7,nil,8][index])
+    assert(unlocked.maxSize == [6,6,6,8,8,8][index])
+    assert(unlocked.unlockedThisMatch == [nil,nil,nil,8,nil,nil][index])
 }
 let sizeSave = try JSONEncoder().encode(unlocked)
 assert(Archive.restore(sizeSave)?.maxSize == 8)
 var priorWins = Archive()
 priorWins.stats[Level.easy.rawValue] = Stats(wins:1)
-assert(priorWins.maxSize == 7)
+assert(priorWins.maxSize == 8)
 priorWins.stats[Level.ultra.rawValue] = Stats(wins:1)
 assert(priorWins.maxSize == 8)
 assert(Item.heart.area(from:0,size:8) == [27,28,35,36])
@@ -947,7 +953,7 @@ for edge in 0..<4 {
 }
 for seed in 1...100 {
     let size = seed.isMultiple(of:2) ? 8 : 7
-    var game = size == 7 ? Record(.ultra,seed:UInt64(seed)) : Record(.easy,seed:UInt64(seed),size:8)
+    var game = size == 7 ? Record(.ultra,seed:UInt64(seed),size:7) : Record(.easy,seed:UInt64(seed),size:8)
     var field = game.initialBoard, state = game.initialTurn
     assert(field.stones.count == size*size && field.moves(1).count == 4)
     assert(field.nextSkill == Record(.hard,seed:UInt64(seed)).initialBoard.nextSkill)
@@ -1035,16 +1041,16 @@ legacyGC.beforeChangerCount = nil
 assert(legacyGC.timeline().first!.frames.last!.after.items[17] == .twin)
 print("Bonus shifts, normal-only Game Changer, ten swipes and pre-update replays OK")
 
-// Only a win on the 8×8 Ultra board reveals Reversi.
+// Only a win on the 8×8 Ultra board reveals the classic modes.
 var secretBoards = Archive()
 for (index,level) in [Level.hard,.ultra,.easy,.hard,.ultra,.ultra,.ultra].enumerated() {
-    let size = [6,6,7,8,8,8,8][index]
+    let size = [6,6,6,8,8,8,8][index]
     secretBoards.active = Record(level,seed:UInt64(index+1),humanWhite:index == 6,size:size)
     var end = secretBoards.active.initialBoard
     end.stones[0] = [1,1,1,1,-1,0,-1][index]
     secretBoards.complete(end,best:0)
     assert(secretBoards.ultraUnlocked)
-    assert(secretBoards.maxSize == (index < 2 ? 7 : 8))
+    assert(secretBoards.maxSize == 8)
     assert(secretBoards.classicUnlocked == (index == 6))
 }
 let secretSave = try JSONEncoder().encode(secretBoards)
@@ -1075,3 +1081,53 @@ for seed in 1...32 {
 }
 assert(classicPasses > 0)
 print("Secret unlock, 32 classic matches, auto-pass and replay OK")
+
+// Skill collection: seeing CPU skills is not mastery; both local players can learn.
+let normalDemo = Item.twin.demonstrations[0]
+let nextDemo = Item.twin.nextDemonstrations[0]
+var skillProgress = Archive()
+skillProgress.active = Record(.normal,seed:985)
+skillProgress.prepare()
+_ = skillProgress.recordMove(.land(8),frames:normalDemo,player:-1)
+assert(skillProgress.collection.contains(.twin) && skillProgress.mastery.isEmpty)
+_ = skillProgress.recordMove(.land(8),frames:normalDemo,player:1)
+assert(skillProgress.mastery == [.twin] && skillProgress.active.masteries?.count == 1)
+_ = skillProgress.recordMove(.land(8),frames:normalDemo,player:1)
+assert(skillProgress.active.masteries?.count == 1)
+var nextProgress = Archive()
+nextProgress.active = Record(.normal,seed:986,humanWhite:true)
+nextProgress.prepare()
+_ = nextProgress.recordMove(.land(8),frames:nextDemo,player:1)
+assert(nextProgress.nextCollection.contains(.twin) && nextProgress.nextMastery.isEmpty)
+_ = nextProgress.recordMove(.land(8),frames:nextDemo,player:-1)
+assert(nextProgress.nextMastery == [.twin] && nextProgress.mastery.isEmpty)
+let skillsData = try JSONEncoder().encode(nextProgress)
+let skillsDecoded = try JSONDecoder().decode(Archive.self,from:skillsData)
+assert(skillsDecoded.nextMastery == [.twin])
+var localMastery = Archive()
+localMastery.active = Record(.local,seed:987)
+_ = localMastery.recordMove(.land(8),frames:normalDemo,player:-1)
+assert(localMastery.mastery.contains(.twin))
+assert(Record(.ultra).boardSize == 8)
+var oldSize = try JSONSerialization.jsonObject(with:JSONEncoder().encode(Archive())) as! [String:Any]
+oldSize["highestSize"] = 7
+let oldSizeArchive = try JSONDecoder().decode(Archive.self,from:JSONSerialization.data(withJSONObject:oldSize))
+assert(oldSizeArchive.maxSize == 8)
+// Classic with shifts: preserve the green board, allow shift, never draw a skill.
+var shiftedClassic = Record(.local,seed:774,classic:true,classicShift:true)
+var classicBoard = shiftedClassic.initialBoard, classicState = shiftedClassic.initialTurn
+let initialRNG = classicBoard.rng
+assert(classicBoard.classic && classicBoard.allowsShift && classicBoard.size == 8)
+let classicSlide = classicState.slides(on:classicBoard).first!
+let classicShiftMoment = classicState.preview(.slide(classicSlide),on:classicBoard)!
+classicBoard = classicShiftMoment.frames.last!.after
+classicState = classicShiftMoment.after
+shiftedClassic.moves.append(.slide(classicSlide))
+assert(classicBoard.items.isEmpty && classicBoard.rng == initialRNG)
+assert(classicShiftMoment.frames.allSatisfy { if case .spawn = $0.action { return false }; return true })
+assert(classicState.streak == 1 && !classicState.slides(on:classicBoard).contains(Slide(edge:classicSlide.edge ^ 1,line:classicSlide.line)))
+let shiftedData = try JSONEncoder().encode(shiftedClassic)
+let shiftedDecoded = try JSONDecoder().decode(Record.self,from:shiftedData)
+assert(shiftedDecoded.classicShift && shiftedDecoded.checkedTimeline()?.last?.frames.last?.after == classicBoard)
+assert(Record(.local,classic:true).initialBoard.allowsShift == false)
+print("Discovery vs human mastery, legacy 7×7 migration and both classic modes OK")

@@ -27,12 +27,13 @@ struct ScoreCard: View {
 private struct DiscoveryStrip: View {
     let known: Set<Item>, linked: Set<Item>
     let entries: [SkillDiscovery]
+    var mastered = false
     @State private var selected: SkillDiscovery?
 
     var body: some View {
         VStack(alignment:.leading, spacing:6) {
             HStack {
-                Text("この対局で発見  \(entries.count)件").foregroundStyle(neon)
+                Text("この対局で" + (mastered ? "習得" : "発見") + "  \(entries.count)件").foregroundStyle(neon)
                 Spacer()
                 Text("タップで実演").foregroundStyle(ivory.opacity(0.8))
             }.font(.lubri(15))
@@ -54,7 +55,7 @@ private struct DiscoveryStrip: View {
                                 .background(ink.opacity(0.85),in:RoundedRectangle(cornerRadius:12))
                                 .overlay { RoundedRectangle(cornerRadius:12).stroke(neon.opacity(0.5)) }
                         }.buttonStyle(.plain)
-                            .accessibilityLabel("\(entry.turn)手目に発見、\(entry.title)の実演")
+                            .accessibilityLabel("\(entry.turn)手目に" + (mastered ? "習得" : "発見") + "、\(entry.title)の実演")
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize,axes:.horizontal)
@@ -141,6 +142,9 @@ struct FinishPanel: View {
             }.buttonStyle(.bordered)
             if let finds = record.discoveries, !finds.isEmpty {
                 DiscoveryStrip(known:known,linked:linked,entries:finds)
+            }
+            if let learned = record.masteries, !learned.isEmpty {
+                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true)
             }
             HStack(spacing:24) {
                 if let image {
@@ -240,6 +244,9 @@ struct ReplayRow: View {
             }.buttonStyle(.borderless)
             if let finds = record.discoveries, !finds.isEmpty {
                 DiscoveryStrip(known:known,linked:linked,entries:finds)
+            }
+            if let learned = record.masteries, !learned.isEmpty {
+                DiscoveryStrip(known:known,linked:linked,entries:learned,mastered:true)
             }
         }
             .task(id:record.seed) {

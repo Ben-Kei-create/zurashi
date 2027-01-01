@@ -415,6 +415,8 @@ struct Board: Codable, Equatable {
     // Random removal must not reroll the shared NEXT slot.
     private var removalStream: DrawStream?
     var classic = false
+    var classicShift: Bool? = nil
+    var allowsShift: Bool { !classic || classicShift == true }
     var directNext = true
     var oldLinks = false
     func isLink(_ cell:Int) -> Bool {
@@ -576,7 +578,7 @@ struct Board: Codable, Equatable {
                         return .trigger(line[(index+1)%size],pending)
                     }
                 }
-                if canSpawn && (frames.isEmpty || (swipeNumber != nil && !search)) {
+                if !classic && canSpawn && (frames.isEmpty || (swipeNumber != nil && !search)) {
                     let vacant = line.filter { stones[$0] == 0 && items[$0] == nil }
                     if legacySpawn {
                         if vacant.contains(line[0]) { queue.append(.spawn(line[0])) }
@@ -693,7 +695,7 @@ struct TurnState: Codable {
 
     func guidance(on board: Board) -> String? {
         if finished { return board.endReason }
-        if board.classic { return nil }
+        if !board.allowsShift { return nil }
         if bonusShift { return "両者とも置けないため、ズラしを1回追加" }
         let empty = board.stones.filter { $0 == 0 }.count
         let left = Self.limit - streak
@@ -716,7 +718,7 @@ struct TurnState: Codable {
     static let limit = 2
 
     func slides(on board: Board) -> [Slide] {
-        guard !board.classic, !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
+        guard board.allowsShift, !finished, (board.hasBothColors || replayLegacyTurn), streak < Self.limit, board.stones.contains(0) else { return [] }
         return board.movableSlides(excludingInverseOf:last)
     }
 
@@ -769,7 +771,7 @@ struct TurnState: Codable {
             finished = true
             return nil
         }
-        if !board.classic && allowBonus && streak >= Self.limit && board.stones.contains(0),
+        if board.allowsShift && allowBonus && streak >= Self.limit && board.stones.contains(0),
            board.moves(1).isEmpty && board.moves(-1).isEmpty,
            !board.movableSlides(excludingInverseOf:last).isEmpty {
             streak = Self.limit - 1
@@ -885,9 +887,11 @@ struct SkillDiscovery: Codable, Hashable, Identifiable {
 struct Record: Codable {
     // Older records have no reliable first-discovery attribution.
     private(set) var discoveries: [SkillDiscovery]?
-    mutating func append(_ action: Action, discovery: SkillDiscovery?) {
+    private(set) var masteries: [SkillDiscovery]?
+    mutating func append(_ action: Action, discoveries newlyFound: [SkillDiscovery], masteries newlyMastered: [SkillDiscovery]) {
         moves.append(action)
-        if let discovery { discoveries = (discoveries ?? []) + [discovery] }
+        if !newlyFound.isEmpty { discoveries = (discoveries ?? []) + newlyFound }
+        if !newlyMastered.isEmpty { masteries = (masteries ?? []) + newlyMastered }
     }
 
     // Records without targetedNext preserve the original relay and preview stream.
@@ -896,12 +900,15 @@ struct Record: Codable {
     // Saves from before board selection encoded the size in their difficulty.
     private var chosenSize:Int?
     private var classicMode:Bool?
+    private var classicShiftMode:Bool?
     var classic:Bool { classicMode == true }
+    var classicShift:Bool { classic && classicShiftMode == true }
     var boardSize:Int { chosenSize ?? level.legacySize }
-    var sizeLabel:String { classic ? "リバーシ" : "\(boardSize)×\(boardSize)" }
+    var sizeLabel:String { classic ? (classicShift ? "クラシック・ズラしあり" : "クラシック・ズラしなし") : "\(boardSize)×\(boardSize)" }
     var initialBoard: Board {
         var b = Board(seed:seed,size:boardSize)
         b.classic = classic
+        b.classicShift = classicShift ? true : nil
         b.oldLinks = standaloneNext != true
         b.directNext = b.oldLinks || targetedNext == true
         return b
@@ -950,9 +957,10 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false) {
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false, humanWhite:Bool = false, size:Int? = nil, classic:Bool = false, classicShift:Bool = false) {
         classicMode = classic ? true : nil
-        chosenSize = classic ? 8 : size
+        classicShiftMode = classic && classicShift ? true : nil
+        chosenSize = classic ? 8 : (size ?? (level == .ultra ? 8 : 6))
         targetedNext = true
         standaloneNext = true
         self.humanWhite = level != .local && humanWhite ? true : nil
@@ -1090,14 +1098,14 @@ struct Archive: Codable {
         var names = [String]()
         if let size = unlockedThisMatch { names.append("\(size)×\(size)") }
         if ultraSeed == active.seed { names.append("ウルトラ") }
-        if classicSeed == active.seed { names.append("シークレット・リバーシ") }
+        if classicSeed == active.seed { names.append("シークレット・クラシック") }
         return names.isEmpty ? nil : names.joined(separator:"・") + " 解放"
     }
     private var highestSize:Int?
     var maxSize:Int {
-        if let highestSize { return min(8,max(6,highestSize)) }
+        if let highestSize { return highestSize >= 7 ? 8 : 6 }
         if (stats[Level.ultra.rawValue]?.wins ?? 0) > 0 { return 8 }
-        return cpuLevels.contains { (stats[$0.rawValue]?.wins ?? 0) > 0 } ? 7 : 6
+        return cpuLevels.contains { (stats[$0.rawValue]?.wins ?? 0) > 0 } ? 8 : 6
     }
     private(set) var unlockedBySeed: UInt64?
     var unlockedThisMatch:Int? { unlockedBySeed == active.seed ? maxSize : nil }
@@ -1114,46 +1122,87 @@ struct Archive: Codable {
         return "\(collection.count + nextCollection.count) / \(visible)"
     }
 
-    // A turn can reveal one new card by sliding or by activating a NEXT variant.
-    // Book reconstruction and demo playback must never mark a historical turn as new.
-    @discardableResult
-    mutating func recordMove(_ action: Action, frames: [Frame]) -> SkillDiscovery? {
-        let found = registerSpawns(frames)
-        let discovery = found.map { item in
-            let linked = frames.contains { frame in
-                if case .cast = frame.action { return !frame.before.oldLinks }
-                return false
-            }
-            return SkillDiscovery(item:item,nextMode:linked,turn:active.moves.count+1)
+    // Historical collections are discoveries only; mastery is proven by a human's
+    // actual resolved activation. A NEXT cast is not also a normal activation.
+    private var mastered: Set<Item>?
+    private var nextMastered: Set<Item>?
+    var mastery: Set<Item> { mastered ?? [] }
+    var nextMastery: Set<Item> { nextMastered ?? [] }
+    var needsSkillMigration: Bool { mastered == nil || nextMastered == nil }
+    var masteryProgress: String { "\(mastery.count + nextMastery.count)" }
+
+    private mutating func reveal(_ item: Item, next: Bool, turn: Int) -> SkillDiscovery? {
+        let base = item.baseItem
+        if next {
+            guard base.isPayload, !nextCollection.contains(base) else { return nil }
+            nextDiscoveries = nextCollection.union([base])
+        } else {
+            guard base.isCollectible, !collection.contains(base) else { return nil }
+            discovered = collection.union([base])
         }
-        active.append(action,discovery:discovery)
-        return discovery
+        return SkillDiscovery(item:base,nextMode:next,turn:turn)
     }
 
-    @discardableResult
-    mutating func registerSpawns(_ frames: [Frame]) -> Item? {
-        var first: Item?
+    private mutating func learn(_ item: Item, next: Bool, turn: Int) -> SkillDiscovery? {
+        let base = item.baseItem
+        if next {
+            guard base.isPayload, !nextMastery.contains(base) else { return nil }
+            nextMastered = nextMastery.union([base])
+        } else {
+            guard base.isCollectible, !mastery.contains(base) else { return nil }
+            mastered = mastery.union([base])
+        }
+        return SkillDiscovery(item:base,nextMode:next,turn:turn)
+    }
+
+    // Both sides may reveal a card by seeing it appear. Only a person's own
+    // live match turn (either player in local play) can master an activation.
+    private mutating func progress(_ frames: [Frame], turn: Int, human: Bool, includeActivations: Bool) -> (found: [SkillDiscovery], learned: [SkillDiscovery]) {
+        var found = [SkillDiscovery](), learned = [SkillDiscovery]()
+        var pendingCast: (cell: Int, item: Item, next: Bool)?
         for frame in frames {
             let item: Item
+            let next: Bool
+            let activation: Bool
             switch frame.action {
             case .spawn(let cell):
                 guard let token = frame.after.items[cell] else { continue }
-                item = token
-            case .cast:
+                item = token.baseItem
+                next = token.isNext
+                activation = false
+            case .cast(let cell):
                 item = frame.castSkill ?? frame.before.nextSkill
-                if !frame.before.oldLinks {
-                    guard item.isPayload, !nextCollection.contains(item) else { continue }
-                    nextDiscoveries = nextCollection.union([item])
-                    if first == nil { first = item }
-                    continue
-                }
+                next = !frame.before.oldLinks
+                activation = false
+                pendingCast = (cell, item, next)
+            case .trigger(let cell,let token):
+                guard includeActivations else { continue }
+                item = token.baseItem
+                if let cast = pendingCast, cast.cell == cell, cast.item == item {
+                    next = cast.next
+                    pendingCast = nil
+                } else { next = false }
+                activation = true
             default: continue
             }
-            guard item.isCollectible, !collection.contains(item) else { continue }
-            discovered = collection.union([item])
-            if first == nil { first = item }
+            if let entry = reveal(item,next:next,turn:turn) { found.append(entry) }
+            if activation && human, let entry = learn(item,next:next,turn:turn) { learned.append(entry) }
         }
-        return first
+        return (found,learned)
+    }
+
+    @discardableResult
+    mutating func recordMove(_ action: Action, frames: [Frame], player: Int = 1) -> SkillDiscovery? {
+        let human = !active.isCPU(player)
+        let events = progress(frames,turn:active.moves.count+1,human:human,includeActivations:true)
+        active.append(action,discoveries:events.found,masteries:events.learned)
+        return events.found.first
+    }
+
+    // Legacy test/helper: register appearances and NEXT casts, never mastery.
+    @discardableResult
+    mutating func registerSpawns(_ frames: [Frame]) -> Item? {
+        progress(frames,turn:0,human:false,includeActivations:false).found.first?.item
     }
 
     var personalBests: Bool? = true
@@ -1162,10 +1211,14 @@ struct Archive: Codable {
         active.migrate()
         // Recover discoveries and personal bests from the full legacy history first.
         defer { recent = Array(recent.prefix(Self.replayLimit)) }
-        if discovered == nil {
-            discovered = []
+        if discovered == nil || needsSkillMigration {
+            if discovered == nil { discovered = [] }
+            if mastered == nil { mastered = [] }
+            if nextMastered == nil { nextMastered = [] }
             for record in recent + [active] {
-                for moment in record.timeline() { registerSpawns(moment.frames) }
+                for (index,moment) in record.timeline().enumerated() {
+                    _ = progress(moment.frames,turn:index+1,human:!record.isCPU(moment.player),includeActivations:true)
+                }
             }
         }
         guard personalBests != true else { return }
@@ -1190,8 +1243,8 @@ struct Archive: Codable {
         }
         let priorSize = maxSize
         highestSize = priorSize // Freeze legacy progression before adding size-independent stats.
-        if active.level != .local && diff > 0 && active.boardSize == priorSize && priorSize < 8 {
-            highestSize = priorSize + 1
+        if !active.classic && active.level != .local && diff > 0 && active.boardSize == 6 && priorSize < 8 {
+            highestSize = 8
             unlockedBySeed = active.seed
         }
         if diff > 0 { row.wins += 1 }
