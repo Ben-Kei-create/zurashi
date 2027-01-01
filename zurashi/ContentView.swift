@@ -59,6 +59,13 @@ private struct MatchScreen: View {
     @State private var atTitle = true
     @State private var choosingCPU = false
     @State private var choosingLocal = false
+    @State private var choosingSpectator = false
+    @AppStorage("spectator.black") private var spectatorBlack:Level = .normal
+    @AppStorage("spectator.white") private var spectatorWhite:Level = .normal
+    @State private var spectatorPaused = false
+    @State private var spectatorSpeed = 1.0
+    @State private var spectatorTargets = [Int]()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var localWhiteFirst = false
     @AppStorage("localLayout") private var localLayout: LocalLayout = .sideBySide
     @State private var localCustomizationSide: LocalPlayer?
@@ -94,6 +101,8 @@ private struct MatchScreen: View {
     private var board:Board { playback.board }
     private var level:Level { archive.active.level }
     private var cpuTurn:Bool { archive.active.isCPU(turn) && !turns.finished }
+    private var spectating:Bool { archive.active.isSpectating }
+    private var mayAdvanceCPU:Bool { cpuTurn && !atTitle && !menu && reel == nil && scenePhase == .active && (!spectating || !spectatorPaused) }
     private var busy:Bool { playback.busy || !ready || turns.finished }
     private var moves:[Int] { busy || casting ? [] : board.moves(turn) }
     private var slides:[Slide] { busy || casting ? [] : turns.slides(on:board) }
@@ -102,6 +111,7 @@ private struct MatchScreen: View {
         return Slide(edge:s.edge ^ 1,line:s.line)
     }
     private var hint:String {
+        if spectating && spectatorPaused && !playback.busy { return "観戦一時停止中" }
         if playback.busy {
             if !playback.label.isEmpty { return playback.feedback }
             return cpuTurn ? "CPU 思考中" : "手番交代"
@@ -115,6 +125,7 @@ private struct MatchScreen: View {
             return (masked ? "NEXT" : target.rawValue) + "を発動！\n光る自分の石を1つ選択"
         }
         if !note.isEmpty { return note }
+        if spectating { return "CPU同士の対局を観戦中" }
         if !board.allowsShift { return "相手の石を挟めるマスをタップ" }
         if let advice = turns.guidance(on:board) { return advice }
         if level == .local && archive.active.moves.isEmpty {
@@ -136,6 +147,7 @@ private struct MatchScreen: View {
         if !ready { return "loading" }
         if !atTitle { return "match" }
         if let titleDestination { return "title-" + titleDestination.rawValue }
+        if choosingSpectator { return "spectator-setup" }
         if choosingCPU { return "cpu-setup" }
         if choosingLocal { return "local-setup" }
         return choosingMode ? "mode-choice" : "home"
@@ -163,8 +175,9 @@ private struct MatchScreen: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented:$menu,onDismiss:{
             if let pendingReel { reel = pendingReel; self.pendingReel = nil }
+            else { startCPUIfNeeded() }
         }) { options }
-        .sheet(item:$reel) { value in
+        .sheet(item:$reel,onDismiss:{startCPUIfNeeded()}) { value in
             FeatureView(moments:value.moments,tutorial:value.tutorial,tutorialExit:"タイトルへ",spotlight:value.spotlight)
         }
         .sheet(item:$localCustomizationSide) { side in
@@ -178,6 +191,8 @@ private struct MatchScreen: View {
                 PrintedDialog(title:"対局データ",message:notice,primary:"OK",effects:menuEffects,confirm:{ notice = "" })
             }
         }
+        .onChange(of:scenePhase) { _,phase in if phase == .active { startCPUIfNeeded() } }
+        .onChange(of:spectatorPaused) { _,paused in if !paused { startCPUIfNeeded() } }
         .task {
             guard !ready else {return}
             #if ZURASHI_ADS && os(iOS)
@@ -215,7 +230,8 @@ private struct MatchScreen: View {
                 linkOrigin = board
                 playback.board = landed
             }
-            if canResume { resumeMatch() }
+            // A cold launch always opens the title. The saved board, pending NEXT
+            // selection and side to move are restored only when Continue is pressed.
             ready = true
         }
     }
@@ -257,7 +273,7 @@ private struct MatchScreen: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing:14) {
-                    if choosingCPU || choosingLocal {
+                    if choosingCPU || choosingLocal || choosingSpectator {
                         Wordmark().frame(maxWidth:210)
                     } else {
                         Wordmark().frame(maxWidth:276).padding(.bottom,10)
@@ -269,7 +285,7 @@ private struct MatchScreen: View {
                                     MenuEmblem(name:"play.circle.fill").frame(width:26,height:26)
                                     Text("つづきから").font(.lubri(21))
                                 }
-                                Text("\(level == .local ? "ふたり" : "CPU・" + level.rawValue + (archive.active.playsWhite ? "・白" : "・黒"))  \(archive.active.sizeLabel)  \(archive.active.moves.count)手")
+                                Text("\(archive.active.modeLabel)  \(archive.active.sizeLabel)  \(archive.active.moves.count)手")
                                     .font(.lubri(13)).lineLimit(1)
                             }
                         }.accessibilityLabel("つづきから")
@@ -303,7 +319,7 @@ private struct MatchScreen: View {
                                 .frame(maxWidth:176)
                         }
                         Text("タップ / 左右スワイプ").font(.lubri(12)).foregroundStyle(ivory.opacity(0.68))
-                    } else if choosingCPU || choosingLocal {
+                    } else if choosingCPU || choosingLocal || choosingSpectator {
                         matchSetup
                     } else {
                         modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
@@ -312,6 +328,11 @@ private struct MatchScreen: View {
                         modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
                             localWhiteFirst = false
                             choosingLocal = true
+                        }
+                        modeButton("", "CPU vs CPU 観戦", icon:"person.2.fill", color:ivory) {
+                            if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
+                            if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
+                            choosingSpectator = true
                         }
                         setupOption("タイトルに戻る",selected:false,symbol:"chevron.left",navigates:true) { movingBack = true; choosingMode = false }
                     }
@@ -403,6 +424,7 @@ private struct MatchScreen: View {
     private var matchSetup: some View {
         VStack(spacing:12) {
             VStack(alignment:.leading,spacing:15) {
+                if !choosingSpectator {
                 VStack(alignment:.leading,spacing:7) {
                     Text(choosingLocal ? "先手の色" : "あなたの色")
                     HStack(spacing:6) {
@@ -419,6 +441,10 @@ private struct MatchScreen: View {
                             }.accessibilityLabel(Text(name)).accessibilityAddTraits(choice.wrappedValue == white ? .isSelected : [])
                         }
                     }
+                }
+                }
+                if choosingSpectator {
+                    spectatorSetup
                 }
                 if choosingCPU {
                     VStack(alignment:.leading,spacing:7) {
@@ -446,13 +472,33 @@ private struct MatchScreen: View {
                 .animation(guideFade(reduced),value:selectedSize)
             modeButton("", "スタート", icon:"play.fill", color:vermilion) {
                 guard [6,8].contains(selectedSize), selectedSize <= archive.maxSize, !classic || archive.classicUnlocked else { return }
-                if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift,layout:localLayout) }
+                if choosingSpectator { reset(.local,size:selectedSize,classic:classic,classicShift:classicShift,spectator:SpectatorMatch(black:spectatorBlack,white:spectatorWhite)) }
+                else if choosingLocal { reset(.local,whiteFirst:localWhiteFirst,size:selectedSize,classic:classic,classicShift:classicShift,layout:localLayout) }
                 else { reset(difficulty,asWhite:humanWhite,size:selectedSize,classic:classic,classicShift:classicShift) }
             }
             setupOption("モード選択に戻る",selected:false,symbol:"chevron.left",navigates:true) {
                 movingBack = true
-                choosingCPU = false; choosingLocal = false
+                choosingCPU = false; choosingLocal = false; choosingSpectator = false
             }
+        }
+    }
+    private var spectatorSetup: some View {
+        VStack(alignment:.leading,spacing:10) {
+            ForEach(LocalPlayer.allCases) { side in
+                let selection = side == .black ? $spectatorBlack:$spectatorWhite
+                HStack(spacing:6) {
+                    MissionPiece(player:side.color,appearance:appearance).frame(width:32,height:27)
+                    Text(side.title + "CPUの強さ")
+                }
+                HStack(spacing:5) {
+                    ForEach(archive.cpuLevels,id:\.self) { choice in
+                        setupOption(choice.rawValue,selected:selection.wrappedValue == choice) { selection.wrappedValue = choice }
+                            .accessibilityLabel(side.title + "CPU " + choice.rawValue)
+                    }
+                }
+            }
+            Text("観戦した対局は戦績・図鑑・習得に加算されません。")
+                .font(.caption).foregroundStyle(ivory.opacity(0.8))
         }
     }
     private var localSetup: some View {
@@ -490,7 +536,7 @@ private struct MatchScreen: View {
         startCPUIfNeeded()
     }
     private func startCPUIfNeeded() {
-        if cpuTurn && !playback.busy {
+        if mayAdvanceCPU && !playback.busy {
             playback.busy = true
             Task { @MainActor in await respond() }
         }
@@ -501,6 +547,8 @@ private struct MatchScreen: View {
         playback.explain(nil)
         choosingCPU = false
         choosingLocal = false
+        choosingSpectator = false
+        spectatorPaused = false
         choosingMode = false
         menu = false
         atTitle = true
@@ -522,7 +570,7 @@ private struct MatchScreen: View {
         let previous = archive.active
         reset(previous.level,whiteFirst:previous.startsWhite,asWhite:previous.playsWhite,
               size:previous.boardSize == 7 ? 8 : previous.boardSize,
-              classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout)
+              classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout,spectator:previous.spectator)
     }
     private var table: some View {
         GeometryReader { geo in
@@ -536,7 +584,7 @@ private struct MatchScreen: View {
                         .allowsHitTesting(false)
                 }
                 Group {
-                    if level == .local && archive.active.localLayout == .faceToFace {
+                    if level == .local && !spectating && archive.active.localLayout == .faceToFace {
                         faceToFaceGame(min(geo.size.width*0.98,max(150,geo.size.height-224),680))
                     } else {
                         game(w,height:geo.size.height)
@@ -601,7 +649,7 @@ private struct MatchScreen: View {
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
                         Image(systemName:"pause.fill").font(.title3).frame(width:44,height:44)
-                    }.disabled(busy).accessibilityLabel("メニュー")
+                    }.disabled(busy && !spectating).accessibilityLabel("メニュー")
                 }
                 .overlay(alignment:.leading) {
                     if board.size >= 6 {
@@ -637,7 +685,7 @@ private struct MatchScreen: View {
                 }
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:castTargets,appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
+            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:spectating ? spectatorTargets : castTargets,appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
                 .frame(width:w,height:w)
             Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack(spacing:w*0.03) {
@@ -676,17 +724,29 @@ private struct MatchScreen: View {
             }.frame(width:w*0.94,height:w*0.24)
             Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
             HStack {
-                Button {menu = true} label: {
-                    Text(level == .local ? "ふたり対戦" : "CPU・\(level.rawValue)").lineLimit(1).minimumScaleFactor(0.65)
+                if spectating {
+                    Button {
+                        spectatorPaused.toggle()
+                    } label: {
+                        Label(spectatorPaused ? "再開" : "一時停止",systemImage:spectatorPaused ? "play.fill":"pause.fill")
+                    }.accessibilityLabel(spectatorPaused ? "観戦を再開" : "観戦を一時停止")
+                    Spacer(minLength:4)
+                    Button { spectatorSpeed = spectatorSpeed == 1 ? 2:1 } label: {
+                        Text(spectatorSpeed == 1 ? "1×":"2×").monospacedDigit().foregroundStyle(neon)
+                    }.accessibilityLabel("観戦速度").accessibilityValue(spectatorSpeed == 1 ? "標準":"2倍")
+                } else {
+                    Button {menu = true} label: {
+                        Text(archive.active.modeLabel).lineLimit(1).minimumScaleFactor(0.65)
+                    }
                 }
                 Spacer()
-                if !archive.active.moves.isEmpty {
+                if !archive.active.moves.isEmpty && (!spectating || spectatorPaused && !busy) {
                     Button { show(archive.active,highlight:false,last:true) } label: {
                         Image(systemName:"gobackward").frame(width:44,height:44)
                     }.accessibilityLabel("直前の一手を再生")
                 }
                 Button("設定・戦績"){ menu = true }.accessibilityLabel("設定・戦績").lineLimit(1).minimumScaleFactor(0.7)
-            }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy).padding(.horizontal,16).frame(width:w*0.94,height:48)
+            }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
         }
     }
@@ -728,8 +788,8 @@ private struct MatchScreen: View {
         return HStack(spacing:w*0.02) {
             MissionPiece(player:p,appearance:archive.active.localStyle?.appearance(for:p) ?? appearance).frame(width:w*0.109)
             VStack(alignment:.leading,spacing:0) {
-                Text(level == .local ? (p == 1 ? "BLACK" : "WHITE") : (archive.active.isCPU(p) ? "CPU" : "あなた")).tracking(0.8)
-                    .font(.lubri(w*0.032))
+                Text(spectating ? "CPU・" + archive.active.cpuDifficulty(for:p).rawValue : level == .local ? (p == 1 ? "BLACK" : "WHITE") : (archive.active.isCPU(p) ? "CPU" : "あなた")).tracking(0.8)
+                    .font(.lubri(w*0.032)).lineLimit(1).minimumScaleFactor(0.72)
                 Text("\(count)").font(.lubri(w*0.073)).monospacedDigit()
             }
         }.foregroundStyle(active ? ink : ivory)
@@ -741,7 +801,7 @@ private struct MatchScreen: View {
             }
             .animation(guideFade(reduced),value:active)
             .accessibilityElement(children:.ignore)
-            .accessibilityLabel((level == .local ? "" : archive.active.isCPU(p) ? "CPU、" : "あなた、") + "\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
+            .accessibilityLabel((spectating ? "CPU・" + archive.active.cpuDifficulty(for:p).rawValue + "、" : level == .local ? "" : archive.active.isCPU(p) ? "CPU、" : "あなた、") + "\(p == 1 ? "黒":"白") \(count)枚\(active ? "、手番":"")")
     }
     @ViewBuilder private var preferences: some View {
         #if ZURASHI_ADS && os(iOS)
@@ -796,7 +856,7 @@ private struct MatchScreen: View {
                         }
                     }
                 }
-                MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local)
+                MissionLinks(showMission:atTitle,localMatch:!atTitle && level == .local && !spectating)
                 preferences
                 Section("実績") {
                     NavigationLink("称号コレクション") { Honors(stats:archive.stats) }
@@ -869,7 +929,7 @@ private struct MatchScreen: View {
             return
         }
         #endif
-        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout)
+        reset(previous.level,whiteFirst:previous.rematchStartsWhite,asWhite:previous.playsWhite,size:previous.boardSize == 7 ? 8 : previous.boardSize,classic:previous.classic,classicShift:previous.classicShift,layout:previous.localLayout,spectator:previous.spectator)
     }
     @discardableResult func save() -> Bool {
         guard let data = try? JSONEncoder().encode(archive) else {
@@ -880,7 +940,7 @@ private struct MatchScreen: View {
         storage = data
         return true
     }
-    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool, classicShift:Bool = false, layout:LocalLayout = .sideBySide) {
+    func reset(_ l:Level, whiteFirst:Bool = false, asWhite:Bool = false, size:Int, classic:Bool, classicShift:Bool = false, layout:LocalLayout = .sideBySide, spectator:SpectatorMatch? = nil) {
         playback.explain(nil)
         menu = false
         linkOrigin = nil
@@ -888,8 +948,10 @@ private struct MatchScreen: View {
         titleDestination = nil
         atTitle = false
         if l != .local { difficulty = l }
-        let localStyle = l == .local ? LocalMatchStyle(layout:layout,black:missionProgress.appearance(for:.black),white:missionProgress.appearance(for:.white)) : nil
-        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds,localStyle:localStyle)
+        spectatorPaused = false
+        spectatorTargets = []
+        let localStyle = l == .local && spectator == nil ? LocalMatchStyle(layout:layout,black:missionProgress.appearance(for:.black),white:missionProgress.appearance(for:.white)) : nil
+        archive.active = Record(l,whiteFirst:whiteFirst,humanWhite:asWhite,size:size,classic:classic,classicShift:classicShift,skillOdds:appearance.skillOdds,localStyle:localStyle,spectator:spectator)
         playback.board = archive.active.initialBoard
         turns = archive.active.initialTurn
         best = 0
@@ -928,9 +990,11 @@ private struct MatchScreen: View {
     }
     func respond() async {
         playback.busy = true
-        while cpuTurn {
-            try? await Task.sleep(for:.milliseconds(420))
-            guard let choice = turns.computer(on:board,level:level,useSkills:true) else {break}
+        while mayAdvanceCPU {
+            let delay = spectating && spectatorSpeed == 2 ? 210:420
+            do { try await Task.sleep(for:.milliseconds(delay)) } catch { break }
+            guard mayAdvanceCPU,
+                  let choice = turns.computer(on:board,level:archive.active.cpuDifficulty(for:turn),useSkills:true) else { break }
             await apply(choice)
         }
         playback.busy = false
@@ -946,7 +1010,7 @@ private struct MatchScreen: View {
         archive.active.pendingLanding = nil
         linkOrigin = nil
         animatingNext = board.nextSkill
-        if !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
+        if spectating || !archive.active.isCPU(moment.player) { best = max(best,moment.combo) }
         let discovery = archive.recordMove(action,frames:frames,player:moment.player)
         let mastered = (archive.active.masteries ?? []).filter { $0.turn == archive.active.moves.count }
         // Persist the accepted move before playback, but show its result only on landing.
@@ -955,7 +1019,7 @@ private struct MatchScreen: View {
         if nextTurn.finished { archive.complete(end,best:best) }
         let saved = save()
         #if ZURASHI_ADS && os(iOS)
-        if nextTurn.finished {
+        if nextTurn.finished && !spectating {
             let total = Level.allCases.filter { $0 != .local }.reduce(0) { count, mode in
                 let stats = archive.stats[mode.rawValue] ?? Stats()
                 return count + stats.played
@@ -967,7 +1031,17 @@ private struct MatchScreen: View {
             if case .trigger = $0.action { return true }
             return false
         }.count
-        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic,priorTriggers:previousTriggers,move:moment)
+        if spectating,let selection = moment.guideNextSelection {
+            await playback.animate(selection.landing,reduced:reduced,sound:sound,haptic:haptic,speed:{ spectatorSpeed })
+            spectatorTargets = selection.candidates
+            try? await Task.sleep(for:.milliseconds(spectatorSpeed == 2 ? 250:500))
+            spectatorTargets = [selection.selected]
+            try? await Task.sleep(for:.milliseconds(spectatorSpeed == 2 ? 150:300))
+            spectatorTargets = []
+            await playback.animate(selection.activation,reduced:reduced,sound:sound,haptic:haptic,speed:{ spectatorSpeed },move:moment)
+        } else {
+            await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic,speed:{ spectating ? spectatorSpeed:1 },priorTriggers:previousTriggers,move:moment)
+        }
         playback.board = end
         animatingNext = nil
         turns = nextTurn

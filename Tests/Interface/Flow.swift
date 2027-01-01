@@ -1,5 +1,29 @@
 import XCTest
 final class Flow:XCTestCase {
+    @MainActor func testSpectatorPauseAndColdLaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-openingEnabled","NO","-zurashi.v1","invalid"]
+        app.launch()
+        XCTAssertTrue(app.buttons["スタート"].waitForExistence(timeout:7))
+        app.buttons["スタート"].tap()
+        let observe = app.buttons["CPU vs CPU 観戦"]
+        XCTAssertTrue(observe.waitForExistence(timeout:4))
+        observe.tap()
+        XCTAssertTrue(app.buttons["黒CPU ふつう"].waitForExistence(timeout:4))
+        XCTAssertTrue(app.buttons["白CPU ふつう"].exists)
+        app.buttons["スタート"].tap()
+        let pause = app.buttons["観戦を一時停止"]
+        XCTAssertTrue(pause.waitForExistence(timeout:6))
+        pause.tap()
+        XCTAssertTrue(app.buttons["観戦を再開"].waitForExistence(timeout:4))
+        app.terminate()
+        app.launchArguments = ["-openingEnabled","NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["つづきから"].waitForExistence(timeout:6))
+        app.buttons["つづきから"].tap()
+        XCTAssertTrue(pause.waitForExistence(timeout:6))
+    }
+
     @MainActor func testPrintedMenuSwipe() {
         let app = XCUIApplication()
         app.launchArguments = ["-openingEnabled","NO","-zurashi.v1","invalid"]
@@ -102,8 +126,10 @@ final class Flow:XCTestCase {
         app.terminate()
         app.launchArguments = ["-openingEnabled","NO","-learned", "YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["つづきから"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["スタート"].exists)
+        press("つづきから")
         XCTAssertTrue(app.buttons["CPU・やさしい"].waitForExistence(timeout:5))
-        XCTAssertFalse(app.buttons["つづきから"].exists)
         press("メニュー")
         press("タイトルに戻る")
         XCTAssertTrue(app.staticTexts["進行中の対局は終了します"].waitForExistence(timeout:3))
@@ -189,6 +215,8 @@ final class Flow:XCTestCase {
         sleep(2)
         app.terminate()
         app.launch()
+        XCTAssertTrue(app.buttons["つづきから"].waitForExistence(timeout:5))
+        press("つづきから")
         XCTAssertTrue(app.buttons["ふたり対戦"].waitForExistence(timeout:5))
         XCTAssertTrue(app.staticTexts["黒の手番"].waitForExistence(timeout:3))
         press("メニュー")
@@ -225,6 +253,8 @@ final class Flow:XCTestCase {
         XCTAssertTrue(app.buttons["直前の一手を再生"].waitForExistence(timeout:5))
         app.terminate()
         app.launch()
+        XCTAssertTrue(app.buttons["つづきから"].waitForExistence(timeout:5))
+        press("つづきから")
         XCTAssertTrue(whiteTurn.waitForExistence(timeout:5))
         press("直前の一手を再生")
         press("棋譜")
