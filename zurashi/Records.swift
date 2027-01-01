@@ -76,6 +76,7 @@ struct FinishPanel: View {
     let record: Record
     let board: Board
     let best:Int
+    var cosmeticRewards:[MissionReward] = []
     let replay:(Bool)->Void
     let again:()->Void
     let menu:()->Void
@@ -145,6 +146,14 @@ struct FinishPanel: View {
                 Button("REPLAY"){replay(false)}
                 Button("メニュー",action:menu)
             }.buttonStyle(.bordered)
+            if !cosmeticRewards.isEmpty {
+                VStack(alignment:.leading,spacing:4) {
+                    ForEach(cosmeticRewards) { reward in
+                        Label("カスタム解放！ \(reward.category.title)・\(reward.name)",systemImage:"gift.fill")
+                            .font(.lubri(15)).foregroundStyle(resultAccent)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
             if let finds = record.discoveries, !finds.isEmpty {
                 DiscoveryStrip(known:known,linked:linked,entries:finds,accent:resultAccent)
             }

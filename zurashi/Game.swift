@@ -2110,6 +2110,12 @@ enum MissionCategory: String, CaseIterable, Codable {
         }
     }
 }
+struct SkillUnlockRequirement:Equatable {
+    enum Metric:String { case appeared, mastered }
+    let metric:Metric
+    let count:Int
+    var label:String { (metric == .appeared ? "出現":"習得") + "\(count)種" }
+}
 struct MissionReward: Identifiable, Equatable {
     let id: String
     let category: MissionCategory
@@ -2184,6 +2190,18 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"background.secret.eclipse",category:.background,name:"日蝕",required:1050),
     ] as [Self]).sorted { ($0.required,$0.id) < ($1.required,$1.id) }
     static func unlocked(after count:Int) -> [Self] { catalog.filter { $0.required <= count } }
+    private static let skills:[String:SkillUnlockRequirement] = {
+        let regular = catalog.filter { $0.required > 0 && !$0.isSecret }
+        let secret = catalog.filter(\.isSecret)
+        let ordinary = regular.enumerated().map { (i,reward) in
+            (reward.id,SkillUnlockRequirement(metric:.appeared,count:1+i*3/2))
+        }
+        let hidden = secret.enumerated().map { (i,reward) in
+            (reward.id,SkillUnlockRequirement(metric:.mastered,count:(i+1)*5))
+        }
+        return Dictionary(uniqueKeysWithValues:ordinary+hidden)
+    }()
+    var skillRequirement:SkillUnlockRequirement? { Self.skills[id] }
 }
 
 struct MissionAppearance: Codable, Equatable {
@@ -2314,6 +2332,11 @@ struct MissionProgress: Codable, Equatable {
     private var selected: [String:String] = [:]
     private var localSelected: [String:[String:String]]?
     private var equippedCharmIDs:[String]?
+    // Monotonic unique-skill milestones: previously earned cosmetics never disappear.
+    private var highestAppeared:Int?
+    private var highestMastered:Int?
+    var appearedForRewards:Int { highestAppeared ?? 0 }
+    var masteredForRewards:Int { highestMastered ?? 0 }
     var count: Int { min(MissionCatalog.count,max(0,clearedCount)) }
     var nextIndex: Int? { count < MissionCatalog.count ? count : nil }
     func isCleared(_ index:Int) -> Bool { index >= 0 && index < count }
@@ -2321,12 +2344,26 @@ struct MissionProgress: Codable, Equatable {
     @discardableResult
     mutating func recordClear(_ index:Int) -> [MissionReward] {
         guard index == nextIndex else { return [] }
-        let before = count
-        clearedCount = before + 1
-        return MissionReward.catalog.filter { $0.required > before && $0.required <= clearedCount }
+        let before = Set(MissionReward.catalog.filter { isUnlocked($0) }.map(\.id))
+        clearedCount = count + 1
+        return MissionReward.catalog.filter { isUnlocked($0) && !before.contains($0.id) }
     }
     func isUnlocked(_ reward:MissionReward) -> Bool {
-        MissionReward.catalog.contains(reward) && count >= reward.required
+        guard MissionReward.catalog.contains(reward) else { return false }
+        if count >= reward.required { return true }
+        guard let target = reward.skillRequirement else { return false }
+        return (target.metric == .mastered ? masteredForRewards : appearedForRewards) >= target.count
+    }
+    @discardableResult mutating func recordSkillProgress(appeared:Int,mastered:Int) -> [MissionReward] {
+        let before = Set(MissionReward.catalog.filter { isUnlocked($0) }.map(\.id))
+        highestAppeared = max(appearedForRewards,min(100,max(0,appeared)))
+        highestMastered = max(masteredForRewards,min(100,max(0,mastered)))
+        return MissionReward.catalog.filter { isUnlocked($0) && !before.contains($0.id) }
+    }
+    func isUnlocked(_ unlock:MissionUnlock) -> Bool {
+        if let reward = MissionReward.catalog.first(where:{$0.id==unlock.id}) { return isUnlocked(reward) }
+        if let charm = CharmReward.catalog.first(where:{$0.id==unlock.id}) { return isUnlocked(charm) }
+        return false
     }
     @discardableResult
     mutating func select(_ reward:MissionReward,for side:LocalPlayer? = nil) -> Bool {
@@ -2365,7 +2402,7 @@ struct MissionProgress: Codable, Equatable {
     func appearance(for side:LocalPlayer?) -> MissionAppearance {
         let choices = side.map { localSelected?[$0.rawValue] ?? [:] } ?? selected
         var result = MissionAppearance.standard
-        for reward in MissionReward.unlocked(after:count) where choices[reward.category.rawValue] == reward.id {
+        for reward in MissionReward.catalog where isUnlocked(reward) && choices[reward.category.rawValue] == reward.id {
             result.apply(reward)
         }
         return result

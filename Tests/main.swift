@@ -1507,3 +1507,21 @@ pendingUndo.active.pendingLanding = 8
 assert(pendingUndo.undoActive() && pendingUndo.active.pendingLanding == nil)
 assert(!pendingUndo.undoActive())
 print("Undo restores canonical board/RNG and cancels pending landing; no finished game rollback")
+
+var skillRoute = MissionProgress()
+let ordinaryCosmetics = MissionReward.catalog.filter { $0.required > 0 && !$0.isSecret }
+let secretCosmetics = MissionReward.catalog.filter(\.isSecret)
+let earnedFirst = skillRoute.recordSkillProgress(appeared:1,mastered:0)
+assert(earnedFirst.count == 1 && earnedFirst.first == ordinaryCosmetics.first)
+assert(skillRoute.select(ordinaryCosmetics[0]) && skillRoute.count == 0)
+assert(!skillRoute.isUnlocked(secretCosmetics[0]))
+let earnedSecret = skillRoute.recordSkillProgress(appeared:1,mastered:5)
+assert(earnedSecret.contains(secretCosmetics[0]) && skillRoute.select(secretCosmetics[0]))
+assert(skillRoute.recordSkillProgress(appeared:0,mastered:0).isEmpty && skillRoute.isUnlocked(secretCosmetics[0]))
+let persistedSkillRoute = MissionProgress.load(try JSONEncoder().encode(skillRoute))
+assert(persistedSkillRoute == skillRoute)
+assert(persistedSkillRoute.isUnlocked(ordinaryCosmetics[0]))
+var combinedRoutes = skillRoute
+assert(!combinedRoutes.recordClear(0).contains(ordinaryCosmetics[0]))
+assert(!skillRoute.isUnlocked(CharmReward.catalog[0]))
+print("Normal play cosmetic unlocks, distinct secret mastery thresholds, persistence and no duplicate mission rewards OK")
