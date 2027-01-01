@@ -69,6 +69,10 @@ struct FinishPanel: View {
             if best > 0 {
                 Text("\(record.level == .local ? "対局" : "あなた")最高 \(best) COMBO").font(.lubri(20))
             }
+            if record.level == .local {
+                Text(record.rematchStartsWhite ? "次は白が先手" : "次は黒が先手")
+                    .font(.lubri(16)).foregroundStyle(ivory)
+            }
             Button(action:again) {
                 Label("もう一局",systemImage:"arrow.clockwise").bold().frame(maxWidth:.infinity,minHeight:42)
             }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(.black)

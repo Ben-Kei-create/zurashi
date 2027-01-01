@@ -507,6 +507,23 @@ struct Board: Codable, Equatable {
 }
 
 struct TurnState: Codable {
+    init(whiteFirst: Bool = false) { player = whiteFirst ? -1 : 1 }
+
+    func guidance(on board: Board) -> String? {
+        if finished { return board.endReason }
+        let empty = board.stones.filter { $0 == 0 }.count
+        let left = Self.limit - streak
+        let slots = board.items.isEmpty ? "残り\(empty)マス" : "残り\(empty)マス（スキル含む）"
+        if board.moves(player).isEmpty && !slides(on:board).isEmpty {
+            let prefix = empty <= 5 ? slots + "\n" : ""
+            return prefix + (left == 1 ? "置けません。最後の1回をズラそう" : "置けません。列をズラそう")
+        }
+        if empty <= 5 {
+            return slots + (left == 0 ? "\n石を置くとズラしが復活" : "\nズラしは両者で残り\(left)回")
+        }
+        return nil
+    }
+
     private(set) var player = 1
     private(set) var streak = 0
     private(set) var last: Slide?
@@ -672,6 +689,11 @@ enum Lesson {
 }
 
 struct Record: Codable {
+    // Old saves and CPU games always open with black.
+    private var whiteFirst: Bool?
+    var startsWhite: Bool { level == .local && whiteFirst == true }
+    var initialTurn: TurnState { TurnState(whiteFirst:startsWhite) }
+    var rematchStartsWhite: Bool { level == .local && !startsWhite }
     var completedAt: Date?
     let seed: UInt64
     let level: Level
@@ -694,7 +716,8 @@ struct Record: Codable {
         if classicItemCount == nil { classicItemCount = moves.count }
         if edgeSpawnCount == nil { edgeSpawnCount = moves.count }
     }
-    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max)) {
+    init(_ level:Level, seed:UInt64 = .random(in:1...UInt64.max), whiteFirst:Bool = false) {
+        self.whiteFirst = level == .local && whiteFirst ? true : nil
         beforeNextCount = 0
         beforeSecretCount = 0
         previousOddsCount = 0
@@ -718,7 +741,7 @@ struct Record: Codable {
         }
     }
     func timeline() -> [Moment] {
-        var board = Board(seed:seed), state = TurnState()
+        var board = Board(seed:seed), state = initialTurn
         var result = [Moment]()
         for (index, action) in moves.enumerated() {
             let player = state.player
@@ -742,6 +765,14 @@ struct Moment {
         if case .spawn = last.action { return last.before }
         return last.after
     }
+    var comebackCaption: String? {
+        guard let start = frames.first?.before, let end = frames.last?.after else { return nil }
+        let deficit = -player * start.scoreGap
+        let lead = player * end.scoreGap
+        guard deficit > 0, lead > 0 else { return nil }
+        let side = player == 1 ? "黒" : "白"
+        return "\(side)が逆転！ \(deficit)枚差から\(lead)枚リード"
+    }
     var combo: Int { frames.filter { if case .trigger = $0.action { return true }; return false }.count }
     var gain: Int {
         guard let a = frames.first?.before, let b = frames.last?.after else { return 0 }
@@ -751,6 +782,12 @@ struct Moment {
 
 extension Level {
     func credits(_ player: Int) -> Bool { self == .local || player == 1 }
+
+    // Keep combo records independent from the choice of replay.
+    func replayPeak(in history: [Moment]) -> Moment? {
+        history.filter { credits($0.player) && $0.comebackCaption != nil }
+            .max { ($0.gain, $0.combo) < ($1.gain, $1.combo) } ?? highlight(in:history)
+    }
 
     func highlight(in history: [Moment]) -> Moment? {
         history.filter { credits($0.player) }.max {
@@ -772,7 +809,7 @@ struct Archive: Codable {
             let history = record.timeline()
             if history.contains(where:{ $0.frames.isEmpty }) { return nil }
             if let cell = record.pendingLanding {
-                let state = history.last?.after ?? TurnState()
+                let state = history.last?.after ?? record.initialTurn
                 let board = history.last?.frames.last?.after ?? Board(seed:record.seed)
                 guard !state.finished, board.linkedLanding(cell,player:state.player) != nil else { return nil }
             }

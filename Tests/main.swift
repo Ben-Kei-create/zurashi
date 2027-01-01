@@ -600,3 +600,39 @@ assert(restored21.recent.map(\.seed) == [10,9,8])
 assert(restored21.stats[Level.normal.rawValue]?.played == 10)
 assert(restored21.stats[Level.normal.rawValue]?.best == 10)
 print("Three recent replays and cumulative stats OK")
+
+var end26 = Board(seed:1)
+end26.stones = [
+    -1,-1,-1,-1,1,-1, -1,-1,1,1,1,-1,
+    -1,1,1,1,1,-1, -1,1,1,1,1,-1,
+    -1,-1,-1,1,-1,-1, 1,1,1,1,1,0
+]
+end26.items = [35:.mirror]
+var turn26 = TurnState()
+_ = turn26.finish(first,on:end26)
+assert(turn26.player == -1 && !turn26.finished)
+assert(turn26.guidance(on:end26)?.contains("残り1マス（スキル含む）") == true)
+assert(turn26.guidance(on:end26)?.contains("置けません") == true)
+assert(TurnState().guidance(on:opening) == nil)
+assert(TurnState().guidance(on:end26)?.contains("置けません") == false)
+assert(TurnState().preview(.land(8),on:opening)?.frames.last?.after.scoreGap == 3)
+var local26 = Record(.local,seed:11)
+assert(local26.rematchStartsWhite)
+local26 = Record(.local,seed:12,whiteFirst:local26.rematchStartsWhite)
+assert(local26.startsWhite && !local26.rematchStartsWhite)
+assert(!Record(.normal,whiteFirst:true).startsWhite)
+let move26 = Action.land(Board(seed:12).moves(-1)[0])
+local26.moves = [move26]
+var save26 = Archive()
+save26.active = local26
+let encoded26 = try JSONEncoder().encode(save26)
+let restored26 = Archive.restore(encoded26)!.active
+assert(restored26.timeline().first?.player == -1)
+assert(restored26.timeline().first?.after.player == 1)
+assert(restored26.timeline().first?.frames.last?.after == local26.initialTurn.preview(move26,on:Board(seed:12))?.frames.last?.after)
+let reversal26 = Moment(player:1,frames:Item.steal.demonstrations[0],after:TurnState())
+assert(reversal26.comebackCaption != nil)
+assert(Level.local.replayPeak(in:[cpuMoment,reversal26])?.player == 1)
+assert(Level.local.highlight(in:[cpuMoment,reversal26])?.combo == 2)
+assert(Level.normal.replayPeak(in:[playerMoment])?.gain == playerMoment.gain)
+print("Endgame guidance, opening lesson, alternating rematches and comeback highlights OK")

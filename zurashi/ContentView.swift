@@ -82,11 +82,15 @@ private struct MatchScreen: View {
     }
     private var hint:String {
         if playback.busy {
-            if !playback.label.isEmpty { return playback.label }
+            if !playback.label.isEmpty { return playback.feedback }
             return level != .local && turn == -1 ? "CPU 思考中" : "手番交代"
         }
         if casting { return "NEXT発動！ 光る自分の石を1つ選択" }
-        if !note.isEmpty { return "自動パス" }
+        if !note.isEmpty { return note }
+        if let advice = turns.guidance(on:board) { return advice }
+        if level == .local && archive.active.moves.isEmpty {
+            return turn == 1 ? "黒が先手です" : "先手交代。白からスタート"
+        }
         if board.nextSkill != .rainbow && moves.contains(where:{ board.items[$0]?.linksNext == true }) {
             return "稲妻マークに置くと、自分の石でNEXT発動"
         }
@@ -152,7 +156,7 @@ private struct MatchScreen: View {
             if needsMigration && notice.isEmpty && !storage.isEmpty { save() }
             let history = archive.active.timeline()
             best = level.highlight(in: history)?.combo ?? 0
-            turns = history.last?.after ?? TurnState()
+            turns = history.last?.after ?? archive.active.initialTurn
             playback.board = history.last?.frames.last?.after ?? Board(seed:archive.active.seed)
             // A pre-update save may now end immediately with only a wild item left.
             if turns.finished && !board.hasBothColors && board.stones.contains(Board.wild)
@@ -393,7 +397,7 @@ private struct MatchScreen: View {
                         }.foregroundStyle(vermilion)
                     }
                 }.frame(height:w*0.115).animation(reduced ? nil : .spring(duration:0.28,bounce:0.4),value:playback.chain)
-                Text(casting ? hint : note+hint).foregroundStyle(ivory).font(.lubri(w*0.039))
+                Text(hint).foregroundStyle(ivory).font(.lubri(w*0.039))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.73)
                     .frame(width:w*0.64,height:w*0.107)
                     .contentTransition(.opacity)
@@ -552,7 +556,7 @@ private struct MatchScreen: View {
         List {
                     Section("基本") {
                         Text("左上の目で着手位置と矢印を表示・非表示にできます。")
-                        Text("黒が先手。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
+                        Text("初戦は黒が先手。ふたり対戦の再戦では交互に先手になります。黄色い点か黄色い枠のマスに石を置いて、縦・横・斜めに挟んだ相手の石を裏返そう。")
                     }
                     Section("ズラし") {
                         Text("上下左右のスワイプか矢印で一列をズラせます。ズラした自分の石を起点に挟むと裏返ります。")
@@ -568,7 +572,7 @@ private struct MatchScreen: View {
                         NavigationLink("発見したスキルを見る") { ItemBook(known:archive.collection) }
                     }
                     Section("勝敗") {
-                        Text("スキルの連鎖は回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
+                        Text("スキルだけがあるマスは空きマスです。スキルの連鎖はズラしの回数に含みません。どちらかの石が0枚になったら、残った色の勝ちです。置くこともズラすこともできないときは自動パス。盤が埋まるか両者が動けなくなったら、石の多い方が勝ち。")
                     }
         }.font(.lubri(18)).scrollContentBackground(.hidden).background { Paper() }
     }
@@ -583,7 +587,7 @@ private struct MatchScreen: View {
     func show(_ r:Record,highlight:Bool = false,last:Bool = false) {
         let history = r.timeline()
         guard let final = history.last else {return}
-        let peak = r.level.highlight(in: history) ?? final
+        let peak = r.level.replayPeak(in: history) ?? final
         let value = Reel(moments:last ? [final] : highlight ? [peak] : history)
         if menu {
             pendingReel = value
@@ -602,7 +606,7 @@ private struct MatchScreen: View {
             return
         }
         #endif
-        reset(previous.level)
+        reset(previous.level,whiteFirst:previous.rematchStartsWhite)
     }
     @discardableResult func save() -> Bool {
         guard let data = try? JSONEncoder().encode(archive) else {
@@ -613,15 +617,15 @@ private struct MatchScreen: View {
         storage = data
         return true
     }
-    func reset(_ l:Level) {
+    func reset(_ l:Level, whiteFirst:Bool = false) {
         playback.explain(nil)
         menu = false
         linkOrigin = nil
         atTitle = false
         if l != .local { difficulty = l }
-        archive.active = Record(l)
+        archive.active = Record(l,whiteFirst:whiteFirst)
         playback.board = Board(seed:archive.active.seed)
-        turns = TurnState()
+        turns = archive.active.initialTurn
         best = 0
         note = ""
         save()
@@ -692,11 +696,25 @@ private struct MatchScreen: View {
             AdManager.shared.result(seed:archive.active.seed,cpuGames:total,local:level == .local,saved:saved)
         }
         #endif
-        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic)
+        let previousTriggers = frames.prefix(frames.count - remaining.count).filter {
+            if case .trigger = $0.action { return true }
+            return false
+        }.count
+        await playback.animate(remaining,reduced:reduced,sound:sound,haptic:haptic,priorTriggers:previousTriggers)
         playback.board = end
         animatingNext = nil
         turns = nextTurn
-        if let skipped { note = skipped == 1 ? "黒パス　":"白パス　" }
+        if let skipped {
+            note = (skipped == 1 ? "黒" : "白") + "は置けず、ズラせないためパス"
+            if let advice = turns.guidance(on:end) {
+                note += "\n" + String(advice.prefix { $0 != "\n" })
+            }
+            if level != .local && turn == -1 {
+                playback.label = note
+                try? await Task.sleep(for:.milliseconds(950))
+                playback.label = ""
+            }
+        }
         if turns.finished && sound {
             let diff = end.count(1) - end.count(-1)
             playback.effects.result(level == .local ? abs(diff) : diff)

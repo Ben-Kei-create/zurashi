@@ -7,6 +7,12 @@ import SwiftUI
     var duration = 0.3
     var chain = 0
     var label = ""
+    private var skillName = ""
+    var feedback: String {
+        guard chain > 0, !skillName.isEmpty else { return label }
+        let score = "黒 \(board.count(1))  白 \(board.count(-1))"
+        return "\(skillName)  ·  \(score)"
+    }
     var busy = false
     let effects = Effects()
     var selected: Int?
@@ -36,9 +42,10 @@ import SwiftUI
         }
     }
 
-    func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }) async {
+    func animate(_ frames:[Frame], reduced:Bool, sound:Bool, haptic:Bool, speed:() -> Double = { 1 }, priorTriggers:Int = 0) async {
         explain(nil)
-        chain = 0
+        chain = priorTriggers
+        skillName = ""
         defer { frame = nil; label = ""; chain = 0 }
         for (index,step) in frames.enumerated() {
             carry = index == 0 ? released : 0
@@ -51,6 +58,7 @@ import SwiftUI
                 duration = 0.24
             case .trigger(_,let item):
                 chain += 1
+                skillName = item.rawValue
                 label = item.detail
                 duration = item.sweep != nil ? 0.78 : (item == .steal || item == .erase ? 0.54 : 0.39)
                 if item == .secret { duration = 0.96; label = item.rawValue + "！" }
@@ -146,18 +154,31 @@ struct FeatureView: View {
     @State private var endIndex = 0
     @State private var continuous = false
     @State private var speed = 1.0
+    @State private var practiceComplete = false
     @State private var showingMoves = false
     @State private var ready = false
 
     var done:Bool { index == moments.count }
+    private var progressLabel: String {
+        if playback.chain > 0 { return "\(playback.chain) COMBO" }
+        if tutorial {
+            if done { return "逆転成功！" }
+            if index == 0 || practiceComplete { return "1 / 3  置く" }
+            return index < 3 ? "2 / 3  ズラす" : "3 / 3  逆転"
+        }
+        return "\(min(index+1,moments.count)) / \(moments.count)"
+    }
     var actor:Int { done ? 1 : moments[index].player }
     var prompt:String {
-        if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.label }
+        if playback.busy { return playback.label.isEmpty ? "白の応手" : playback.feedback }
         if tutorial {
             if done { return "逆転成功！ 本番は左上の目でガイド表示" }
-            return index == 0 ? "3行目を右にスワイプしよう" : "黄色い点に黒を置こう"
+            if index == 0 { return "黄色い点に黒を置いて、白を挟もう" }
+            if practiceComplete { return "白を1枚返せました！ 次は別の盤面で練習" }
+            return index == 1 ? "3行目を右にスワイプしよう" : "黄色い点に置いて逆転しよう"
         }
-        return done ? "再生終了" : moments[index].moveLabel
+        if done { return moments.last?.comebackCaption ?? "再生終了" }
+        return moments[index].moveLabel
     }
     var body:some View {
         GeometryReader { geo in
@@ -190,14 +211,15 @@ struct FeatureView: View {
                     Text("\(playback.board.count(-1))")
                     piece(-1).resizable().scaledToFit().frame(width:w*0.096)
                 }.font(.lubri(w*0.073)).monospacedDigit()
-                Stage(playback:playback,moves:tutorial && index == 2 && !playback.busy ? [14]:[],
-                      slides:tutorial && index == 0 && !playback.busy ? [Slide(edge:0,line:2)]:[],
-                      guided:true) { _ in
-                    guard ready && !playback.busy else { return }
-                    begin(index,index == 0 ? 2 : 3)
+                let interactive = tutorial && !practiceComplete && !playback.busy && !done
+                Stage(playback:playback,moves:interactive && (index == 0 || index == 3) ? [index == 0 ? 8 : 14]:[],
+                      slides:interactive && index == 1 ? [Slide(edge:0,line:2)]:[],
+                      guided:true) { action in
+                    guard ready && interactive && moments.indices.contains(index) && moments[index].frames.first?.action == action else { return }
+                    begin(index,index == 1 ? 3 : index + 1)
                 }.frame(width:w,height:w)
                 VStack(spacing:6) {
-                Text(playback.chain > 0 ? "\(playback.chain) COMBO" : tutorial && done ? "逆転成功！" : "\(min(index+1,moments.count)) / \(moments.count)")
+                Text(progressLabel)
                     .font(.lubri(30,relativeTo:.title)).foregroundStyle(neon)
                 Text(prompt).font(.lubri(18,relativeTo:.headline)).minimumScaleFactor(0.7).lineLimit(1)
                 }.frame(width:w,height:64).itemHelp(playback.tip) { playback.explain(nil) }
@@ -208,8 +230,10 @@ struct FeatureView: View {
                             Button("もう一度"){ seek(0) }
                             Button(tutorialExit){dismiss()}.buttonStyle(.borderedProminent).foregroundStyle(.black)
                         }
+                    } else if practiceComplete {
+                        Button("ズラす練習へ") { seek(1) }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                     } else {
-                        Text(index == 0 ? "本番ではズラすとスキルが出現" : "白を挟んで一気に裏返そう").font(.lubri(16,relativeTo:.subheadline))
+                        Text(index == 0 ? "同じ色で挟むと相手の石が裏返ります" : index < 3 ? "直前の列を逆向きには戻せません" : "ズラしは両者で連続2回。置くと復活！").font(.lubri(16,relativeTo:.subheadline))
                     }
                 } else {
                     HStack(spacing:12) {
@@ -250,21 +274,23 @@ struct FeatureView: View {
         .task(id:run) {
             guard run > 0 else {return}
             while index < endIndex && !Task.isCancelled {
-                if tutorial && index == 1 {
-                    playback.label = "白も一列ズラしました"
+                if tutorial && index == 2 {
+                    playback.label = "白も一列ズラします"
                     try? await Task.sleep(for:.milliseconds(680))
                 }
                 await playback.animate(moments[index].frames,reduced:reduced,sound:sound,haptic:haptic,speed:{ tutorial ? 1 : speed })
                 if Task.isCancelled { return }
+                if tutorial && index == 0 { practiceComplete = true }
                 index += 1
             }
             playback.busy = false
         }
     }
     func seek(_ value:Int) {
+        practiceComplete = false
         playback.explain(nil)
         index = value
-        if let b = moments[value].frames.first?.before { playback.board = b }
+        if moments.indices.contains(value), let b = moments[value].frames.first?.before { playback.board = b }
     }
     func begin(_ from:Int,_ to:Int, continuous:Bool = false) {
         guard !playback.busy, moments.indices.contains(from), to <= moments.count else {return}
@@ -279,7 +305,8 @@ struct FeatureView: View {
 extension Lesson {
     static var moments:[Moment] {
         var b = board, t = TurnState()
-        return sequence.map { action in
+        guard let opening = TurnState().preview(.land(8),on:Board(seed:1)) else { return [] }
+        return [opening] + sequence.map { action in
             let player = t.player
             let frames = b.resolve(action,player:player,canSpawn:false)
             _ = t.finish(action,on:b)
