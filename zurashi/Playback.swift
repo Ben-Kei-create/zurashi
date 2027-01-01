@@ -151,24 +151,23 @@ struct Stage: View {
     var body:some View {
         TimelineView(.animation(paused:(playback.frame == nil && playback.accent == nil) || reduced)) { clock in
             let t = min(1,max(0,clock.date.timeIntervalSince(playback.start)/playback.duration))
-            let n = CGFloat(playback.board.size)
+            let metrics = BoardMetrics(size:playback.board.size)
             let large = expanded
-            // Arena reserves one cell on each side for the controls.
-            let zoom = (n + 2) / (n + 0.28)
             Arena(board:reduced ? playback.board : (playback.frame?.after ?? playback.board),
                   frame:reduced ? nil : playback.frame,progress:t,moves:moves,slides:slides,
                   blocked:blocked,guided:guided,guides:guides && !large,castCells:castCells,selected:playback.selected,
                   explain:{ playback.explain($0) },release:{ playback.released = $0 },
                   carry:playback.carry,play:play)
-                .scaleEffect(large ? zoom : 1)
-                .animation(reduced ? nil : .spring(duration:0.40,bounce:0.12),value:large)
-                .clipped()
+                // Scale and crop the board and its edge effects together.
                 .overlay {
                     if let finish = playback.accent {
-                        ImpactRim(progress:t,comeback:finish.comeback,reduced:reduced)
+                        ImpactRim(metrics:metrics,progress:t,comeback:finish.comeback,reduced:reduced)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
+                .scaleEffect(large ? CGFloat(metrics.expandedScale) : 1)
+                .animation(reduced ? nil : .spring(duration:0.40,bounce:0.12),value:large)
+                .clipped()
                 .offset(x:reduced || playback.frame == nil ? 0 : sin(t*30)*(1-t)*Double(min(playback.chain,3)))
         }
     }
@@ -176,6 +175,7 @@ struct Stage: View {
 
 // Keep the middle of the board clear so the last flip stays visible.
 private struct ImpactRim: View {
+    let metrics: BoardMetrics
     let progress: Double
     let comeback: Bool
     let reduced: Bool
@@ -183,21 +183,23 @@ private struct ImpactRim: View {
         Canvas { context,size in
             let side = min(size.width,size.height)
             context.translateBy(x:size.width/2,y:size.height/2)
-            context.scaleBy(x:side/800,y:side/800)
+            context.scaleBy(x:side/CGFloat(metrics.canvasSide),y:side/CGFloat(metrics.canvasSide))
             let t = CGFloat(progress)
             let hue = comeback ? vermilion : neon
-            let radius: CGFloat = reduced ? 307 : 305 + 9*t
+            let radius = CGFloat(metrics.rimRadius)
             let rect = CGRect(x:-radius,y:-radius,width:2*radius,height:2*radius)
-            let rim = Path(roundedRect:rect,cornerRadius:25)
+            let rim = Path(roundedRect:rect,cornerRadius:CGFloat(metrics.rimCornerRadius))
             context.opacity = reduced ? 0.85 : 1-progress*progress
             context.stroke(rim,with:.color(hue),lineWidth:6)
             guard !reduced else { return }
             let sweep = 1-(1-t)*(1-t)
             for _ in 0..<4 {
                 for i in 0..<3 {
-                    let x = -285 + CGFloat(i)*34 + 360*sweep
-                    let y = -317 - CGFloat(i)*5
-                    let length = (92-CGFloat(i)*21)*(1-t)
+                    // Particles travel just inside the true rim, even when cropped.
+                    let x = -radius + 18 + CGFloat(i)*34 + (2*radius-120)*sweep
+                    let y = -radius + 9 + CGFloat(i)*5
+                    let length = min((92-CGFloat(i)*21)*(1-t),radius-14-x)
+                    guard length > 2 else { continue }
                     var streak = Path()
                     streak.move(to:CGPoint(x:x,y:y))
                     streak.addLine(to:CGPoint(x:x+length,y:y))

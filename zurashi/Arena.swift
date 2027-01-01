@@ -28,7 +28,7 @@ struct Arena: View {
     private var dimension:Int { board.size + 2 }
     var body:some View {
         Canvas { g,size in
-            let scale = size.width / CGFloat(dimension*100)
+            let scale = size.width / CGFloat(BoardMetrics(size:board.size).canvasSide)
             g.scaleBy(x:scale,y:scale)
             paint(&g)
         }
@@ -172,14 +172,15 @@ struct Arena: View {
             sweeping = true
         }
         let side = b.size
-        let span = CGFloat(side*100)
-        let middle = span/2+100
+        let metrics = BoardMetrics(size:side)
+        let span = CGFloat(metrics.gridSide)
+        let middle = CGFloat(metrics.canvasSide/2)
         func point(_ i:Int)->CGPoint { CGPoint(x:150+i%side*100,y:150+i/side*100) }
         func box(_ p:CGPoint,_ w:Double,_ h:Double,_ r:Double)->Path {
             Path(roundedRect:CGRect(x:p.x-w/2,y:p.y-h/2,width:w,height:h),cornerRadius:r)
         }
         let mid = CGPoint(x:middle,y:middle)
-        let grid = box(mid,span+10,span+10,22)
+        let grid = box(mid,metrics.rimRadius*2,metrics.rimRadius*2,metrics.rimCornerRadius)
         g.fill(grid,with:.color(ink))
         g.stroke(grid,with:.color(ivory.opacity(0.55)),lineWidth:3)
         for i in b.stones.indices {
