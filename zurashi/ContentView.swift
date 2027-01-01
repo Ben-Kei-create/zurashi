@@ -168,8 +168,10 @@ private struct MatchScreen: View {
     }
     private var pageTransition:AnyTransition {
         if reduced { return .opacity }
-        return .asymmetric(insertion:.move(edge:movingBack ? .leading:.trailing),
-                           removal:.move(edge:movingBack ? .trailing:.leading))
+        // Forward: current page travels to the right, the next enters from the left.
+        // Returning mirrors that motion.
+        return .asymmetric(insertion:.move(edge:movingBack ? .trailing:.leading),
+                           removal:.move(edge:movingBack ? .leading:.trailing))
     }
     var body:some View {
         ZStack {
@@ -184,7 +186,7 @@ private struct MatchScreen: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .clipped()
-        .animation(reduced ? nil : .timingCurve(0.18,0.72,0.25,1,duration:0.33),value:screenKey)
+        .animation(reduced ? nil : .timingCurve(0.27,0.08,0.24,1,duration:MenuMotion.page),value:screenKey)
         .foregroundStyle(ivory)
         .background { screenBackdrop }
         .preferredColorScheme(.dark)
