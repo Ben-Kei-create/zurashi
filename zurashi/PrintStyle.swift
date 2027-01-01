@@ -266,6 +266,13 @@ struct MissionPiece: View {
 
 // A menu control is a printed game piece, not a glossy system pill.
 // The same shape, ink and side rim are used for primary actions and selectors.
+enum MenuMotion {
+    // A single gesture: start flipping, render the first frame, then glide
+    // the page in the same interval rather than waiting for the flip to end.
+    static let page = 0.42
+    static let handoff = 0.018
+    static let selectionFlip = 0.26
+}
 struct PrintedFlipButton<Content:View>: View {
     @Binding var groupBusy:Bool
     var face:Color = ivory
@@ -284,11 +291,12 @@ struct PrintedFlipButton<Content:View>: View {
     @AppStorage("haptic") private var haptic = true
     @State private var start:Date?
     @State private var turned = false
+    @State private var departureStarted = false
     @State private var axisIsVertical = false
     @State private var direction = 1.0
     @State private var task:Task<Void,Never>?
     @State private var feedback = 0
-    private let duration = 0.26
+    private var duration:Double { navigates ? MenuMotion.page : MenuMotion.selectionFlip }
 
     var body:some View {
         Button { activate(swiping:false,direction:1) } label: {
@@ -312,7 +320,7 @@ struct PrintedFlipButton<Content:View>: View {
             .accessibilityHint("タップまたは左右にスワイプ")
             .sensoryFeedback(.impact(weight:.light),trigger:feedback)
             .opacity(enabled ? 1:0.55)
-            .onDisappear { cancel(preserveBack:turned && navigates) }
+            .onDisappear { cancel(preserveVisual:navigates && departureStarted) }
             .onChange(of:scenePhase) { _,phase in
                 if phase != .active { cancel() }
             }
@@ -364,35 +372,47 @@ struct PrintedFlipButton<Content:View>: View {
         self.direction = direction
         start = Date()
         task = Task { @MainActor in
-            // At 92% the eased flip is effectively on its back face.
-            // Starting the slide there avoids a perceptible dead beat.
-            do { try await Task.sleep(for:.seconds(navigates ? duration*0.92 : duration)) }
-            catch { return }
-            guard !Task.isCancelled else { return }
-            start = nil
             if navigates {
-                // Keep the back face visible while the whole old page slides away.
-                turned = true
+                // Allow the first flip frame to be committed before changing the
+                // route. The outgoing TimelineView keeps turning during removal.
+                do { try await Task.sleep(for:.seconds(MenuMotion.handoff)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                departureStarted = true
                 effects?.menuSwipe()
                 action()
-                do { try await Task.sleep(for:.milliseconds(340)) } catch { return }
+                do { try await Task.sleep(for:.seconds(duration - MenuMotion.handoff)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                start = nil
+                turned = true
+                do { try await Task.sleep(for:.milliseconds(45)) } catch { return }
                 guard !Task.isCancelled else { return }
                 turned = false
-                task = nil
-                groupBusy = false
+                departureStarted = false
             } else {
-                task = nil
-                groupBusy = false
+                do { try await Task.sleep(for:.seconds(duration)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                start = nil
                 action()
             }
+            task = nil
+            groupBusy = false
         }
     }
-    private func cancel(preserveBack:Bool = false) {
+    private func cancel(preserveVisual:Bool = false) {
         guard task != nil else { return }
         task?.cancel()
         task = nil
-        start = nil
-        if !preserveBack { turned = false }
+        // SwiftUI may signal disappearance while the removal transition is
+        // still visible. Keep its timestamp; progress then clamps to the
+        // turned face, never jumps to the front midway across the screen.
+        if !preserveVisual {
+            start = nil
+            turned = false
+            departureStarted = false
+        }
         groupBusy = false
     }
 }
