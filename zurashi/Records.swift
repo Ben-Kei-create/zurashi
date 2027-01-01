@@ -34,7 +34,7 @@ private struct DiscoveryStrip: View {
     var body: some View {
         VStack(alignment:.leading, spacing:6) {
             HStack {
-                Text("この対局で" + (mastered ? "習得" : "発見") + "  \(entries.count)件").foregroundStyle(neon)
+                Text("この対局で" + (mastered ? "習得" : "出現") + "  \(entries.count)件").foregroundStyle(neon)
                 Spacer()
                 Text("タップで実演").foregroundStyle(ivory.opacity(0.8))
             }.font(.lubri(15))
@@ -56,7 +56,7 @@ private struct DiscoveryStrip: View {
                                 .background(ink.opacity(0.85),in:RoundedRectangle(cornerRadius:12))
                                 .overlay { RoundedRectangle(cornerRadius:12).stroke(neon.opacity(0.5)) }
                         }.buttonStyle(.plain)
-                            .accessibilityLabel("\(entry.turn)手目に" + (mastered ? "習得" : "発見") + "、\(entry.title)の実演")
+                            .accessibilityLabel("\(entry.turn)手目に" + (mastered ? "習得" : "出現") + "、\(entry.title)の実演")
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize,axes:.horizontal)
