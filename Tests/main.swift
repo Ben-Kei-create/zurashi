@@ -1352,7 +1352,8 @@ for charm in allCharms.prefix(3) { assert(charmProgress.toggleCharm(charm)) }
 assert(!charmProgress.toggleCharm(allCharms[3]))
 assert(charmProgress.equippedCharms.count == 3)
 assert(charmProgress.toggleCharm(allCharms[0]) && charmProgress.toggleCharm(allCharms[3]))
-assert(MissionProgress.load(try JSONEncoder().encode(charmProgress)).equippedCharms == charmProgress.equippedCharms)
+let savedCharms = try JSONEncoder().encode(charmProgress)
+assert(MissionProgress.load(savedCharms).equippedCharms == charmProgress.equippedCharms)
 let baseOdds = SkillOdds()
 for i in allCharms.indices {
     for j in i..<allCharms.count {
@@ -1399,7 +1400,7 @@ let split = LocalMatchStyle(layout:.faceToFace,black:blackLocal,white:whiteLocal
 assert(Record(.local,skillOdds:oddsBoost,localStyle:split).initialBoard.skillOdds == nil)
 assert(Record(.local,classic:true,localStyle:split).initialBoard.skillOdds == nil)
 assert(Record(.normal,classic:true,skillOdds:oddsBoost).initialBoard.skillOdds == nil)
-assert(Record(.local,spectator:SpectatorMatch(black:.normal,white:.hard),skillOdds:oddsBoost).initialBoard.skillOdds == nil)
+assert(Record(.local,skillOdds:oddsBoost,spectator:SpectatorMatch(black:.normal,white:.hard)).initialBoard.skillOdds == nil)
 // Preserve old 2P records with a frozen probability profile when decoded,
 // while newly started 2P matches never receive such a profile.
 var historical = try JSONSerialization.jsonObject(with:JSONEncoder().encode(Record(.normal,seed:8,skillOdds:oddsBoost))) as! [String:Any]
