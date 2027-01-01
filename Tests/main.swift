@@ -1179,7 +1179,17 @@ assert(!mp.select(ice) && mp.appearance == .standard)
 assert(mp.recordClear(0) == [ice] && mp.count == 1 && mp.isCleared(0))
 assert(mp.recordClear(0).isEmpty && mp.count == 1)
 assert(mp.select(ice) && mp.appearance.color == ice.id)
-for index in 1..<1000 {
+let monoReward = MissionReward.catalog.first { $0.id == "rainbow.mono" }!
+assert(!mp.select(monoReward) && !mp.appearance.monoWild)
+for index in 1..<6 {
+    _ = mp.recordClear(index)
+}
+assert(mp.count == 6 && mp.select(monoReward) && mp.appearance.monoWild)
+let monoSave = try JSONEncoder().encode(mp)
+assert(MissionProgress.load(monoSave).appearance.monoWild)
+let rainbowDefault = MissionReward.catalog.first { $0.id == "rainbow.original" }!
+assert(mp.select(rainbowDefault) && !mp.appearance.monoWild)
+for index in 6..<1000 {
     assert(mp.canPlay(index) && !mp.canPlay(index+1))
     _ = mp.recordClear(index)
 }

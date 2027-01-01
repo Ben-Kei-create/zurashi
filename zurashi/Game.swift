@@ -1775,13 +1775,14 @@ enum MissionCatalog {
 }
 
 enum MissionCategory: String, CaseIterable, Codable {
-    case color, piece, board, arrow
+    case color, piece, board, arrow, rainbow
     var title: String {
         switch self {
         case .color: return "アクセントカラー"
         case .piece: return "駒"
         case .board: return "盤面"
         case .arrow: return "矢印"
+        case .rainbow: return "虹駒"
         }
     }
 }
@@ -1795,10 +1796,12 @@ struct MissionReward: Identifiable, Equatable {
         .init(id:"piece.original",category:.piece,name:"版画駒",required:0),
         .init(id:"board.original",category:.board,name:"木目",required:0),
         .init(id:"arrow.original",category:.arrow,name:"ズラーシ",required:0),
+        .init(id:"rainbow.original",category:.rainbow,name:"虹色",required:0),
         .init(id:"color.ice",category:.color,name:"氷青",required:1),
         .init(id:"piece.obsidian",category:.piece,name:"黒曜石",required:2),
         .init(id:"board.forest",category:.board,name:"深緑",required:3),
         .init(id:"arrow.chevron",category:.arrow,name:"シェブロン",required:4),
+        .init(id:"rainbow.mono",category:.rainbow,name:"白黒",required:6),
         .init(id:"color.sakura",category:.color,name:"桜",required:8),
         .init(id:"piece.ceramic",category:.piece,name:"陶器",required:12),
         .init(id:"board.indigo",category:.board,name:"藍",required:16),
@@ -1824,6 +1827,8 @@ struct MissionAppearance: Equatable {
     var piece = "piece.original"
     var board = "board.original"
     var arrow = "arrow.original"
+    var rainbow = "rainbow.original"
+    var monoWild: Bool { rainbow == "rainbow.mono" }
     static let standard = Self()
     func value(_ category:MissionCategory) -> String {
         switch category {
@@ -1831,6 +1836,7 @@ struct MissionAppearance: Equatable {
         case .piece: return piece
         case .board: return board
         case .arrow: return arrow
+        case .rainbow: return rainbow
         }
     }
     mutating func apply(_ reward: MissionReward) {
@@ -1839,6 +1845,7 @@ struct MissionAppearance: Equatable {
         case .piece: piece = reward.id
         case .board: board = reward.id
         case .arrow: arrow = reward.id
+        case .rainbow: rainbow = reward.id
         }
     }
 }
