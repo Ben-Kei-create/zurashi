@@ -68,6 +68,9 @@ private struct MatchScreen: View {
     @State private var spectatorTargets = [Int]()
     @State private var earnedCosmetics = [MissionReward]()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var titleMenuWidth:CGFloat { horizontalSizeClass == .regular ? 440:342 }
+    private var titleScale:CGFloat { horizontalSizeClass == .regular ? 1.18:1 }
     @State private var localWhiteFirst = false
     @AppStorage("localLayout") private var localLayout: LocalLayout = .sideBySide
     @State private var localCustomizationSide: LocalPlayer?
@@ -315,105 +318,117 @@ private struct MatchScreen: View {
     }
     private var titleScreen: some View {
         GeometryReader { geo in
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
             let setup = choosingCPU || choosingLocal || choosingSpectator
             let topSpace = setup ? 15 : max(16,min(155,geo.size.height*(canResume && !choosingMode ? 0.09:0.17)))
             ScrollView {
-                VStack(spacing:14) {
-                    if setup {
-                        Wordmark().frame(maxWidth:250)
-                    } else {
-                        Wordmark().frame(maxWidth:370).padding(.bottom,21)
+                if layout.wide {
+                    HStack(spacing:32) {
+                        Wordmark().frame(width:min(520,geo.size.width*0.40))
+                            .accessibilityHidden(true)
+                        VStack(spacing:14) { titleControls }
+                            .frame(maxWidth:titleMenuWidth)
+                    }.padding(24)
+                        .frame(maxWidth:.infinity,minHeight:geo.size.height)
+                } else {
+                    VStack(spacing:14) {
+                        Wordmark().frame(maxWidth:setup ? 250 : layout.regular ? 480 : 370)
+                            .padding(.bottom,setup ? 0:21)
+                        titleControls
                     }
-                    if !choosingMode && canResume {
-                        PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
-                            VStack(spacing:2) {
-                                HStack(spacing:6) {
-                                    MenuEmblem(name:"play.circle.fill").frame(width:26,height:26)
-                                    Text(GameText.text("つづきから")).font(.lubri(21))
-                                }
-                                Text(GameText.text("\(archive.active.modeLabel)  \(archive.active.sizeLabel)  \(archive.active.moves.count)手"))
-                                    .font(.lubri(13)).lineLimit(1)
-                            }
-                        }.frame(maxWidth:342).accessibilityLabel(GameText.text("つづきから"))
-                    }
-                    if !choosingMode {
-                        VStack(spacing:6) {
-                            modeButton("", "スタート", icon:"play.fill", color:vermilion) {
-                                if canResume { refreshMatch() }
-                                movingBack = false
-                                classic = false
-                                selectedSize = 6
-                                choosingMode = true
-                            }
-                            .disabled(playback.busy)
-                            .accessibilityHint(GameText.text(canResume ? "進行中の対局は終了します" : "モードを選択します"))
-                            if canResume {
-                                Text(GameText.text("進行中の対局は終了します"))
-                                    .font(.lubri(16)).foregroundStyle(ivory)
-                            }
-                        }.frame(maxWidth:342)
-                        VStack(spacing:9) {
-                            HStack(spacing:9) {
-                                modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { openTitle(.rules) }
-                                modeButton("", "ミッション", icon:"flag.checkered", color:ivory,compact:true) { openTitle(.missions) }
-                            }
-                            HStack(spacing:9) {
-                                modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory,compact:true) { openTitle(.arcade) }
-                                modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory,compact:true) { openTitle(.skills) }
-                            }
-                            modeButton("", "設定", icon:"gearshape.fill", color:ivory,compact:true) { openTitle(.settings) }
-                                .frame(maxWidth:176)
-                        }.frame(maxWidth:342)
-                        Text(GameText.text("タップ / 左右スワイプ")).font(.lubri(13)).foregroundStyle(ivory.opacity(0.76))
-                    } else if choosingCPU || choosingLocal || choosingSpectator {
-                        matchSetup
-                    } else {
-                        modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
-                            choosingCPU = true
-                        }
-                        modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
-                            localWhiteFirst = false
-                            choosingLocal = true
-                        }
-                        modeButton("", "観戦", icon:"person.2.fill", color:ivory) {
-                            if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
-                            if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
-                            choosingSpectator = true
-                        }
-                        setupOption("タイトルに戻る",selected:false,symbol:"chevron.left",navigates:true) { movingBack = true; choosingMode = false }
-                    }
-                    if choosingMode {
-                        Divider().overlay(ivory.opacity(0.35))
-                        setupOption("遊び方・ミッション・戦績",selected:false,symbol:"gearshape.fill",navigates:true) { openTitle(.settings) }
-                    }
-                }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth:382).padding(.horizontal,22)
+                    .frame(maxWidth:layout.regular ? 440:382).padding(.horizontal,22)
                     .padding(.top,topSpace).padding(.bottom,18)
                     .frame(maxWidth:.infinity,minHeight:geo.size.height,alignment:.top)
-            }.scrollBounceBehavior(.basedOnSize)
+                }
+            }.font(.lubri(18)).buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.7)
+              .scrollBounceBehavior(.basedOnSize)
+        }.disabled(!ready)
+    }
+
+    @ViewBuilder private var titleControls: some View {
+        if !choosingMode && canResume {
+            PrintedFlipButton(groupBusy:$flippingMenu,face:neon,lightFace:true,height:54*titleScale,selected:true,effects:menuEffects,navigates:true,action:resumeMatch) {
+                VStack(spacing:2) {
+                    HStack(spacing:6) {
+                        MenuEmblem(name:"play.circle.fill").frame(width:26,height:26)
+                        Text(GameText.text("つづきから")).font(.lubri(21))
+                    }
+                    Text(GameText.text("\(archive.active.modeLabel)  \(archive.active.sizeLabel)  \(archive.active.moves.count)手"))
+                        .font(.lubri(13)).lineLimit(1)
+                }
+            }.frame(maxWidth:titleMenuWidth).accessibilityLabel(GameText.text("つづきから"))
         }
-        .disabled(!ready)
+        if !choosingMode {
+            VStack(spacing:6) {
+                modeButton("", "スタート", icon:"play.fill", color:vermilion) {
+                    if canResume { refreshMatch() }
+                    movingBack = false
+                    classic = false
+                    selectedSize = 6
+                    choosingMode = true
+                }
+                .disabled(playback.busy)
+                .accessibilityHint(GameText.text(canResume ? "進行中の対局は終了します" : "モードを選択します"))
+                if canResume {
+                    Text(GameText.text("進行中の対局は終了します"))
+                        .font(.lubri(16)).foregroundStyle(ivory)
+                }
+            }.frame(maxWidth:titleMenuWidth)
+            VStack(spacing:9) {
+                HStack(spacing:9) {
+                    modeButton("", "遊び方", icon:"graduationcap.fill", color:ivory,compact:true) { openTitle(.rules) }
+                    modeButton("", "ミッション", icon:"flag.checkered", color:ivory,compact:true) { openTitle(.missions) }
+                }
+                HStack(spacing:9) {
+                    modeButton("", "ミニゲーム", icon:"gamecontroller.fill", color:ivory,compact:true) { openTitle(.arcade) }
+                    modeButton("", "スキル一覧", icon:"square.grid.2x2.fill", color:ivory,compact:true) { openTitle(.skills) }
+                }
+                modeButton("", "設定", icon:"gearshape.fill", color:ivory,compact:true) { openTitle(.settings) }
+                    .frame(maxWidth:176*titleScale)
+            }.frame(maxWidth:titleMenuWidth)
+            Text(GameText.text("タップ / 左右スワイプ")).font(.lubri(13)).foregroundStyle(ivory.opacity(0.76))
+        } else if choosingCPU || choosingLocal || choosingSpectator {
+            matchSetup
+        } else {
+            modeButton("1P", "CPU対戦", icon:"person.fill", color:vermilion) {
+                choosingCPU = true
+            }
+            modeButton("2P", "ふたり対戦", icon:"person.2.fill", color:ivory) {
+                localWhiteFirst = false
+                choosingLocal = true
+            }
+            modeButton("", "観戦", icon:"person.2.fill", color:ivory) {
+                if !archive.cpuLevels.contains(spectatorBlack) { spectatorBlack = .normal }
+                if !archive.cpuLevels.contains(spectatorWhite) { spectatorWhite = .normal }
+                choosingSpectator = true
+            }
+            setupOption("タイトルに戻る",selected:false,symbol:"chevron.left",navigates:true) { movingBack = true; choosingMode = false }
+        }
+        if choosingMode {
+            Divider().overlay(ivory.opacity(0.35))
+            setupOption("遊び方・ミッション・戦績",selected:false,symbol:"gearshape.fill",navigates:true) { openTitle(.settings) }
+        }
     }
     private func modeButton(_ mode:String, _ name:String, icon:String, color:Color,
                             compact:Bool = false,action:@escaping () -> Void) -> some View {
-        PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:compact ? 46:54,
+        PrintedFlipButton(groupBusy:$flippingMenu,face:color,lightFace:true,height:(compact ? 46:54)*titleScale,
                           compact:compact,effects:menuEffects,navigates:true,action:{ movingBack=false; action() }) {
             HStack(spacing:compact ? 7:12) {
-                MenuEmblem(name:icon).frame(width:compact ? 27:33,height:compact ? 27:33)
-                if !mode.isEmpty { Text(GameText.text(mode)).font(.lubri(26)) }
-                Text(GameText.text(name)).font(.lubri(compact ? 17:24)).lineLimit(1).minimumScaleFactor(0.7)
+                MenuEmblem(name:icon).frame(width:(compact ? 27:33)*titleScale,height:(compact ? 27:33)*titleScale)
+                if !mode.isEmpty { Text(GameText.text(mode)).font(.lubri(26*titleScale)) }
+                Text(GameText.text(name)).font(.lubri((compact ? 17:24)*titleScale)).lineLimit(1).minimumScaleFactor(0.7)
                 if !compact { Spacer(minLength:4); MenuEmblem(name:"chevron.right").frame(width:15,height:15) }
             }.frame(maxWidth:.infinity)
-        }.frame(maxWidth:342).accessibilityLabel(Text(GameText.text(mode.isEmpty ? name : mode + " " + name)))
+        }.frame(maxWidth:titleMenuWidth).accessibilityLabel(Text(GameText.text(mode.isEmpty ? name : mode + " " + name)))
     }
     private func setupOption(_ title:String,selected:Bool,locked:Bool = false,
                              symbol:String? = nil,navigates:Bool = false,action:@escaping () -> Void) -> some View {
         PrintedFlipButton(groupBusy:$flippingMenu,face:selected ? neon : cocoa,lightFace:selected,
-                          height:44,compact:true,selected:selected,effects:menuEffects,navigates:navigates,selectsImmediately:!navigates,action:action) {
+                          height:44*titleScale,compact:true,selected:selected,effects:menuEffects,navigates:navigates,selectsImmediately:!navigates,action:action) {
             HStack(spacing:4) {
                 if locked { MenuEmblem(name:"lock.fill").frame(width:17,height:17) }
                 else if let symbol { MenuEmblem(name:symbol).frame(width:20,height:20) }
-                Text(GameText.text(title)).font(.lubri(15)).lineLimit(1).minimumScaleFactor(0.65)
+                Text(GameText.text(title)).font(.lubri(15*titleScale)).lineLimit(1).minimumScaleFactor(0.65)
             }.frame(maxWidth:.infinity)
         }.disabled(locked).accessibilityLabel(Text(GameText.text(title)))
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -613,7 +628,8 @@ private struct MatchScreen: View {
     }
     private var table: some View {
         GeometryReader { geo in
-            let w = min(geo.size.width*0.98,(geo.size.height-52)*0.54,680)
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let w = CGFloat(layout.portraitSide)
             ZStack {
                 if level == .local && !turns.finished {
                     // Tint only the paper. Keep the board and score contrast unchanged.
@@ -624,7 +640,9 @@ private struct MatchScreen: View {
                 }
                 Group {
                     if level == .local && !spectating && archive.active.localLayout == .faceToFace {
-                        faceToFaceGame(min(geo.size.width*0.98,max(150,geo.size.height-224),680))
+                        faceToFaceGame(CGFloat(layout.faceSide),wide:layout.wide)
+                    } else if layout.wide {
+                        wideGame(boardSide:CGFloat(layout.landscapeSide),dashboardWidth:CGFloat(layout.dashboardWidth))
                     } else {
                         game(w,height:geo.size.height)
                     }
@@ -635,27 +653,39 @@ private struct MatchScreen: View {
                         FinishPanel(unlockMessage:archive.unlockMessage,known:archive.collection,linked:archive.nextCollection,record:archive.active,board:board,best:best,
                                 cosmeticRewards:earnedCosmetics,replay:{ show(archive.active,highlight:$0) },
                                 again:rematch,menu:{menu = true})
-                            .frame(maxWidth:415).padding(12)
+                            .frame(maxWidth:layout.regular || layout.wide ? 560:415).padding(12)
                             .frame(maxWidth:.infinity,minHeight:geo.size.height)
                     }.scrollBounceBehavior(.basedOnSize)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
     }
-    private func faceToFaceGame(_ w:CGFloat) -> some View {
-        VStack(spacing:4) {
-            faceToFacePanel(-1,w).rotationEffect(.degrees(180))
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,
-                  guides:assisted && !casting,expanded:!assisted,castCells:castTargets,
-                  appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
-                .frame(width:w,height:w)
-            faceToFacePanel(1,w)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    @ViewBuilder private func faceToFaceGame(_ w:CGFloat,wide:Bool) -> some View {
+        if wide {
+            HStack(spacing:10) {
+                faceToFacePanel(-1,w).rotationEffect(.degrees(90)).frame(width:112,height:w)
+                matchStage(w,targets:castTargets)
+                faceToFacePanel(1,w).rotationEffect(.degrees(-90)).frame(width:112,height:w)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        } else {
+            VStack(spacing:4) {
+                faceToFacePanel(-1,w).rotationEffect(.degrees(180))
+                matchStage(w,targets:castTargets)
+                faceToFacePanel(1,w)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+    }
+    private func matchStage(_ w:CGFloat,targets:[Int]) -> some View {
+        Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,
+              guides:assisted && !casting,expanded:!assisted,castCells:targets,
+              appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
+            .frame(width:w,height:w).accessibilityElement(children:.contain).accessibilityIdentifier("matchBoard")
     }
     private func faceToFacePanel(_ player:Int,_ w:CGFloat) -> some View {
         let active = turn == player
+        let controlsWidth = min(w,640)
         return HStack(spacing:8) {
-            score(player,w)
+            score(player,controlsWidth)
             VStack(spacing:3) {
                 Text(GameText.text(active ? (busy ? "処理中" : "あなたの手番") : "相手の手番"))
                     .font(.lubri(14)).foregroundStyle(active ? neon : ivory.opacity(0.65))
@@ -673,18 +703,46 @@ private struct MatchScreen: View {
                     }.accessibilityLabel(GameText.text("設定")).disabled(busy)
                 }.buttonStyle(.plain)
             }.frame(maxWidth:.infinity)
-            if !board.classic { nextBox(w*0.65) }
+            if !board.classic { nextBox(controlsWidth*0.65) }
         }.frame(width:w,height:100)
     }
     func game(_ w:CGFloat,height:CGFloat) -> some View {
-        // Reserve the actual fixed heights first. Keep half of the surplus above
-        // the heading and center the status/NEXT row in the remaining lower gap.
+        // Keep the original iPhone ordering and reserve the real fixed heights.
         let headerHeight = max(44,w*0.57/4.55)
         let fixedHeight = headerHeight + w*0.229 + w + w*0.24 + 48
         let freeSpace = max(0,height-fixedHeight)
         return VStack(spacing:0) {
             Color.clear.frame(height:freeSpace*0.5).accessibilityHidden(true)
-            Wordmark(activeGlitch:!menu && reel == nil && !turns.finished)
+            matchHeader(w,headerHeight:headerHeight)
+            matchScores(w)
+            matchStage(w,targets:spectating ? spectatorTargets : castTargets)
+            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
+            matchStatus(w)
+            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
+            matchFooter(w)
+        }
+    }
+    private func wideGame(boardSide:CGFloat,dashboardWidth:CGFloat) -> some View {
+        // On wide iPad windows the square board gets the full usable height;
+        // controls stay together, with the same NEXT, assist and replay logic.
+        let w = dashboardWidth - 20
+        return HStack(spacing:20) {
+            matchStage(boardSide,targets:spectating ? spectatorTargets : castTargets)
+            VStack(spacing:20) {
+                matchHeader(w,headerHeight:max(44,w*0.57/4.55))
+                matchScores(w)
+                Divider().overlay(ivory.opacity(0.20))
+                matchStatus(w)
+                matchFooter(w)
+            }.padding(.vertical,18).padding(.horizontal,10)
+                .frame(width:dashboardWidth)
+                .background(ink.opacity(0.65),in:RoundedRectangle(cornerRadius:24))
+                .overlay { RoundedRectangle(cornerRadius:24).stroke(ivory.opacity(0.20),lineWidth:1) }
+                .accessibilityElement(children:.contain).accessibilityIdentifier("tabletDashboard")
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private func matchHeader(_ w:CGFloat,headerHeight:CGFloat) -> some View {
+        Wordmark(activeGlitch:!menu && reel == nil && !turns.finished)
                 .frame(width:w*0.57).frame(width:w,height:headerHeight)
                 .overlay(alignment:.trailing) {
                     Button { menu = true } label: {
@@ -702,7 +760,9 @@ private struct MatchScreen: View {
                         }.accessibilityLabel(GameText.text("アシスト")).accessibilityValue(GameText.text(assisted ? "アシストあり" : "アシストなし"))
                     }
                 }
-            HStack(spacing:w*0.036) {
+    }
+    private func matchScores(_ w:CGFloat) -> some View {
+        HStack(spacing:w*0.036) {
                 score(1,w)
                 if !board.allowsShift {
                     Text(GameText.text("クラシック")).font(.lubri(w*0.04)).foregroundStyle(ivory)
@@ -725,10 +785,9 @@ private struct MatchScreen: View {
                 }
                 score(-1,w)
             }.padding(.vertical,w*0.042)
-            Stage(playback:playback,moves:moves,slides:slides,blocked:casting ? nil : blocked,guides:assisted && !casting,expanded:!assisted,castCells:spectating ? spectatorTargets : castTargets,appearance:tableAppearance,localStyle:archive.active.localStyle,play:play)
-                .frame(width:w,height:w)
-            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
-            HStack(spacing:w*0.03) {
+    }
+    private func matchStatus(_ w:CGFloat) -> some View {
+        HStack(spacing:w*0.03) {
                 VStack(spacing:0) {
                 Group {
                     if let accent = playback.accent {
@@ -762,8 +821,9 @@ private struct MatchScreen: View {
                 }.itemHelp(playback.tip,masked:playback.nextMasked) { playback.explain(nil) }
                 if !board.classic { nextBox(w) }
             }.frame(width:w*0.94,height:w*0.24)
-            Color.clear.frame(height:freeSpace*0.25).accessibilityHidden(true)
-            HStack {
+    }
+    private func matchFooter(_ w:CGFloat) -> some View {
+        HStack {
                 if spectating {
                     Button {
                         spectatorPaused.toggle()
@@ -783,7 +843,6 @@ private struct MatchScreen: View {
                 }
             }.font(.lubri(16,relativeTo:.subheadline)).disabled(busy && !spectating).padding(.horizontal,16).frame(width:w*0.94,height:48)
                 .overlay(alignment:.top){ Rectangle().fill(ivory.opacity(0.2)).frame(height:1) }
-        }
     }
     private func undoButton(size:CGFloat) -> some View {
         Button(action:undoMove) {
@@ -1269,31 +1328,42 @@ private struct MissionCustomization: View {
     }
     var body: some View {
         GeometryReader { geo in
-            VStack(spacing:8) {
-                pinnedPreview(side:min(236,max(120,geo.size.height*0.36),geo.size.width-32))
-                    .padding(.horizontal,16)
-                    .padding(.top,6)
-                List {
-                    Section {
-                        Text(GameText.text("ミッションクリア、または通常対局でスキルの出現・習得を増やすと外見が解放されます。"))
-                            .font(.caption).foregroundStyle(ivory.opacity(0.85))
-                    }
-                    ForEach(MissionCategory.allCases,id:\.self) { category in
-                        Section(GameText.text(category.title)) {
-                            ScrollView(.horizontal,showsIndicators:false) {
-                                HStack(spacing:8) {
-                                    ForEach(MissionReward.displayCatalog(category)) { reward in
-                                        rewardButton(reward)
-                                    }
-                                }.padding(.vertical,4)
-                            }
-                        }
-                    }
-                }.scrollContentBackground(.hidden)
-                    .accessibilityIdentifier("customizationOptions")
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            if layout.wide {
+                HStack(alignment:.top,spacing:12) {
+                    pinnedPreview(side:min(420,geo.size.height-80,geo.size.width*0.38))
+                        .frame(width:min(460,geo.size.width*0.43))
+                    customizationList
+                }.padding(12)
+            } else {
+                VStack(spacing:8) {
+                    pinnedPreview(side:min(layout.regular ? 400:236,max(120,geo.size.height*0.36),max(1,geo.size.width-32)))
+                        .padding(.horizontal,16).padding(.top,6)
+                    customizationList
+                }
             }
         }.background { Paper() }.foregroundStyle(ivory)
             .navigationTitle(GameText.text(localSide.map { $0.title + "のカスタマイズ" } ?? "カスタマイズ")).navigationBarTitleDisplayMode(.inline)
+    }
+    private var customizationList: some View {
+        List {
+            Section {
+                Text(GameText.text("ミッションクリア、または通常対局でスキルの出現・習得を増やすと外見が解放されます。"))
+                    .font(.caption).foregroundStyle(ivory.opacity(0.85))
+            }
+            ForEach(MissionCategory.allCases,id:\.self) { category in
+                Section(GameText.text(category.title)) {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:8) {
+                            ForEach(MissionReward.displayCatalog(category)) { reward in
+                                rewardButton(reward)
+                            }
+                        }.padding(.vertical,4)
+                    }
+                }
+            }
+        }.scrollContentBackground(.hidden)
+            .accessibilityIdentifier("customizationOptions")
     }
     private func pinnedPreview(side:CGFloat) -> some View {
         let board = previewBoard
@@ -1508,21 +1578,27 @@ struct PuzzleScreen: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let width = min(geo.size.width, max(220, geo.size.height - 280), 580)
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let width = min(geo.size.width, max(220, geo.size.height - 280), layout.regular ? 720:580)
             ScrollView {
-                VStack(spacing:10) {
-                    if puzzle == nil {
-                        Text(GameText.text("前のミッションをクリアしてください")).font(.lubri(18))
-                    } else {
+                if puzzle == nil {
+                    Text(GameText.text("前のミッションをクリアしてください")).font(.lubri(18))
+                        .frame(maxWidth:.infinity,minHeight:geo.size.height)
+                } else if layout.wide {
+                    HStack(spacing:20) {
+                        puzzleBoard(CGFloat(layout.secondarySide))
+                        VStack(spacing:12) {
+                            scoreRow
+                            puzzleDetails(width:min(420,geo.size.width-CGFloat(layout.secondarySide)-60))
+                        }.frame(width:min(440,geo.size.width-CGFloat(layout.secondarySide)-40))
+                    }.padding(10).frame(maxWidth:.infinity,minHeight:geo.size.height)
+                } else {
+                    VStack(spacing:10) {
                         scoreRow
                         puzzleBoard(width)
-                        Text(GameText.text(message)).foregroundStyle(won == false ? ivory : neon)
-                            .lineLimit(2).minimumScaleFactor(0.7).frame(width:width*0.94).frame(minHeight:44).itemHelp(playback.tip) { playback.explain(nil) }
-                        rewardPanel
-                        controls
-                        Text(GameText.text("通常対局の戦績・図鑑には影響しません")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.frame(maxWidth:.infinity,minHeight:geo.size.height)
+                        puzzleDetails(width:width*0.94)
+                    }.frame(maxWidth:.infinity,minHeight:geo.size.height)
+                }
             }
         }.background { Paper() }.foregroundStyle(ivory)
             .navigationTitle(GameText.text(title)).navigationBarTitleDisplayMode(.inline)
@@ -1556,6 +1632,14 @@ struct PuzzleScreen: View {
                 Image(systemName:guides ? "eye.fill" : "eye.slash").frame(width:44,height:44)
             }.accessibilityLabel(GameText.text("操作ガイド"))
         }
+    }
+    @ViewBuilder private func puzzleDetails(width:CGFloat) -> some View {
+        Text(GameText.text(message)).foregroundStyle(won == false ? ivory : neon)
+            .lineLimit(2).minimumScaleFactor(0.7).frame(width:max(1,width)).frame(minHeight:44)
+            .itemHelp(playback.tip) { playback.explain(nil) }
+        rewardPanel
+        controls
+        Text(GameText.text("通常対局の戦績・図鑑には影響しません")).font(.caption).foregroundStyle(.secondary)
     }
     private func puzzleBoard(_ width:CGFloat) -> some View {
         Stage(playback:playback,
@@ -2219,12 +2303,13 @@ private struct RuleGuideCard: View {
     private var playing: Bool { active && scenePhase == .active }
     var body: some View {
         GeometryReader { geo in
-            let width = max(1,geo.size.width-24)
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let width = max(1,min(geo.size.width-24,layout.regular || layout.wide ? 700:geo.size.width-24))
             let chars = page.explanation.count + (number == 10 && classicUnlocked ? 30:0)
             let charsPerLine = max(10,Int(width/16))
             let estimate = CGFloat((chars+charsPerLine-1)/charsPerLine+1)*19
             let overhead:CGFloat = number == 5 ? 105:74
-            let boardSide = min(width,340,max(100,geo.size.height-overhead-estimate-12))
+            let boardSide = min(width,layout.regular || layout.wide ? 560:340,max(100,geo.size.height-overhead-estimate-12))
             VStack(spacing:6) {
                 Text(GameText.text(page.title)).font(.lubri(24)).foregroundStyle(neon)
                     .multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.75)
@@ -2482,6 +2567,9 @@ private struct SwipeSurvivalScreen: View {
     @State private var game = SwipeSurvival()
     @AppStorage("mini.swipe.best") private var best = 0
     var body: some View {
+        GeometryReader { geo in
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let side = layout.regular || layout.wide ? min(660,max(250,geo.size.height-220),geo.size.width-32):420
         ScrollView {
             VStack(spacing:13) {
                 ArcadeScore(score:game.score,best:best)
@@ -2492,7 +2580,7 @@ private struct SwipeSurvivalScreen: View {
                     Text(GameText.text("\(game.kindCount)種類・消去\(game.cleared)")).font(.lubri(16))
                 }.padding(.horizontal,16)
                 ArcadeBoardView(tiles:game.tiles,nextCell:game.nextCell,cleared:game.lastCleared,onSwipe:swipe,animated:true)
-                    .frame(maxWidth:420).padding(.horizontal,10)
+                    .frame(maxWidth:side).padding(.horizontal,10)
                     .allowsHitTesting(!game.over)
                 if game.over {
                     VStack(spacing:8) {
@@ -2507,7 +2595,8 @@ private struct SwipeSurvivalScreen: View {
                     Text(GameText.text("1スワイプで1個追加。縦横3個以上で消去。手数が伸びるほど種類が増えます。点線が次の出現位置です。"))
                         .font(.lubri(16)).multilineTextAlignment(.center).padding(.horizontal,18)
                 }
-            }.padding(.vertical,12).frame(maxWidth:440).frame(maxWidth:.infinity)
+            }.padding(.vertical,12).frame(maxWidth:side+20).frame(maxWidth:.infinity)
+        }
         }.background { Paper() }.foregroundStyle(ivory).navigationTitle(GameText.text("ズラしサバイバル"))
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -2524,6 +2613,9 @@ private struct TapRushScreen: View {
     @Environment(\.scenePhase) private var phase
     private var running: Bool { started && !game.over && phase == .active }
     var body: some View {
+        GeometryReader { geo in
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let side = layout.regular || layout.wide ? min(660,max(250,geo.size.height-220),geo.size.width-32):420
         ScrollView {
             VStack(spacing:13) {
                 ArcadeScore(score:game.score,best:best)
@@ -2533,7 +2625,7 @@ private struct TapRushScreen: View {
                     Text(GameText.text(String(format:"%.1f",game.remaining))).font(.lubri(17)).monospacedDigit()
                 }.padding(.horizontal,16)
                 ArcadeBoardView(tiles:game.tiles,target:started ? game.target : nil,onTap:tap)
-                    .frame(maxWidth:420).padding(.horizontal,10)
+                    .frame(maxWidth:side).padding(.horizontal,10)
                     .allowsHitTesting(running)
                 if !started {
                     Button(GameText.text("スタート")){ start() }.buttonStyle(.borderedProminent).tint(neon).foregroundStyle(ink)
@@ -2548,7 +2640,8 @@ private struct TapRushScreen: View {
                     Text(GameText.text("成功すると駒が増え、ズレる速さも上がります。ミスタップか時間切れで終了。"))
                         .font(.lubri(16)).multilineTextAlignment(.center).padding(.horizontal,16)
                 }
-            }.padding(.vertical,12).frame(maxWidth:440).frame(maxWidth:.infinity)
+            }.padding(.vertical,12).frame(maxWidth:side+20).frame(maxWidth:.infinity)
+        }
         }.background { Paper() }.foregroundStyle(ivory).navigationTitle(GameText.text("ズラしタップ"))
             .navigationBarTitleDisplayMode(.inline)
             .task(id:running) {

@@ -1,5 +1,31 @@
 import Foundation
 
+// Geometry is driven by the visible window, not the device model. This also
+// covers iPad Split View/Stage Manager and compact windows without touching rules.
+struct AdaptiveBoardLayout {
+    let width: Double
+    let height: Double
+    var wide: Bool { width >= 740 && height >= 420 && width >= height * 1.08 }
+    var regular: Bool { width >= 600 && height >= 560 }
+    var portraitSide: Double {
+        if regular { return max(1, min(width - 36, (height - 64) / 1.65, 760)) }
+        return max(1, min(width * 0.98, (height - 52) * 0.54, 680))
+    }
+    var landscapeSide: Double {
+        max(1, min(height - 48, width - 340, width * 0.62, 810))
+    }
+    var dashboardWidth: Double {
+        max(1, min(540, width - landscapeSide - 48, max(290,(height - 178) / 0.61 + 20)))
+    }
+    var faceSide: Double {
+        if wide { return max(1, min(height - 36, width - 264, 760)) }
+        return max(1, min(width * 0.98, height - 224, 680))
+    }
+    var secondarySide: Double {
+        max(1, min(height - 36, width * 0.56, width - 340, 720))
+    }
+}
+
 // Shared board-space measurements keep drawing, crop and effects aligned.
 struct BoardMetrics {
     let size: Int

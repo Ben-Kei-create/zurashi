@@ -3,10 +3,15 @@ import CoreText
 #if os(iOS)
 import UIKit
 
-final class PortraitDelegate: NSObject, UIApplicationDelegate {
+final class DeviceOrientationDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        .portrait
+        // iPhone remains portrait. All iPad orientations support rotation
+        // and window resizing; the SwiftUI layout responds to the window.
+        if window?.traitCollection.userInterfaceIdiom == .pad || UIDevice.current.userInterfaceIdiom == .pad {
+            return .all
+        }
+        return .portrait
     }
 }
 #endif
@@ -20,7 +25,7 @@ extension Font {
 @main struct MyApp: App {
     @AppStorage(GameLanguage.storageKey) private var language: GameLanguage = .systemDefault
     #if os(iOS)
-    @UIApplicationDelegateAdaptor(PortraitDelegate.self) private var portraitDelegate
+    @UIApplicationDelegateAdaptor(DeviceOrientationDelegate.self) private var orientationDelegate
     #endif
     init() {
         let name = "WDXLLubrifontJPN-Regular"

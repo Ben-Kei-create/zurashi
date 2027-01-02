@@ -266,7 +266,10 @@ struct FeatureView: View {
     }
     var body:some View {
         GeometryReader { geo in
-            let w = min(geo.size.width*0.97, geo.size.height*0.59,620)
+            let layout = AdaptiveBoardLayout(width:Double(geo.size.width),height:Double(geo.size.height))
+            let w = layout.regular || layout.wide
+                ? max(1,min(geo.size.width-40,(geo.size.height-210)/1.12,730))
+                : max(1,min(geo.size.width*0.97,geo.size.height*0.59,620))
             VStack(spacing:12) {
                 HStack {
                     Text(GameText.text(tutorial ? "逆転レッスン" : "REPLAY")).font(.lubri(24,relativeTo:.title2))

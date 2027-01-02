@@ -1,5 +1,52 @@
 import XCTest
+import UIKit
 final class Flow:XCTestCase {
+    @MainActor func testIPadRotationPreservesMatch() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPad") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-openingEnabled","NO","-zurashi.language","ja"]
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        func press(_ label:String) {
+            let button = app.buttons[label]
+            XCTAssertTrue(button.waitForExistence(timeout:8),label)
+            if button.isHittable { button.tap() } else { button.swipeUp(); button.tap() }
+        }
+        let home = app.buttons["スタート"]
+        XCTAssertTrue(home.waitForExistence(timeout:8))
+        XCTAssertGreaterThan(app.frame.height,app.frame.width)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = NSPredicate { _,_ in app.frame.width > app.frame.height }
+        expectation(for:landscape,evaluatedWith:app)
+        waitForExpectations(timeout:8)
+        press("スタート")
+        press("2P ふたり対戦")
+        press("隣で対戦")
+        press("アシストあり")
+        press("スタート")
+        let next = app.buttons["nextHelp"]
+        XCTAssertTrue(next.waitForExistence(timeout:8))
+        let board = app.descendants(matching:.any)["matchBoard"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout:8))
+        XCTAssertGreaterThan(board.frame.width,500)
+        XCTAssertTrue(app.frame.contains(board.frame))
+        XCTAssertTrue(app.frame.contains(next.frame))
+        let nextBeforeRotation = next.label
+        let assist = app.buttons["アシスト"]
+        XCTAssertTrue(assist.exists)
+        XCUIDevice.shared.orientation = .portrait
+        let portrait = NSPredicate { _,_ in app.frame.height > app.frame.width }
+        expectation(for:portrait,evaluatedWith:app)
+        waitForExpectations(timeout:8)
+        XCTAssertTrue(next.waitForExistence(timeout:8))
+        XCTAssertEqual(next.label,nextBeforeRotation)
+        XCTAssertTrue(app.frame.contains(board.frame))
+        XCTAssertTrue(app.frame.contains(next.frame))
+        XCTAssertTrue(assist.exists)
+        XCTAssertFalse(app.buttons["1手戻る"].isEnabled)
+    }
+
     @MainActor func testSpectatorPauseAndColdLaunch() {
         let app = XCUIApplication()
         app.launchArguments = ["-openingEnabled","NO","-zurashi.v1","invalid"]
@@ -54,7 +101,9 @@ final class Flow:XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let home = app.buttons["スタート"]
         XCTAssertTrue(home.waitForExistence(timeout:5))
-        XCTAssertGreaterThan(app.frame.height,app.frame.width)
+        if UIDevice.current.userInterfaceIdiom != .pad {
+            XCTAssertGreaterThan(app.frame.height,app.frame.width)
+        }
         XCUIDevice.shared.orientation = .portrait
         press("スキル一覧")
         let change = app.buttons["changeSkill1"]

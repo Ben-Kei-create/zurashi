@@ -1541,3 +1541,31 @@ assert(GameText.text("分身 NEXT",language:.en) == "Clone NEXT")
 assert(GameText.text("盤面全体を右に1マス動かす",language:.en) == "Shift the whole board one square Right")
 assert(Item(rawValue:"分身") != nil)
 print("Seven-language display catalogue verified")
+
+
+// iPad adaptive layout math: board and control panels fit safe-area bounds.
+// Full-size iPads, a resized Stage Manager window, and the existing iPhone.
+for (width,height) in [(320.0,568.0),(393,852),(744,1133),(834,1194),(1024,1366),(1024,704),(1194,810),(1366,990),(740,420),(500,800)] {
+    let layout = AdaptiveBoardLayout(width:width,height:height)
+    assert(layout.portraitSide > 0 && layout.portraitSide <= width)
+    if layout.wide {
+        let board = layout.landscapeSide, panel = layout.dashboardWidth
+        assert(board + panel + 20 <= width && board + 48 <= height)
+        let content = panel - 20
+        let dashboardHeight = max(44,content*0.57/4.55) + content*0.229 + content*0.24 + 48 + 80 + 36 + 1
+        assert(dashboardHeight <= height)
+        assert(layout.faceSide + 244 <= width && layout.faceSide + 36 <= height)
+        assert(layout.secondarySide + 340 <= width && layout.secondarySide + 36 <= height)
+    } else {
+        assert(layout.portraitSide <= height)
+        assert(layout.faceSide + 208 <= height)
+    }
+}
+let phoneLayout = AdaptiveBoardLayout(width:393,height:852)
+assert(!phoneLayout.wide && !phoneLayout.regular)
+assert(abs(phoneLayout.portraitSide - 393*0.98) < 0.01)
+let tabletPortrait = AdaptiveBoardLayout(width:834,height:1194)
+assert(tabletPortrait.regular && !tabletPortrait.wide && tabletPortrait.portraitSide > 650)
+let tabletLandscape = AdaptiveBoardLayout(width:1194,height:810)
+assert(tabletLandscape.wide && tabletLandscape.landscapeSide > 680)
+print("Adaptive iPad and compact-window geometry verified")
