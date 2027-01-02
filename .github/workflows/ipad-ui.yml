@@ -1,0 +1,50 @@
+name: iPad layout validation
+on:
+  push:
+    branches: ['dot/ipad-adaptive-layout']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipad-rotation:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select an available iPad simulator
+        id: simulator
+        run: |
+          xcrun simctl list devices available -j > /tmp/ipad-devices.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          devices = json.load(open('/tmp/ipad-devices.json'))['devices']
+          for runtime in sorted(devices, reverse=True):
+              if '.iOS-' not in runtime:
+                  continue
+              for device in devices[runtime]:
+                  if device.get('isAvailable', True) and 'iPad' in device['name']:
+                      print('id=' + device['udid'])
+                      raise SystemExit(0)
+          raise SystemExit('No available iPad simulator')
+          PY
+      - name: Build and verify rotation on iPad
+        run: |
+          command -v xcodegen || brew install xcodegen
+          project=$(mktemp -d)
+          cp -R zurashi "$project/"
+          mkdir "$project/UITests"
+          cp Tests/Interface/Flow.swift "$project/UITests/"
+          cp Tests/Interface/project.yml "$project/"
+          cd "$project"
+          xcodegen generate
+          xcodebuild -project ZTest.xcodeproj -scheme ZTest -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -only-testing:UITests/Flow/testIPadRotationPreservesMatch \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath "$RUNNER_TEMP/ZURASHI-iPad.xcresult" test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPad-layout-test
+          path: ${{ runner.temp }}/ZURASHI-iPad.xcresult
+          if-no-files-found: ignore
